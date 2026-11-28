@@ -16,11 +16,11 @@ const root = path.resolve(import.meta.dirname || path.dirname(new URL(import.met
 const cache = path.join(root, 'node_modules', '.cache');
 mkdirSync(cache, { recursive: true });
 const bundle = path.join(cache, 'appcaudal-task-print-ssr.mjs');
-await build({ entryPoints: [path.join(root, 'src/components/training/TrainingTaskBatchPrint.jsx')],
+await build({ absWorkingDir: root, entryPoints: ['src/components/training/TrainingTaskBatchPrint.jsx'],
   bundle: true, platform: 'node', format: 'esm', jsx: 'automatic', outfile: bundle,
   external: ['react', 'react-dom', 'react/jsx-runtime'], loader: { '.css': 'empty' }, logLevel: 'silent' });
 const { TrainingTaskBatchPrintPages } = await import(`${pathToFileURL(bundle).href}?v=${Date.now()}`);
-const fitBundle = await build({ entryPoints: [path.join(root, 'src/utils/trainingTaskPrintLayout.js')],
+const fitBundle = await build({ absWorkingDir: root, entryPoints: ['src/utils/trainingTaskPrintLayout.js'],
   bundle: true, platform: 'browser', format: 'iife', globalName: 'NexoTaskPrintLayout', write: false, logLevel: 'silent' });
 const fitScript = fitBundle.outputFiles[0].text;
 

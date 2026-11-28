@@ -18,6 +18,6 @@ assert.equal(assertPlannedSessionPrintFits(valid), true);
 assert.throws(() => assertPlannedSessionPrintFits(root([documentNode([makeSheet(), makeSheet(), makeSheet()])])),
   /máximo de dos hojas/);
 assert.throws(() => assertPlannedSessionPrintFits(root([documentNode([makeSheet(true)])])),
-  /no cabe completa y legible/);
+  /no cabe completa y legible.*Bloque que desborda: composición de la hoja/);
 
 console.log('planned session print capacity tests passed');

@@ -17,7 +17,8 @@ const normal = sheet(true, 'Normal');
 assert.deepEqual(fitTrainingTaskPrintSheets([normal]), { sheets: 1, continuations: 0 });
 assert.equal(normal.dataset.density, undefined);
 const extensive = sheet(false, 'Excepcionalmente extensa');
-assert.throws(() => fitTrainingTaskPrintSheets([extensive]), /Excepcionalmente extensa.*una sola hoja A4 horizontal/);
+assert.throws(() => fitTrainingTaskPrintSheets([extensive]),
+  /Excepcionalmente extensa.*una sola hoja A4 horizontal.*zona principal/);
 assert.equal(extensive.dataset.density, 'compact', 'solo se reduce hasta el límite legible de 9 pt');
 
 console.log('training task print capacity tests passed');

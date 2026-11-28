@@ -115,7 +115,8 @@ export function PlannedSessionPrintPages({ editor, selected, roster = [], guests
     return 'grid';
   };
   return <div className="planned-print-pages" data-planned-print-pages data-pitch-appearance={pitchAppearance}
-    data-session-id={editor.id || ''} data-session-date={editor.session_date || ''}>
+    data-session-id={editor.id || ''} data-session-date={editor.session_date || ''}
+    data-session-number={editor.session_number ?? ''}>
     {pages.map((page, index) => <article className={`planned-print-sheet ${page.kind === 'cover' ? '' : 'planned-print-sheet-exercises'}`} key={index} data-print-page={index + 1}>
       <PrintIdentity selected={selected} page={index + 1} leagueLogoUrl={leagueLogoUrl}
         cancelled={Boolean(editor.cancelled_at)} />

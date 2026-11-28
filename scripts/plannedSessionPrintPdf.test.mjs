@@ -16,11 +16,11 @@ const root = path.resolve(import.meta.dirname || path.dirname(new URL(import.met
 const cache = path.join(root, 'node_modules', '.cache');
 mkdirSync(cache, { recursive: true });
 const bundle = path.join(cache, 'appcaudal-planned-print-ssr.mjs');
-await build({ entryPoints: [path.join(root, 'src/components/training/PlannedSessionPrint.jsx')],
+await build({ absWorkingDir: root, entryPoints: ['src/components/training/PlannedSessionPrint.jsx'],
   bundle: true, platform: 'node', format: 'esm', jsx: 'automatic', outfile: bundle,
   external: ['react', 'react-dom', 'react/jsx-runtime'], loader: { '.css': 'empty' }, logLevel: 'silent' });
 const { PlannedSessionPrintPages } = await import(pathToFileURL(bundle).href);
-const fitBundle = await build({ entryPoints: [path.join(root, 'src/utils/plannedSessionPrintLayout.js')],
+const fitBundle = await build({ absWorkingDir: root, entryPoints: ['src/utils/plannedSessionPrintLayout.js'],
   bundle: true, platform: 'browser', format: 'iife', globalName: 'NexoSessionPrintLayout', write: false, logLevel: 'silent' });
 const fitScript = fitBundle.outputFiles[0].text;
 const output = mkdtempSync(path.join(tmpdir(), 'appcaudal-session-print-'));

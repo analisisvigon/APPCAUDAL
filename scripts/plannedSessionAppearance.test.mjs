@@ -14,7 +14,7 @@ const cache = path.resolve('node_modules/.cache');
 mkdirSync(cache, { recursive: true });
 async function bundle(name) {
   const outfile = path.join(cache, `session-appearance-${name}.mjs`);
-  await build({ entryPoints: [path.resolve(`src/components/training/${name}.jsx`)], bundle: true,
+  await build({ absWorkingDir: process.cwd(), entryPoints: [`src/components/training/${name}.jsx`], bundle: true,
     platform: 'node', format: 'esm', jsx: 'automatic', outfile,
     external: ['react', 'react-dom', 'react/jsx-runtime'], loader: { '.css': 'empty' }, logLevel: 'silent' });
   return import(pathToFileURL(outfile).href);
@@ -138,7 +138,8 @@ for (const pitchAppearance of ['green', 'bw']) {
       '--no-pdf-header-footer', `--print-to-pdf=${pdf}`, pathToFileURL(html).href], { timeout: 30000, stdio: 'pipe' });
     const bytes = readFileSync(pdf).toString('latin1');
     const pages = (bytes.match(/\/Type\s*\/Page\b/g) || []).length;
-    assert.equal(pages, batch ? 4 : 2);
+    assert.equal(pages, batch ? 2 : 1,
+      'una sesión breve usa una hoja y el lote no introduce hojas vacías');
     const boxes = [...bytes.matchAll(/\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)\s*\]/g)];
     assert.equal(boxes.length, pages);
     assert.ok(boxes.every((box) => Math.abs(Number(box[1]) - 841.89) < 1 && Math.abs(Number(box[2]) - 595.28) < 1));

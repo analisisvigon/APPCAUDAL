@@ -31,6 +31,12 @@ const blockLabel = (node) => {
 
 const printDocuments = (root) => root?.matches?.('.planned-print-pages')
   ? [root] : [...(root?.querySelectorAll?.('.planned-print-pages') || [])];
+const documentLabel = (documentNode, index) => {
+  const number = documentNode.dataset.sessionNumber;
+  const date = documentNode.dataset.sessionDate;
+  return [number !== undefined && number !== '' ? `sesión ${number}` : `sesión ${index + 1}`, date]
+    .filter(Boolean).join(' · ');
+};
 
 export function plannedSessionPrintIssues(root) {
   if (!root?.querySelectorAll) return [{ reason: 'No se encontró la vista imprimible.' }];
@@ -39,7 +45,7 @@ export function plannedSessionPrintIssues(root) {
   const issues = [];
   documents.forEach((documentNode, documentIndex) => {
     const sheets = [...documentNode.querySelectorAll(':scope > .planned-print-sheet')];
-    const label = documentNode.dataset.sessionDate || `sesión ${documentIndex + 1}`;
+    const label = documentLabel(documentNode, documentIndex);
     if (!sheets.length) issues.push({ label, reason: 'no contiene hojas' });
     if (sheets.length > 2) issues.push({ label, reason: `necesita ${sheets.length} hojas` });
     sheets.forEach((sheet, sheetIndex) => {
@@ -62,7 +68,7 @@ export function fitPlannedSessionPrint(root) {
   if (!issues.length) return [];
   const affected = new Set(issues.map((issue) => issue.label));
   documents.forEach((documentNode, index) => {
-    const label = documentNode.dataset.sessionDate || `sesión ${index + 1}`;
+    const label = documentLabel(documentNode, index);
     if (affected.has(label)) documentNode.dataset.density = 'compact';
   });
   issues = plannedSessionPrintIssues(root);
