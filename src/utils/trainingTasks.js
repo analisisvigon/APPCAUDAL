@@ -3,6 +3,15 @@ import {
   readTrainingTaskEditorPayload,
   serializeTrainingTaskEditorScene,
 } from './trainingTaskEditorPayload.js';
+import {
+  createTrainingTaskPlayerDistribution,
+  formatTrainingTaskPlayerDistribution,
+  getTrainingTaskParticipantTotal,
+  normalizeTrainingTaskPlayerDistribution,
+  serializeTrainingTaskPlayerDistribution,
+  trainingTaskDistributionMatches,
+  validateTrainingTaskPlayerDistribution,
+} from './trainingTaskPlayerDistribution.js';
 
 const cloneJson = (value) => JSON.parse(JSON.stringify(value ?? {}));
 
@@ -66,6 +75,10 @@ export const createTrainingTaskFilters = () => ({
   players: '',
   playersMin: '',
   playersMax: '',
+  teamCount: '',
+  teamPlayers: '',
+  jokers: '',
+  goalkeepers: '',
   objective: '',
   gamePhase: '',
   scope: '',
@@ -127,6 +140,7 @@ export const createTrainingTaskDraft = () => ({
   playersSpec: '',
   playersMin: '',
   playersMax: '',
+  playerDistribution: createTrainingTaskPlayerDistribution(),
   durationMinutes: '',
   seriesCount: '',
   minutesPerSeries: '',
@@ -161,6 +175,7 @@ export const normalizeTrainingTask = (row = {}) => ({
   playersSpec: row.players_spec || '',
   playersMin: row.players_min ?? '',
   playersMax: row.players_max ?? '',
+  playerDistribution: normalizeTrainingTaskPlayerDistribution(row.player_distribution),
   durationMinutes: row.duration_minutes ?? '',
   seriesCount: row.series_count ?? '',
   minutesPerSeries: row.minutes_per_series ?? '',
@@ -194,6 +209,7 @@ export const trainingTaskToDraft = (task) => ({
   playersSpec: task.playersSpec || '',
   playersMin: task.playersMin ?? '',
   playersMax: task.playersMax ?? '',
+  playerDistribution: normalizeTrainingTaskPlayerDistribution(task.playerDistribution ?? task.player_distribution),
   durationMinutes: task.durationMinutes ?? '',
   seriesCount: task.seriesCount ?? task.series_count ?? '',
   minutesPerSeries: task.minutesPerSeries ?? task.minutes_per_series ?? '',
@@ -278,10 +294,15 @@ export const validateTrainingTaskDraft = (draft) => {
       if (draft[field] !== '' && (!Number.isInteger(Number(draft[field])) || Number(draft[field]) <= 0)) errors[field] = message;
     });
   if (draft.playersMin !== '' && draft.playersMax !== '' && Number(draft.playersMin) > Number(draft.playersMax)) errors.playersMax = 'El máximo no puede ser menor que el mínimo.';
+  const distributionError = validateTrainingTaskPlayerDistribution(draft.playerDistribution);
+  if (distributionError) errors.playerDistribution = distributionError;
   return errors;
 };
 
-export const buildTrainingTaskPayload = (draft, { clubId, authorUserId, existing = null, seriesEnabled = false, contentEnabled = false } = {}) => ({
+export const buildTrainingTaskPayload = (draft, { clubId, authorUserId, existing = null, seriesEnabled = false, contentEnabled = false, playerDistributionEnabled = false } = {}) => {
+  const distribution = serializeTrainingTaskPlayerDistribution(draft.playerDistribution);
+  const participantTotal = getTrainingTaskParticipantTotal(distribution);
+  return ({
   club_id: clubId,
   author_user_id: authorUserId,
   name: String(draft.name || '').trim(),
@@ -289,9 +310,10 @@ export const buildTrainingTaskPayload = (draft, { clubId, authorUserId, existing
   description: String(draft.description || '').trim() || null,
   objective: String(draft.objective || '').trim(),
   task_type: String(draft.taskType || '').trim() || TRAINING_TASK_TYPES[0].key,
-  players_spec: String(draft.playersSpec || '').trim() || null,
-  players_min: draft.playersMin === '' ? null : Number(draft.playersMin),
-  players_max: draft.playersMax === '' ? null : Number(draft.playersMax),
+  players_spec: distribution ? formatTrainingTaskPlayerDistribution(distribution) : String(draft.playersSpec || '').trim() || null,
+  players_min: distribution ? participantTotal : draft.playersMin === '' ? null : Number(draft.playersMin),
+  players_max: distribution ? participantTotal : draft.playersMax === '' ? null : Number(draft.playersMax),
+  ...(playerDistributionEnabled ? { player_distribution: distribution } : {}),
   duration_minutes: draft.seriesCount !== '' && draft.minutesPerSeries !== '' && seriesEnabled
     ? Number(draft.seriesCount) * Number(draft.minutesPerSeries)
     : draft.durationMinutes === '' ? null : Number(draft.durationMinutes),
@@ -320,7 +342,8 @@ export const buildTrainingTaskPayload = (draft, { clubId, authorUserId, existing
   attachment_mime: draft.attachmentMime || null,
   attachment_size: draft.attachmentSize || null,
   editor_payload: prepareTrainingTaskEditorPayload(draft, existing),
-});
+  });
+};
 
 const SEARCH_EXCLUDED_KEYS = /(^|_)(id|uuid|club|author|user|membership|created|updated|deleted|path|url|mime|size|color|schema|coordinate|x|y|x1|x2|y1|y2|controlx|controly)(_|$)/i;
 const SEARCH_TEXT_KEYS = /^(name|title|label|text|caption|description|objective|material|observations|variants|rules|content|post_text|original_name|task_code|players_spec)$/i;
@@ -368,6 +391,8 @@ const collectEditorLabels = (value, key = '', output = []) => {
 };
 
 export const getTrainingTaskPlayerRange = (task = {}) => {
+  const distributionTotal = getTrainingTaskParticipantTotal(task.playerDistribution ?? task.player_distribution);
+  if (distributionTotal !== null) return { min: distributionTotal, max: distributionTotal };
   const structuredMin = numericValue(task.playersMin ?? task.players_min);
   const structuredMax = numericValue(task.playersMax ?? task.players_max);
   if (structuredMin !== null || structuredMax !== null) return { min: structuredMin, max: structuredMax };
@@ -463,7 +488,8 @@ export const filterTrainingTasks = (tasks, filters = {}, currentUserId = '') => 
         : filters.duration === 'medium' ? duration > 15 && duration <= 30 : duration > 30
     ));
     const matchesPlayers = rangeContains(playerRange, requestedPlayers)
-      && rangesOverlap(playerRange, requestedPlayersMin, requestedPlayersMax);
+      && rangesOverlap(playerRange, requestedPlayersMin, requestedPlayersMax)
+      && trainingTaskDistributionMatches(task.playerDistribution ?? task.player_distribution, filters);
     const matchesSpace = rangesOverlap(widthRange, requestedWidthMin, requestedWidthMax)
       && rangesOverlap(lengthRange, requestedLengthMin, requestedLengthMax);
     const ratingMinimum = filters.ratingMin === '' || filters.ratingMin === null || filters.ratingMin === undefined
@@ -479,12 +505,15 @@ export const filterTrainingTasks = (tasks, filters = {}, currentUserId = '') => 
   });
 };
 
-export const formatTrainingTaskPlayers = (task) => String(task.playersSpec || '').trim() || (
+export const formatTrainingTaskPlayers = (task) => formatTrainingTaskPlayerDistribution(task.playerDistribution ?? task.player_distribution)
+  || String(task.playersSpec || '').trim() || (
   task.playersMin !== '' && task.playersMin !== null && task.playersMin !== undefined
     ? task.playersMax !== '' && task.playersMax !== null && task.playersMax !== undefined && task.playersMax !== task.playersMin
       ? `${task.playersMin}-${task.playersMax}`
       : String(task.playersMin)
     : 'Sin número específico'
 );
+
+export { getTrainingTaskParticipantTotal } from './trainingTaskPlayerDistribution.js';
 
 export const formatTrainingTaskSpace = (task) => task.spaceWidthM && task.spaceLengthM ? `${task.spaceWidthM} × ${task.spaceLengthM} m` : '';

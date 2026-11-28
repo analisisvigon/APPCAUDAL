@@ -1,5 +1,5 @@
 import { createPortal } from 'react-dom';
-import { TRAINING_TASK_PHASES, getTrainingTaskMomentLabel, getTrainingTaskTypeDefinition, getTrainingTaskStageLabel } from '../../utils/trainingTasks';
+import { TRAINING_TASK_PHASES, formatTrainingTaskPlayers, getTrainingTaskMomentLabel, getTrainingTaskParticipantTotal, getTrainingTaskTypeDefinition, getTrainingTaskStageLabel } from '../../utils/trainingTasks';
 import { readTrainingTaskEditorPayload } from '../../utils/trainingTaskEditorPayload';
 import { getPlannedSessionBoardTeams } from '../../utils/plannedSessionBoardTeams';
 import { printableMediaUrl } from '../../utils/trainingTaskPrintData';
@@ -26,6 +26,7 @@ export function TrainingTaskPrintSheet({ task, index = 0, total = 1, playerLooku
   const boardLayout = spaceRatio && spaceRatio >= 0.82 && spaceRatio <= 1.18 ? 'square'
     : pitchType === 'half' ? 'half' : 'wide';
   const teams = getPlannedSessionBoardTeams(task.editorPayload);
+  const participantTotal = getTrainingTaskParticipantTotal(task.playerDistribution);
   const content = [
     ['Objetivo principal', task.objective], ['Descripción y desarrollo', task.description],
     ['Reglas del ejercicio', task.exerciseRules], ['Contenido técnico', task.technicalContent],
@@ -36,8 +37,8 @@ export function TrainingTaskPrintSheet({ task, index = 0, total = 1, playerLooku
     ['Material', task.material], ['Variantes y progresiones', task.variants], ['Observaciones', task.observations],
   ].filter(([, text]) => has(text));
   const organization = [
-    ['Formato', task.playersSpec],
-    ['Número de jugadores', has(task.playersMin) && has(task.playersMax)
+    ['Formato', formatTrainingTaskPlayers(task)],
+    ['Total de participantes', participantTotal !== null ? String(participantTotal) : has(task.playersMin) && has(task.playersMax)
       ? task.playersMin === task.playersMax ? String(task.playersMin) : task.playersMin + '–' + task.playersMax
       : has(task.playersMin) ? 'Desde ' + task.playersMin : has(task.playersMax) ? 'Hasta ' + task.playersMax : ''],
     ['Series', task.seriesCount], ['Minutos por serie', task.minutesPerSeries],

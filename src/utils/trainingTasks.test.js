@@ -21,6 +21,7 @@ import {
 } from './trainingTasks.js';
 
 const draft = createTrainingTaskDraft();
+draft.playerDistribution = null;
 draft.name = 'Rondo de tercer hombre';
 draft.taskCode = '  Vigón  ';
 draft.objective = 'Mejorar la continuidad tras apoyo';
@@ -62,6 +63,14 @@ assert.equal(trainingTaskToDraft(normalizeTrainingTask(contentPayload)).exercise
   'Dos toques\nGol doble', 'la edición recupera los saltos de línea');
 assert.ok(validateTrainingTaskDraft({ ...contentDraft, exerciseRules: 'x'.repeat(10001) }).exerciseRules);
 assert.equal(formatTrainingTaskPlayers(draft), '4v4+3', 'se conserva el formato flexible de jugadores');
+const structuredDraft = { ...draft, playersSpec: '', playerDistribution: { version: 1, teams: ['6', '6'], jokers: '1', goalkeepers: '2' } };
+const structuredPayload = buildTrainingTaskPayload(structuredDraft, { playerDistributionEnabled: true });
+assert.equal(structuredPayload.players_spec, '6vs6 +1C +2P');
+assert.equal(structuredPayload.players_min, 15);
+assert.equal(structuredPayload.players_max, 15);
+assert.deepEqual(structuredPayload.player_distribution, { version: 1, teams: [6, 6], jokers: 1, goalkeepers: 2 });
+assert.equal(formatTrainingTaskPlayers(normalizeTrainingTask(structuredPayload)), '6vs6 +1C +2P');
+assert.equal('player_distribution' in buildTrainingTaskPayload(structuredDraft), false, 'no se escribe la columna antes de verificar la migración');
 assert.equal(buildTrainingTaskPayload(draft, { clubId: 'club-1', authorUserId: 'user-1' }).author_user_id, 'user-1', 'la identidad usa el UUID del autor');
 assert.equal(buildTrainingTaskPayload(draft, { clubId: 'club-1', authorUserId: 'user-1' }).task_code, 'Vigón', 'el código se recorta sin perder tilde ni mayúscula');
 assert.equal(normalizeTrainingTask({ task_code: 'Vigón' }).taskCode, 'Vigón', 'READ normaliza task_code');
@@ -148,6 +157,13 @@ assert.equal(filterTrainingTasks(tasks, { players: '7' }).length, 1, 'un máximo
 assert.equal(filterTrainingTasks(tasks, { players: '18' }).length, 0, 'null/null no inventa compatibilidad de jugadores');
 assert.equal(filterTrainingTasks(tasks, { playersMin: '10', playersMax: '14' }).length, 2, 'el rango solicitado encuentra intervalos compatibles');
 assert.equal(filterTrainingTasks(tasks, { playersMin: '13', playersMax: '15' }).length, 0, 'un rango sin solapamiento no coincide');
+const structuredTasks = [
+  { playerDistribution: { version: 1, teams: [6, 6], jokers: 1, goalkeepers: 2 }, playersSpec: '6vs6 +1C +2P' },
+  { playerDistribution: { version: 1, teams: [4, 4, 4], jokers: 0, goalkeepers: 0 }, playersSpec: '4vs4vs4' },
+  { playersSpec: '6vs6 +1C +2P' },
+];
+assert.equal(filterTrainingTasks(structuredTasks, { teamCount: '2', teamPlayers: '6,6', jokers: '1', goalkeepers: '2' }).length, 1, 'los filtros estructurados son exactos y excluyen texto legacy');
+assert.equal(filterTrainingTasks(structuredTasks, { teamCount: '3', jokers: '0', goalkeepers: '0' }).length, 1, 'cero comodines y porteros es un filtro válido');
 assert.equal(filterTrainingTasks(tasks, { spaceWidthMin: '24', spaceWidthMax: '26', spaceLengthMin: '30', spaceLengthMax: '35' }).length, 1, 'los rangos de ancho y largo se combinan');
 assert.equal(filterTrainingTasks(tasks, { spaceWidthMin: '31' }).length, 0, 'el filtro avanzado descarta anchos incompatibles');
 assert.equal(filterTrainingTasks([{ playersMin: 12, playersMax: null }], { players: '14' }).length, 1, 'un mínimo sin máximo actúa como límite inferior abierto');
@@ -157,6 +173,6 @@ assert.equal(filterTrainingTasks(tasks, { scope: 'shared' }, 'me').length, 1, 'C
 assert.equal(filterTrainingTasks(tasks, { taskCode: 'def', scope: 'mine' }, 'me').length, 0, 'el código no altera ownership');
 assert.equal(filterTrainingTasks(tasks, { duration: 'short' }, 'me').length, 1, 'duración nula no equivale a cero');
 assert.equal(filterTrainingTasks(tasks, { gamePhase: 'defensive', duration: 'medium' }).length, 1, 'fase y duración se combinan');
-assert.deepEqual(createTrainingTaskFilters(), { search: '', taskType: '', taskCode: '', players: '', playersMin: '', playersMax: '', objective: '', gamePhase: '', scope: '', duration: '', spaceWidthMin: '', spaceWidthMax: '', spaceLengthMin: '', spaceLengthMax: '', stage: '', ratingMin: '' }, 'limpiar filtros restaura también rangos, etapa y valoración');
+assert.deepEqual(createTrainingTaskFilters(), { search: '', taskType: '', taskCode: '', players: '', playersMin: '', playersMax: '', teamCount: '', teamPlayers: '', jokers: '', goalkeepers: '', objective: '', gamePhase: '', scope: '', duration: '', spaceWidthMin: '', spaceWidthMax: '', spaceLengthMin: '', spaceLengthMax: '', stage: '', ratingMin: '' }, 'limpiar filtros restaura también rangos, distribución, etapa y valoración');
 
 console.log('training task tests passed');

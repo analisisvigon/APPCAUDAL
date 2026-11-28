@@ -3,6 +3,11 @@ import { summarizeTrainingTaskRatings } from './trainingTaskFeedback.js';
 import { duplicateUrlMedia, sortTrainingTaskMedia } from './trainingTaskMedia.js';
 import { chunkTrainingTaskIds, loadTrainingTaskLibraryScope } from './trainingTaskLibraryScope.js';
 
+export const checkTrainingTaskPlayerDistribution = async (client) => {
+  const { error } = await client.from('training_tasks').select('player_distribution').limit(0);
+  return !error;
+};
+
 export const loadTrainingTasks = async (client, clubTeamSeasonId) => {
   const scope = await loadTrainingTaskLibraryScope(client, clubTeamSeasonId);
   if (!scope.length) return [];

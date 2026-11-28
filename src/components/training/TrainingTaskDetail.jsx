@@ -6,6 +6,7 @@ import {
   TRAINING_TASK_PHASES,
   formatTrainingTaskPlayers,
   formatTrainingTaskSpace,
+  getTrainingTaskParticipantTotal,
   getTrainingTaskMomentLabel,
   getTrainingTaskStageLabel,
   getTrainingTaskTypeDefinition,
@@ -74,7 +75,8 @@ export default function TrainingTaskDetail({ task = null, currentUserId = '', pl
   const assignments = parsedBoard.kind === 'v1' && Array.isArray(parsedBoard.scene.assignments?.players) ? parsedBoard.scene.assignments.players : [];
   const assignedTeams = new Set(assignments.map((entry) => entry?.teamKey).filter(Boolean)).size;
   const hasPlayerRange = hasValue(task.playersMin) || hasValue(task.playersMax);
-  const playersLabel = hasValue(task.playersMin) && hasValue(task.playersMax)
+  const participantTotal = getTrainingTaskParticipantTotal(task.playerDistribution);
+  const playersLabel = task.playerDistribution ? formatTrainingTaskPlayers(task) : hasValue(task.playersMin) && hasValue(task.playersMax)
     ? task.playersMin === task.playersMax ? String(task.playersMin) : `${task.playersMin}–${task.playersMax}`
     : hasValue(task.playersMin) ? `Desde ${task.playersMin}`
       : hasValue(task.playersMax) ? `Hasta ${task.playersMax}` : formatTrainingTaskPlayers(task);
@@ -84,7 +86,7 @@ export default function TrainingTaskDetail({ task = null, currentUserId = '', pl
   const author = canEdit ? 'Tú' : 'Miembro del cuerpo técnico';
   const mediaCount = Array.isArray(task.media) ? task.media.length : 0;
   const featuredMedia = selectTrainingTaskFeaturedMedia(Array.isArray(task.media) ? task.media : []);
-  const hasOrganization = [task.playersSpec, task.playersMin, task.playersMax, task.spaceWidthM, task.spaceLengthM].some(hasValue);
+  const hasOrganization = [task.playerDistribution, task.playersSpec, task.playersMin, task.playersMax, task.spaceWidthM, task.spaceLengthM].some(hasValue);
   const hasTechnicalContent = [task.gamePhase, task.gameMoment, task.technicalContent,
     task.tacticalContent, task.exerciseRules, task.tacticalOffensiveContent,
     task.tacticalDefensiveContent, task.material].some(hasValue);
@@ -138,8 +140,8 @@ export default function TrainingTaskDetail({ task = null, currentUserId = '', pl
           {hasOrganization ? <section className="order-3 min-w-0 rounded-[1.1rem] border border-white/10 bg-white/[0.03] p-4" aria-label="Organización de la tarea">
             <h3 className="text-[9px] font-black uppercase tracking-[0.18em] text-caudal-electric">Organización</h3>
             <div className="mt-2 grid gap-x-4 gap-y-2 sm:grid-cols-3 lg:grid-cols-2 2xl:grid-cols-3">
-              <LabeledValue label="Formato de jugadores" value={task.playersSpec} />
-              <LabeledValue label="Mínimo / máximo" value={hasPlayerRange ? `${displayValue(task.playersMin)} / ${displayValue(task.playersMax)}` : ''} />
+              <LabeledValue label="Formato de jugadores" value={formatTrainingTaskPlayers(task)} />
+              <LabeledValue label={participantTotal !== null ? 'Total de participantes' : 'Mínimo / máximo'} value={participantTotal !== null ? String(participantTotal) : hasPlayerRange ? `${displayValue(task.playersMin)} / ${displayValue(task.playersMax)}` : ''} />
               <LabeledValue label="Ancho / largo" value={hasValue(task.spaceWidthM) || hasValue(task.spaceLengthM) ? `${hasValue(task.spaceWidthM) ? `${task.spaceWidthM} m` : EMPTY_VALUE} / ${hasValue(task.spaceLengthM) ? `${task.spaceLengthM} m` : EMPTY_VALUE}` : ''} />
             </div>
           </section> : null}

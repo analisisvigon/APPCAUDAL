@@ -1,5 +1,6 @@
 export const TRAINING_TASK_ADVANCED_FILTER_KEYS = Object.freeze([
-  'ratingMin', 'taskCode', 'players', 'playersMin', 'playersMax', 'objective',
+  'ratingMin', 'taskCode', 'players', 'playersMin', 'playersMax', 'teamCount', 'teamPlayers',
+  'jokers', 'goalkeepers', 'objective',
   'gamePhase', 'duration', 'spaceWidthMin', 'spaceWidthMax', 'spaceLengthMin', 'spaceLengthMax',
 ]);
 

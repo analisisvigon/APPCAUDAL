@@ -5,6 +5,7 @@ import TrainingTaskCardPreview from './TrainingTaskCardPreview';
 import TrainingTaskDetail from './TrainingTaskDetail';
 import TrainingTaskMediaPanel from './TrainingTaskMediaPanel';
 import TrainingTaskBatchPrint from './TrainingTaskBatchPrint';
+import TrainingTaskPlayerDistributionEditor from './TrainingTaskPlayerDistributionEditor';
 import { fitTrainingTaskPrintSheets } from '../../utils/trainingTaskPrintLayout';
 import { loadTrainingTaskPrintData } from '../../utils/trainingTaskPrintData';
 import { printTrainingTaskDocument } from '../../utils/trainingTaskPrintOrientation';
@@ -24,7 +25,7 @@ import {
   trainingTaskToDraft,
   validateTrainingTaskDraft,
 } from '../../utils/trainingTasks';
-import { duplicateTrainingTask, loadTrainingTasks, shareTrainingTask } from '../../utils/trainingTaskStore';
+import { checkTrainingTaskPlayerDistribution, duplicateTrainingTask, loadTrainingTasks, shareTrainingTask } from '../../utils/trainingTaskStore';
 import {
   listTrainingTasksForExport,
   trainingTaskExportFileName,
@@ -76,7 +77,7 @@ function SectionHeading({ eyebrow, title, description }) {
   return <div className="mb-4 lg:shrink-0"><p className="text-[10px] font-black uppercase tracking-[0.18em] text-caudal-electric">{eyebrow}</p><h3 className="mt-1 text-lg font-black text-white">{title}</h3>{description ? <p className="mt-1 text-xs leading-5 text-slate-500">{description}</p> : null}</div>;
 }
 
-function TaskForm({ draft, setDraft, onCancel, onSave, saving, error, isEditing, players, task, onMediaChange, feedback, seriesSupported, contentSupported }) {
+function TaskForm({ draft, setDraft, onCancel, onSave, saving, error, isEditing, players, task, onMediaChange, feedback, seriesSupported, contentSupported, playerDistributionSupported }) {
   const [activeSection, setActiveSection] = useState('information');
   const moments = TRAINING_TASK_MOMENTS[draft.gamePhase] || [];
   const inputClass = 'min-h-10 w-full rounded-xl border border-white/10 bg-black/20 px-3 py-2 text-sm font-semibold text-white outline-none placeholder:text-slate-600 focus:border-caudal-electric/60';
@@ -88,7 +89,9 @@ function TaskForm({ draft, setDraft, onCancel, onSave, saving, error, isEditing,
     <TaskSectionPanel active={activeSection} section="organization" prefix="task-form">
       <SectionHeading eyebrow="2 · Organización" title="Formato y espacio" description="Jugadores, tiempo y dimensiones de trabajo." />
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="sm:col-span-2"><Field label="Número de jugadores" hint="Admite formatos como 4v4+3"><input className={inputClass} value={draft.playersSpec} onChange={(event) => setDraft((current) => ({ ...current, playersSpec: event.target.value }))} placeholder="8v8+2" /></Field></div>
+        <TrainingTaskPlayerDistributionEditor distribution={draft.playerDistribution} legacySpec={draft.playersSpec}
+          inputClass={inputClass} onChange={(playerDistribution) => setDraft((current) => ({ ...current, playerDistribution }))}
+          onLegacyChange={(playersSpec) => setDraft((current) => ({ ...current, playersSpec }))} />
         <Field label="N.º de series"><input type="number" min="1" step="1" inputMode="numeric" className={inputClass} value={draft.seriesCount} disabled={!seriesSupported} onChange={(event) => setDraft((current) => ({ ...current, seriesCount: event.target.value }))} /></Field>
         <Field label="Minutos por serie"><input type="number" min="1" step="1" inputMode="numeric" className={inputClass} value={draft.minutesPerSeries} disabled={!seriesSupported} onChange={(event) => setDraft((current) => ({ ...current, minutesPerSeries: event.target.value }))} /></Field>
         <Field label="Duración total (min)" hint={draft.seriesCount || draft.minutesPerSeries ? 'Calculada como series × minutos.' : 'Si no hay series, introduce una duración simple.'}><input type="number" min="1" step="1" inputMode="numeric" className={inputClass} value={trainingTaskCalculatedDuration(draft) ?? (draft.seriesCount || draft.minutesPerSeries ? '' : draft.durationMinutes)} readOnly={Boolean(draft.seriesCount || draft.minutesPerSeries)} onChange={(event) => setDraft((current) => ({ ...current, durationMinutes: event.target.value }))} /></Field>
@@ -96,6 +99,7 @@ function TaskForm({ draft, setDraft, onCancel, onSave, saving, error, isEditing,
         <Field label="Largo (m)"><input type="number" min="1" step="1" inputMode="numeric" className={inputClass} value={draft.spaceLengthM} onChange={(event) => setDraft((current) => ({ ...current, spaceLengthM: event.target.value }))} /></Field>
       </div>
       {!seriesSupported ? <p className="mt-2 text-xs text-amber-200">Las series estarán disponibles después de instalar y verificar la migración. La duración simple sigue funcionando.</p> : null}
+      {!playerDistributionSupported ? <p className="mt-2 text-xs text-amber-200">Instala y verifica la migración de distribución de jugadores antes de guardar una tarea con el formato estructurado.</p> : null}
     </TaskSectionPanel>
     <TaskSectionPanel active={activeSection} section="content" prefix="task-form"><SectionHeading eyebrow="3 · Contenido" title="Qué se entrena" description="Objetivo, explicación y contenidos de apoyo." />{!contentSupported ? <p className="mb-3 text-xs text-amber-200">Los tres campos nuevos estarán disponibles tras instalar y verificar su migración.</p> : null}<div className="grid gap-3 md:grid-cols-2"><Field label="Objetivo principal *"><textarea rows="3" className={`${inputClass} min-h-24 resize-y`} value={draft.objective} onChange={(event) => setDraft((current) => ({ ...current, objective: event.target.value }))} placeholder="Qué queremos entrenar" /></Field><Field label="Descripción"><textarea rows="3" className={`${inputClass} min-h-24 resize-y`} value={draft.description} onChange={(event) => setDraft((current) => ({ ...current, description: event.target.value }))} placeholder="Organización y consignas" /></Field><Field label="Fase del juego"><select className={inputClass} value={draft.gamePhase} onChange={(event) => setDraft((current) => ({ ...current, gamePhase: event.target.value, gameMoment: '' }))}>{TRAINING_TASK_PHASES.map((phase) => <option key={phase.value} value={phase.value}>{phase.label}</option>)}</select></Field>{moments.length ? <Field label="Momento / subfase"><select className={inputClass} value={draft.gameMoment} onChange={(event) => setDraft((current) => ({ ...current, gameMoment: event.target.value }))}><option value="">Sin momento</option>{moments.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></Field> : <div />}<Field label="Contenido técnico"><textarea rows="2" className={`${inputClass} min-h-20 resize-y`} value={draft.technicalContent} onChange={(event) => setDraft((current) => ({ ...current, technicalContent: event.target.value }))} /></Field>{(task?.tacticalContent || task?.tactical_content || draft.tacticalContent) ? <Field label="Contenido táctico general (heredado)"><textarea rows="2" className={`${inputClass} min-h-20 resize-y`} value={draft.tacticalContent} onChange={(event) => setDraft((current) => ({ ...current, tacticalContent: event.target.value }))} /></Field> : null}<Field label="Reglas del ejercicio"><textarea rows="3" maxLength={10000} className={`${inputClass} min-h-24 resize-y`} value={draft.exerciseRules} disabled={!contentSupported} onChange={(event) => setDraft((current) => ({ ...current, exerciseRules: event.target.value }))} /></Field><Field label="Contenido táctico ofensivo"><textarea rows="3" maxLength={10000} className={`${inputClass} min-h-24 resize-y`} value={draft.tacticalOffensiveContent} disabled={!contentSupported} onChange={(event) => setDraft((current) => ({ ...current, tacticalOffensiveContent: event.target.value }))} /></Field><Field label="Contenido táctico defensivo"><textarea rows="3" maxLength={10000} className={`${inputClass} min-h-24 resize-y`} value={draft.tacticalDefensiveContent} disabled={!contentSupported} onChange={(event) => setDraft((current) => ({ ...current, tacticalDefensiveContent: event.target.value }))} /></Field><Field label="Material"><input className={inputClass} value={draft.material} onChange={(event) => setDraft((current) => ({ ...current, material: event.target.value }))} placeholder="Conos, petos..." /></Field><Field label="Observaciones"><textarea rows="2" className={`${inputClass} min-h-16 resize-y`} value={draft.observations} onChange={(event) => setDraft((current) => ({ ...current, observations: event.target.value }))} /></Field><div className="md:col-span-2"><Field label="Variantes"><textarea rows="2" className={`${inputClass} min-h-20 resize-y`} maxLength={10000} value={draft.variants} onChange={(event) => setDraft((current) => ({ ...current, variants: event.target.value }))} placeholder="Modificaciones previstas del ejercicio" /></Field></div>{draft.attachmentName ? <div className="md:col-span-2"><Field label="Adjunto anterior" hint="Se conserva mediante el sistema legacy actual."><span className="rounded-xl border border-white/10 bg-black/20 px-3 py-2 text-xs text-slate-300">{draft.attachmentName} {draft.attachmentSize ? `· ${formatFileSize(draft.attachmentSize)}` : ''}</span></Field></div> : null}</div></TaskSectionPanel>
     <TaskSectionPanel active={activeSection} section="design" prefix="task-form" className="lg:mt-2 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col lg:overflow-hidden"><div className="lg:hidden"><SectionHeading eyebrow="4 · Diseño de la tarea" title="Pizarra, equipos y jugadores" description="Usa el ancho y largo de Organización para acreditar zonas y referencias espaciales." /></div><TrainingTaskBoardEditor viewportFit players={players} payload={draft.editorPayload} spaceWidthM={draft.spaceWidthM} spaceLengthM={draft.spaceLengthM} onPayloadChange={(editorPayload) => setDraft((current) => ({ ...current, editorPayload }))} /></TaskSectionPanel>
@@ -165,6 +169,7 @@ export default function TrainingTasksSection({ membership = null, userId = '', p
   const [deleteReady, setDeleteReady] = useState(false);
   const [seriesSupported, setSeriesSupported] = useState(false);
   const [contentSupported, setContentSupported] = useState(false);
+  const [playerDistributionSupported, setPlayerDistributionSupported] = useState(false);
   const [shareTask, setShareTask] = useState(null);
   const [shareWithTeam, setShareWithTeam] = useState(false);
   const [feedbackRows, setFeedbackRows] = useState([]);
@@ -197,6 +202,12 @@ export default function TrainingTasksSection({ membership = null, userId = '', p
     let active = true;
     checkPlannedTaskSeries(supabase).then((ready) => { if (active) setSeriesSupported(ready); })
       .catch(() => { if (active) setSeriesSupported(false); });
+    return () => { active = false; };
+  }, []);
+  useEffect(() => {
+    let active = true;
+    checkTrainingTaskPlayerDistribution(supabase).then((ready) => { if (active) setPlayerDistributionSupported(ready); })
+      .catch(() => { if (active) setPlayerDistributionSupported(false); });
     return () => { active = false; };
   }, []);
   useEffect(() => {
@@ -264,6 +275,7 @@ export default function TrainingTasksSection({ membership = null, userId = '', p
     const labels = {
       search: 'Búsqueda', taskType: 'Tipo', stage: 'Etapa', scope: 'Propiedad', ratingMin: 'Valoración',
       taskCode: 'Código', players: 'Jugadores compatibles', playersMin: 'Jugadores desde', playersMax: 'Jugadores hasta',
+      teamCount: 'Número de equipos', teamPlayers: 'Jugadores por equipo', jokers: 'Comodines', goalkeepers: 'Porteros',
       objective: 'Objetivo', gamePhase: 'Fase', duration: 'Duración', spaceWidthMin: 'Ancho desde',
       spaceWidthMax: 'Ancho hasta', spaceLengthMin: 'Largo desde', spaceLengthMax: 'Largo hasta',
     };
@@ -377,6 +389,9 @@ export default function TrainingTasksSection({ membership = null, userId = '', p
     if (!seriesSupported && (draft?.seriesCount || draft?.minutesPerSeries)) {
       setError('Instala y verifica la migración de series antes de guardar esta tarea.'); return;
     }
+    if (draft?.playerDistribution && !playerDistributionSupported) {
+      setError('Instala y verifica la migración de distribución de jugadores antes de guardar esta tarea.'); return;
+    }
     const validation = validateTrainingTaskDraft(draft || {});
     if (Object.keys(validation).length) { setError(Object.values(validation)[0]); return; }
     setSaving(true);
@@ -384,7 +399,7 @@ export default function TrainingTasksSection({ membership = null, userId = '', p
     try {
       const { task: saved, cleanupPending, cleanupError } = await saveTrainingTaskWithFile(
         supabase, draft, { clubId, clubTeamSeasonId, authorUserId: userId, seriesEnabled: seriesSupported,
-          contentEnabled: contentSupported }, selected
+          contentEnabled: contentSupported, playerDistributionEnabled: playerDistributionSupported }, selected
       );
       const savedTask = selected
         ? { ...selected, ...saved, media: selected.media || [] }
@@ -418,7 +433,7 @@ export default function TrainingTasksSection({ membership = null, userId = '', p
     setStatus('');
   };
   const download = async (task) => { const { data, error: urlError } = await supabase.storage.from(BUCKET).createSignedUrl(task.attachmentPath, 3600, { download: task.attachmentName || true }); if (urlError) { setError(urlError.message); return; } window.open(data.signedUrl, '_blank', 'noopener,noreferrer'); };
-  const duplicate = async (task) => { if (!canWrite) return; if (!seriesSupported && (task.seriesCount || task.minutesPerSeries)) { setError('No se ha verificado la compatibilidad de series; vuelve a cargar antes de duplicar.'); return; } if (!contentSupported && (task.exerciseRules || task.tacticalOffensiveContent || task.tacticalDefensiveContent)) { setError('No se ha verificado la compatibilidad del contenido nuevo; vuelve a cargar antes de duplicar.'); return; } try { const copy = await duplicateTrainingTask(supabase, task, { clubId, clubTeamSeasonId, authorUserId: userId, seriesEnabled: seriesSupported, contentEnabled: contentSupported }); setTasks((current) => [copy, ...current]); setStatus('Tarea duplicada en la biblioteca compartida del equipo.'); } catch (duplicateError) { setError(duplicateError.message || 'No se pudo duplicar.'); } };
+  const duplicate = async (task) => { if (!canWrite) return; if (!seriesSupported && (task.seriesCount || task.minutesPerSeries)) { setError('No se ha verificado la compatibilidad de series; vuelve a cargar antes de duplicar.'); return; } if (!contentSupported && (task.exerciseRules || task.tacticalOffensiveContent || task.tacticalDefensiveContent)) { setError('No se ha verificado la compatibilidad del contenido nuevo; vuelve a cargar antes de duplicar.'); return; } if (task.playerDistribution && !playerDistributionSupported) { setError('No se ha verificado la compatibilidad de la distribución de jugadores; vuelve a cargar antes de duplicar.'); return; } try { const copy = await duplicateTrainingTask(supabase, task, { clubId, clubTeamSeasonId, authorUserId: userId, seriesEnabled: seriesSupported, contentEnabled: contentSupported, playerDistributionEnabled: playerDistributionSupported }); setTasks((current) => [copy, ...current]); setStatus('Tarea duplicada en la biblioteca compartida del equipo.'); } catch (duplicateError) { setError(duplicateError.message || 'No se pudo duplicar.'); } };
   const remove = async (task) => {
     if (!canWrite || task.author_user_id !== userId || !window.confirm(`¿Eliminar definitivamente «${task.name}»? Esta acción no se puede deshacer.`)) return;
     setError('');
@@ -525,7 +540,7 @@ export default function TrainingTasksSection({ membership = null, userId = '', p
     {exportBusy && !exportOpen ? <p role="status" className="text-sm text-caudal-electric">{exportProgress || 'Preparando PDF…'}</p> : null}
     {(draft || selected) && status ? <p className="rounded-xl bg-emerald-400/10 px-3 py-2 text-xs font-bold text-emerald-100">{status}</p> : null}
     {selected && !draft && error ? <p role="alert" className="rounded-xl bg-red-400/10 px-3 py-2 text-xs font-bold text-red-100">{error}</p> : null}
-    {draft ? <TaskForm seriesSupported={seriesSupported} contentSupported={contentSupported} players={players} draft={draft} setDraft={setDraft} task={selected} onMediaChange={(media) => selected && applyTaskMedia(selected.id, media)} feedback={{ rows: feedbackRows, loading: feedbackLoading, error: feedbackError, draft: feedbackDraft, setDraft: setFeedbackDraft, editingId: feedbackEditingId, saving: feedbackSaving, userId, onSave: saveFeedback, onEdit: editFeedback, onCancelEdit: resetFeedbackDraft, onDelete: removeFeedback, canManage: true }} onCancel={closeEditor} onSave={save} saving={saving} error={error} isEditing={Boolean(selected?.id)} /> : null}
+    {draft ? <TaskForm seriesSupported={seriesSupported} contentSupported={contentSupported} playerDistributionSupported={playerDistributionSupported} players={players} draft={draft} setDraft={setDraft} task={selected} onMediaChange={(media) => selected && applyTaskMedia(selected.id, media)} feedback={{ rows: feedbackRows, loading: feedbackLoading, error: feedbackError, draft: feedbackDraft, setDraft: setFeedbackDraft, editingId: feedbackEditingId, saving: feedbackSaving, userId, onSave: saveFeedback, onEdit: editFeedback, onCancelEdit: resetFeedbackDraft, onDelete: removeFeedback, canManage: true }} onCancel={closeEditor} onSave={save} saving={saving} error={error} isEditing={Boolean(selected?.id)} /> : null}
     {selected && !draft ? <TrainingTaskDetail
       key={selected.id}
       task={selected}
@@ -558,6 +573,10 @@ export default function TrainingTasksSection({ membership = null, userId = '', p
         <input type="number" min="1" step="1" inputMode="numeric" value={filters.players} onChange={(event) => setFilters((current) => ({ ...current, players: event.target.value }))} placeholder="Nº jugadores" aria-label="Filtrar por número de jugadores" className="min-h-9 rounded-xl border border-white/10 bg-black/20 px-3 text-xs font-semibold text-white outline-none placeholder:text-slate-600 focus:border-caudal-electric/60" />
         <input type="number" min="1" step="1" inputMode="numeric" value={filters.playersMin} onChange={(event) => setFilters((current) => ({ ...current, playersMin: event.target.value }))} placeholder="Jugadores desde" aria-label="Filtrar por mínimo de jugadores" className="min-h-9 rounded-xl border border-white/10 bg-black/20 px-3 text-xs font-semibold text-white outline-none placeholder:text-slate-600 focus:border-caudal-electric/60" />
         <input type="number" min="1" step="1" inputMode="numeric" value={filters.playersMax} onChange={(event) => setFilters((current) => ({ ...current, playersMax: event.target.value }))} placeholder="Jugadores hasta" aria-label="Filtrar por máximo de jugadores" className="min-h-9 rounded-xl border border-white/10 bg-black/20 px-3 text-xs font-semibold text-white outline-none placeholder:text-slate-600 focus:border-caudal-electric/60" />
+        <input type="number" min="1" max="8" step="1" inputMode="numeric" value={filters.teamCount} onChange={(event) => setFilters((current) => ({ ...current, teamCount: event.target.value }))} placeholder="Número de equipos" aria-label="Filtrar por número de equipos" className="min-h-9 rounded-xl border border-white/10 bg-black/20 px-3 text-xs font-semibold text-white outline-none placeholder:text-slate-600 focus:border-caudal-electric/60" />
+        <input value={filters.teamPlayers} onChange={(event) => setFilters((current) => ({ ...current, teamPlayers: event.target.value }))} placeholder="Por equipo: 6,6" aria-label="Filtrar por jugadores de cada equipo" className="min-h-9 rounded-xl border border-white/10 bg-black/20 px-3 text-xs font-semibold text-white outline-none placeholder:text-slate-600 focus:border-caudal-electric/60" />
+        <input type="number" min="0" max="99" step="1" inputMode="numeric" value={filters.jokers} onChange={(event) => setFilters((current) => ({ ...current, jokers: event.target.value }))} placeholder="Comodines (0 = ninguno)" aria-label="Filtrar por cantidad de comodines" className="min-h-9 rounded-xl border border-white/10 bg-black/20 px-3 text-xs font-semibold text-white outline-none placeholder:text-slate-600 focus:border-caudal-electric/60" />
+        <input type="number" min="0" max="99" step="1" inputMode="numeric" value={filters.goalkeepers} onChange={(event) => setFilters((current) => ({ ...current, goalkeepers: event.target.value }))} placeholder="Porteros (0 = ninguno)" aria-label="Filtrar por cantidad de porteros" className="min-h-9 rounded-xl border border-white/10 bg-black/20 px-3 text-xs font-semibold text-white outline-none placeholder:text-slate-600 focus:border-caudal-electric/60" />
         <input value={filters.objective} onChange={(event) => setFilters((current) => ({ ...current, objective: event.target.value }))} placeholder="Objetivo" aria-label="Filtrar por objetivo" className="min-h-9 rounded-xl border border-white/10 bg-black/20 px-3 text-xs font-semibold text-white outline-none placeholder:text-slate-600 focus:border-caudal-electric/60" />
         <select value={filters.gamePhase} onChange={(event) => setFilters((current) => ({ ...current, gamePhase: event.target.value }))} aria-label="Filtrar por fase" className="min-h-9 rounded-xl border border-white/10 bg-white px-2 text-xs font-bold text-slate-950"><option value="">Todas las fases</option>{TRAINING_TASK_PHASES.slice(1).map((phase) => <option key={phase.value} value={phase.value}>{phase.label}</option>)}</select>
         <select value={filters.duration} onChange={(event) => setFilters((current) => ({ ...current, duration: event.target.value }))} aria-label="Filtrar por duración" className="min-h-9 rounded-xl border border-white/10 bg-white px-2 text-xs font-bold text-slate-950"><option value="">Cualquier duración</option><option value="short">Hasta 15 min</option><option value="medium">16–30 min</option><option value="long">Más de 30 min</option></select>

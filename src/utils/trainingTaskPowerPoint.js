@@ -17,6 +17,7 @@ import {
   TRAINING_TASK_PHASES,
   formatTrainingTaskPlayers,
   formatTrainingTaskSpace,
+  getTrainingTaskParticipantTotal,
   getTrainingTaskMomentLabel,
   getTrainingTaskStageLabel,
   getTrainingTaskTypeDefinition,
@@ -28,6 +29,11 @@ const SLIDE_HEIGHT = 210 / 25.4;
 const BOARD_VIEW_WIDTH = 100;
 const BOARD_VIEW_HEIGHT = 72;
 const PAGE_MARGIN = 0.36;
+const formatPlayersForExport = (task) => {
+  const format = formatTrainingTaskPlayers(task);
+  const total = getTrainingTaskParticipantTotal(task.playerDistribution ?? task.player_distribution);
+  return total === null ? format : `${format} · ${total} participantes`;
+};
 const LEFT_COLUMN = Object.freeze({ x: 0.36, y: 1.68, w: 6.12 });
 const RIGHT_COLUMN = Object.freeze({ x: 6.75, y: 1.68, w: 4.58 });
 const BOARD_RECT = Object.freeze({
@@ -856,7 +862,7 @@ const getTaskInformation = (task) => {
   const entries = [
     ['Tipo de tarea', type?.label || task.taskType],
     ['Etapas', stages],
-    ['Jugadores', formatTrainingTaskPlayers(task)],
+    ['Jugadores', formatPlayersForExport(task)],
     ['Duración', [duration, series].filter(Boolean).join(' · ')],
     ['Espacio', formatTrainingTaskSpace(task)],
     ['Fase del juego', phaseLabel],
@@ -1040,7 +1046,7 @@ const addMainSlide = (pptx, task, players, parsedBoard) => {
 
   const stats = [
     ['DURACIÓN', cleanValue(task.durationMinutes) ? `${task.durationMinutes} min` : ''],
-    ['JUGADORES', formatTrainingTaskPlayers(task)],
+    ['JUGADORES', formatPlayersForExport(task)],
     ['ESPACIO', formatTrainingTaskSpace(task)],
   ].filter(([, value]) => cleanValue(value));
   const statY = 6.08;
@@ -1126,9 +1132,9 @@ const getTaskPowerPointData = (task) => {
     durationParts.push(`${task.seriesCount} × ${task.minutesPerSeries} min`);
   }
   const hasPlayerRange = hasTaskText(task.playersMin) || hasTaskText(task.playersMax);
-  const players = hasPlayerRange
-    ? formatTrainingTaskPlayers({ ...task, playersSpec: '' })
-    : cleanValue(task.playersSpec);
+  const players = task.playerDistribution
+    ? formatPlayersForExport(task)
+    : hasPlayerRange ? formatTrainingTaskPlayers({ ...task, playersSpec: '' }) : cleanValue(task.playersSpec);
   const hasSpace = hasTaskText(task.spaceWidthM) || hasTaskText(task.spaceLengthM);
   const stats = [
     ['DURACIÓN', durationParts.join(' · ')],
@@ -1180,7 +1186,7 @@ const getTaskPowerPointData = (task) => {
   const detailFields = [
     ['Creada', task.created_at],
     ['Actualizada', task.updated_at],
-    ['Formato de jugadores', hasPlayerRange ? task.playersSpec : ''],
+    ['Formato de jugadores', hasPlayerRange && !task.playerDistribution ? task.playersSpec : ''],
     ['Series', hasTaskText(task.seriesCount) && !hasTaskText(task.minutesPerSeries) ? task.seriesCount : ''],
     ['Minutos por serie', hasTaskText(task.minutesPerSeries) && !hasTaskText(task.seriesCount) ? `${task.minutesPerSeries} min` : ''],
     ['Variantes y progresiones', task.variants],
