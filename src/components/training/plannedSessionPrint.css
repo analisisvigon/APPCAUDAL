@@ -107,6 +107,16 @@
 .planned-print-library-image { display: grid; flex: 1; min-height: 38mm; max-height: 92mm; place-items: center; overflow: hidden; border: 1px solid #d8dfe5; background: #f7f9f8; }
 .planned-print-library-image img { display: block; width: 100%; height: 100%; max-width: 100%; max-height: 92mm; object-fit: contain; object-position: center; }
 .planned-print-activity-images { flex: 1; min-height: 38mm; max-height: 92mm; border: 1px solid #d8dfe5; padding: .5mm; }
+/* The exercise row sets the photo area. Intrinsic photo dimensions must
+   not enlarge the auto grid track above the exercise footer. */
+.planned-print-sheet-exercises .planned-print-activity-images figure { position: relative; }
+.planned-print-sheet-exercises .planned-print-activity-images img { position: absolute; inset: 0; }
+.planned-print-sheet-exercises .planned-print-activity-images[data-image-count="3"] {
+  grid-template-columns: minmax(0, 58fr) minmax(0, 42fr);
+}
+.planned-print-exercise-grid[data-layout="three"] > .planned-print-exercise:last-child:has(.planned-print-activity-images) .planned-print-task-content {
+  grid-template-columns: 60% 40%;
+}
 .planned-print-teams { display: grid; gap: .7mm; margin-top: 1mm; font-size: 6.5pt; line-height: 1.15; overflow-wrap: anywhere; }
 .planned-print-teams > div { border-left: 2.5px solid #333; padding-left: 1mm; }
 .planned-print-task-space { padding: 0 1.5mm; border-top: 1px solid #aaa; font-size: 7pt; }

@@ -42,7 +42,9 @@ const slots = [
   { id: 'activation', phase: 'activation', duration: '15', items: [task('activation', 'Activación con balón', longMaterial)] },
   { id: 'main-1', phase: 'main', duration: '20', items: [task('main-1', 'Conservación por zonas')] },
   { id: 'main-2', phase: 'main', duration: '20', items: [task('main-2', 'Finalización tras progresión')] },
-  { id: 'cooldown', phase: 'cooldown', duration: '10', items: [task('cooldown', 'Vuelta a la calma')] },
+  { id: 'main-3', phase: 'main', duration: '10', items: [
+    { id: 'free-images', kind: 'free', title: 'Actividad con imágenes', description: 'Repetir el recorrido indicado.' },
+  ] },
 ];
 const specific = ['goalkeeper','centre_back','right_back','holding_midfield','right_winger','centre_forward'];
 const natural = { goalkeeper: 'goalkeeper', centre_back: 'defender', right_back: 'defender',
@@ -71,10 +73,16 @@ const session = {
   roster, guests: [], availability: {}, distribution, playerDistribution: distribution, positionById,
   fieldDimensions: { length_m: 105, width_m: 60 },
   exerciseDimensions: Object.fromEntries(slots.map((slot) => [slot.id, { length_m: 30, width_m: 25 }])),
-  mcNumber: '12', sessionValue: '8', activityImages: {}, libraryTaskImages: {},
+  mcNumber: '12', sessionValue: '8', libraryTaskImages: {},
+  activityImages: { 'free-images': [800, 1200, 600].map((width) => ({
+    id: String(width), originalName: 'Recorrido',
+    signedUrl: 'data:image/svg+xml,' + encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="900"><rect width="100%" height="100%" fill="skyblue" stroke="navy" stroke-width="12"/></svg>`),
+  })) },
 };
 const selected = { team_name: 'Al-Madina SC Sub-23', label: '2026/2027' };
 const documentCss = readFileSync('src/components/training/plannedSessionDocument.css', 'utf8');
+const imageCss = readFileSync('src/components/training/plannedSessionActivityImageGrid.css', 'utf8');
 const css = readFileSync('src/components/training/plannedSessionPrint.css', 'utf8');
 assert.match(documentCss, /> span:not\(\.planned-sheet-print-text\)/,
   'la copia imprimible de campos multilínea debe permanecer oculta en el editor');
@@ -104,8 +112,29 @@ for (const batch of [false, true]) {
   const html = path.join(output, `${name}.html`);
   const pdf = path.join(output, `${name}.pdf`);
   const png = path.join(output, `${name}.png`);
-  writeFileSync(html, `<!doctype html><html><head><meta charset="utf-8"><style>${documentCss}\n${css}
+  writeFileSync(html, `<!doctype html><html><head><meta charset="utf-8"><style>${documentCss}\n${imageCss}\n${css}
     body{margin:0}.planned-print-pages{visibility:visible}.planned-print-pages:not(:last-child)>.planned-print-sheet:last-child{break-after:page}
+    </style><script>
+    window.addEventListener('load', () => {
+      for (const page of document.querySelectorAll('.planned-print-pages')) {
+        for (const density of ['compact', 'normal']) {
+          page.dataset.density = density;
+          const tasks = page.querySelector('[data-print-slot-id="main-3"] .planned-print-tasks');
+          const photos = [...tasks.querySelectorAll('figure img')];
+          const fits = photos.length === 3 && photos.every(img => {
+            const cell = img.parentElement.getBoundingClientRect();
+            const photo = img.getBoundingClientRect();
+            return img.naturalWidth && photo.height > 0 && photo.width > 0 &&
+              getComputedStyle(img).objectFit === 'contain' &&
+              photo.top >= cell.top - 1 && photo.bottom <= cell.bottom + 1 &&
+              photo.left >= cell.left - 1 && photo.right <= cell.right + 1;
+          });
+          if (!fits || tasks.scrollHeight > tasks.clientHeight + 1) document.documentElement.dataset.photoOverflow = density;
+        }
+        delete page.dataset.density;
+      }
+    });
+    </script><style>
     </style></head><body>${markup}<script>window.addEventListener('load',()=>{const epsilon=4;const overflows=[];[...document.querySelectorAll('.planned-print-sheet')].forEach((sheet,sheetIndex)=>{const box=sheet.getBoundingClientRect();const style=getComputedStyle(sheet);const bottom=box.bottom-(parseFloat(style.paddingBottom)||0);const right=box.right-(parseFloat(style.paddingRight)||0);if(sheet.scrollHeight>sheet.clientHeight+epsilon||sheet.scrollWidth>sheet.clientWidth+epsilon)overflows.push({selector:'.planned-print-sheet',sheetIndex,classes:sheet.className,rect:[box.left,box.top,box.right,box.bottom],client:[sheet.clientWidth,sheet.clientHeight],scroll:[sheet.scrollWidth,sheet.scrollHeight],children:[...sheet.children].map(node=>{const rect=node.getBoundingClientRect();return {selector:node.tagName.toLowerCase()+'.'+[...node.classList].join('.'),rect:[rect.left,rect.top,rect.right,rect.bottom],client:[node.clientWidth,node.clientHeight],scroll:[node.scrollWidth,node.scrollHeight]}})});for(const node of sheet.querySelectorAll('.planned-print-exercise,.planned-print-roster,.planned-print-field,.planned-print-tasks,.planned-print-task,.planned-print-task-content,.planned-print-development,.planned-print-graphic,img,svg')){const rect=node.getBoundingClientRect();if(node.scrollHeight>node.clientHeight+epsilon||node.scrollWidth>node.clientWidth+epsilon||rect.bottom>bottom+epsilon||rect.right>right+epsilon)overflows.push({selector:node.tagName.toLowerCase()+'.'+[...node.classList].join('.'),sheetIndex,rect:[rect.left,rect.top,rect.right,rect.bottom],sheet:[box.left,box.top,right,bottom],client:[node.clientWidth,node.clientHeight],scroll:[node.scrollWidth,node.scrollHeight],transform:getComputedStyle(node).transform,parent:node.parentElement?.className||''});}});document.documentElement.dataset.overflowCount=String(overflows.length);document.documentElement.dataset.overflows=JSON.stringify(overflows);});</script></body></html>`);
   const dom = execFileSync(chrome, ['--headless=new','--disable-gpu','--no-sandbox','--disable-extensions',
     '--dump-dom',pathToFileURL(html).href], { timeout: 30000, encoding: 'utf8', stdio: ['ignore','pipe','ignore'] });
@@ -113,6 +142,7 @@ for (const batch of [false, true]) {
   execFileSync(chrome, ['--headless=new','--disable-gpu','--no-sandbox','--disable-extensions',
     '--no-pdf-header-footer',`--print-to-pdf=${pdf}`,pathToFileURL(html).href], { timeout: 30000, stdio: 'pipe' });
   const pdfBytes = readFileSync(pdf).toString('latin1');
+  assert.ok(!dom.includes('data-photo-overflow='), 'cada imagen y su tarea caben en ambas densidades');
   assert.equal((pdfBytes.match(/\/Type\s*\/Page\b/g) || []).length, batch ? 4 : 2);
   const mediaBoxes = [...pdfBytes.matchAll(/\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)\s*\]/g)];
   assert.equal(mediaBoxes.length, batch ? 4 : 2);
