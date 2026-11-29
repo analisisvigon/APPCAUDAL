@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { availabilityChanges, eligibleRosterCandidates, groupSessionPlayers,
-  hasUncertainRosterDate, resolvePlannedSessionPlayerId, sessionPlayerCounts } from './plannedSessionPlayers.js';
+  hasUncertainRosterDate, plannedSessionPlayerDisplayName, resolvePlannedSessionPlayerId,
+  sessionPlayerCounts } from './plannedSessionPlayers.js';
 
 assert.equal(resolvePlannedSessionPlayerId({ id: 'legacy-player', globalPlayerId: 'global-player' }),
   'global-player', 'las estadísticas de Sesiones usan la identidad global canónica');
@@ -8,6 +9,12 @@ assert.equal(resolvePlannedSessionPlayerId({ id: 'legacy-player', global_player_
   'global-player');
 assert.equal(resolvePlannedSessionPlayerId({ id: 'legacy-player' }), '',
   'nunca sustituye silenciosamente players_database.id por jugadores.id');
+assert.equal(plannedSessionPlayerDisplayName({ shirt_name: '  CAMISETA  ', name: 'Nombre completo' }), 'CAMISETA');
+assert.equal(plannedSessionPlayerDisplayName({ shirt_name: ' ', name: 'Nombre completo' }), 'Nombre completo');
+assert.equal(plannedSessionPlayerDisplayName({ player_shirt_name_snapshot: 'HISTÓRICO',
+  player_name_snapshot: 'Nombre anterior' }, true), 'HISTÓRICO');
+assert.equal(plannedSessionPlayerDisplayName({ player_shirt_name_snapshot: null,
+  player_name_snapshot: 'Nombre anterior' }, true), 'Nombre anterior');
 
 const candidates = [
   { id: 'm1', player_id: 'p1', name: 'Alex', position_key: 'goalkeeper', joined_on: null, left_on: null, has_departed: false },
@@ -48,6 +55,12 @@ for (const frozen of [false, true]) {
   assert.equal(grouped.flatMap((group) => group.players).length, classifiedRoster.length,
     'cada jugador queda exactamente en un grupo, incluidos quienes no tienen demarcación específica');
 }
+const snapshottedSpecific = groupSessionPlayers([{
+  player_id: 'snapshot-specific', player_name_snapshot: 'Lateral histórico',
+  position_key_snapshot: 'defender', specific_position_key_snapshot: 'left_back',
+}], true, new Map([['snapshot-specific', 'centre_forward']]));
+assert.equal(snapshottedSpecific.find((group) => group.players.length)?.key, 'lateral',
+  'la posición específica congelada prevalece sobre una lectura actual posterior');
 const invited = [
   { id: 'guest-1', name: 'Pablo', position_group: 'forward', status: 'available', is_guest: true },
   { id: 'guest-2', name: 'Mario', position_group: 'midfielder', status: 'absent', is_guest: true },

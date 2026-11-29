@@ -67,6 +67,7 @@ import { availabilityChanges, eligibleRosterCandidates, hasUncertainRosterDate, 
 import { summarizeSessionRealizedPlayers } from '../../utils/playerRealizedTrainingStats';
 import { calendarWeekDays } from '../../utils/teamCalendar';
 import { autoPlayerLayout, distributionForSave, distributionPayloadKey, emptyDistribution, movePlayerBoardLayout, normalizeDistribution,
+  reconcilePlayerLayoutWithRoster,
   reconcileSpaceZones, specificPositionMap, validateDistribution } from '../../utils/plannedSessionDistributions';
 import { parsePlannedSessionValue, readPlannedSessionValue } from '../../utils/plannedSessionValue';
 import { BOARD_V11_ENABLED, applySessionBoardSeed, initialBoardFromDefaults,
@@ -715,8 +716,9 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
       const syncSupport = rosterSyncProbeComplete ? rosterSyncReady
         : await checkPlannedSessionRosterSyncReady(client);
       setRosterSyncReady(syncSupport); setRosterSyncProbeComplete(true);
-      if (syncSupport && canWriteContext && selected?.status === 'open' &&
-          data.session.session_date >= localToday && !data.session.cancelled_at && !data.session.retired_at) {
+      const liveRoster = syncSupport && canWriteContext && selected?.status === 'open' &&
+        data.session.session_date >= localToday && !data.session.cancelled_at && !data.session.retired_at;
+      if (liveRoster) {
         const syncedRevision = await syncPlannedSessionRoster(client, sessionId, data.session.revision);
         if (syncedRevision !== data.session.revision) data = await loadPlannedSession(client, sessionId, contextId);
       }
@@ -762,6 +764,8 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
           : await loadPlannedSpecificPositions(client, players.roster.map((row) => row.player_id));
         nextDistribution = applySessionBoardSeed(nextDistribution, savedRow, seed,
           players.roster, specificPositionMap(nextPositions), autoPlayerLayout);
+        if (liveRoster) nextDistribution = reconcilePlayerLayoutWithRoster(nextDistribution,
+          players.roster, specificPositionMap(nextPositions));
         setDistributionBaseline(savedDistribution);
       } catch (cause) {
         nextBoardsError = `${errorKind(cause)}: no se pudieron cargar las pizarras o posiciones. ${readError(cause)}`;
@@ -980,12 +984,18 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
     const completed = [];
     let stage = 'la sesión';
     let revision = working.revision;
+    let syncSupportForSave = rosterSyncReady;
     const advance = (nextRevision) => {
       revision = nextRevision;
       setEditor((current) => current ? { ...current, id: working.id, revision } : current);
       setBaseline((current) => current ? { ...current, id: working.id, revision } : current);
     };
     try {
+      if (wasNew && !rosterSyncProbeComplete) {
+        stage = 'comprobar la sincronización con Plantilla';
+        syncSupportForSave = await checkPlannedSessionRosterSyncReady(client);
+        setRosterSyncReady(syncSupportForSave); setRosterSyncProbeComplete(true);
+      }
       if (!working.id) {
         stage = 'crear el borrador';
         creating = true;
@@ -1051,7 +1061,7 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
         }
         completed.push('datos generales y ejercicios');
       }
-      if (wasNew && rosterSyncReady && working.session_date >= localToday) {
+      if (wasNew && syncSupportForSave && working.session_date >= localToday) {
         stage = 'sincronizar la plantilla CTS';
         const nextRevision = await syncPlannedSessionRoster(client, working.id, revision);
         advance(nextRevision);
@@ -1064,8 +1074,11 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
         setSelectedMembershipIds([]); setInitialSelectedMembershipIds([]);
         setAvailability(nextAvailability); setAvailabilityBaseline(nextAvailability);
         try {
-          setSpecificPositions(await loadPlannedSpecificPositions(client,
-            players.roster.map((row) => row.player_id)));
+          const nextPositions = await loadPlannedSpecificPositions(client,
+            players.roster.map((row) => row.player_id));
+          setSpecificPositions(nextPositions);
+          setDistribution((current) => current ? reconcilePlayerLayoutWithRoster(current,
+            players.roster, specificPositionMap(nextPositions)) : current);
         } catch (cause) {
           setBoardsError(`${errorKind(cause)}: no se pudieron cargar las posiciones específicas. ${readError(cause)}`);
         }

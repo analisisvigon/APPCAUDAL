@@ -3,6 +3,7 @@ import { layoutPlayerBoardCards, playerCompactLabels, overlappingZonePairs,
   resolvePlayerBoardDrop, SESSION_SYSTEMS } from '../../utils/plannedSessionDistributions';
 import { PLANNED_PHASES } from '../../utils/plannedSessions';
 import { fieldIsMeasured, metresFromZone, validMetres } from '../../utils/plannedSessionFieldScale';
+import { plannedSessionPlayerDisplayName } from '../../utils/plannedSessionPlayers';
 
 function FieldLines() {
   return <svg className="planned-distribution-lines" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
@@ -89,7 +90,7 @@ export function SessionPlayerDistribution({ distribution, roster, availability, 
           <b>{card.shortTitle}</b>
           {card.players.map((player) => <span key={player.player_id}
             className={`${statusClass(availability[player.player_id]?.status)}${canEdit ? ' planned-distribution-player-draggable' : ''}`}
-            title={player.player_name_snapshot} {...playerHandlers(player)}>
+            title={plannedSessionPlayerDisplayName(player, true)} {...playerHandlers(player)}>
             {labels.get(player.player_id)}
           </span>)}
         </div>;
@@ -108,7 +109,7 @@ export function SessionPlayerDistribution({ distribution, roster, availability, 
       <b>Sin ubicación automática</b>
       <span>{unplaced.map((player) => <span key={player.player_id}
         className={`${statusClass(availability[player.player_id]?.status)}${canEdit ? ' planned-distribution-player-draggable' : ''}`}
-        title={player.player_name_snapshot} {...playerHandlers(player)}>
+        title={plannedSessionPlayerDisplayName(player, true)} {...playerHandlers(player)}>
         {labels.get(player.player_id)}
       </span>)}</span>
     </div> : null}

@@ -25,6 +25,9 @@ begin
   ) then
     raise exception 'Sincronización Plantilla/Sesiones: falta players_database.shirt_name';
   end if;
+  if public.planned_session_delete_contract_v1() is not true then
+    raise exception 'Sincronización Plantilla/Sesiones: el contrato de eliminación previo no es válido';
+  end if;
   select pg_catalog.pg_get_functiondef('public.guard_planned_session_player_roster()'::regprocedure)
     into v_guard;
   select pg_catalog.pg_get_functiondef(
@@ -161,7 +164,6 @@ begin
     end if;
     if new.session_id is distinct from old.session_id
        or new.player_id is distinct from old.player_id
-       or new.source_membership_id is distinct from old.source_membership_id
        or new.created_at is distinct from old.created_at then
       raise exception 'Identidad de plantilla de sesión inmutable' using errcode='42501';
     end if;
@@ -298,10 +300,17 @@ begin
   ) values (p_session_id,pg_catalog.txid_current(),auth.uid());
 
   update public.planned_session_player_roster roster
-  set is_active_for_session=exists (
+  set source_membership_id=coalesce((
+        select membership.id
+        from public.club_team_season_players membership
+        where membership.club_team_season_id=v_ctx.cts_id
+          and membership.player_id=roster.player_id
+          and membership.voided_at is null and membership.has_departed=false
+          and membership.left_on is null
+      ),roster.source_membership_id),
+      is_active_for_session=exists (
         select 1 from public.club_team_season_players membership
-        where membership.id=roster.source_membership_id
-          and membership.club_team_season_id=v_ctx.cts_id
+        where membership.club_team_season_id=v_ctx.cts_id
           and membership.player_id=roster.player_id
           and membership.voided_at is null and membership.has_departed=false
           and membership.left_on is null
@@ -542,6 +551,9 @@ begin
      or v_delete_ready !~ 'planned_session_delete_authorized_v1'
      or v_guests_ready !~ 'planned_session_realized_guest_snapshots_v1' then
     raise exception 'Sincronización Plantilla/Sesiones: se alteró un contrato previo';
+  end if;
+  if public.planned_session_delete_contract_v1() is not true then
+    raise exception 'Sincronización Plantilla/Sesiones: el contrato de eliminación dejó de ser válido';
   end if;
   if not exists (
     select 1 from pg_catalog.pg_constraint

@@ -2,8 +2,9 @@
 select
   to_regprocedure('public.sync_planned_session_roster_v1(uuid,integer)') is not null as rpc_instalada,
   to_regprocedure('public.planned_session_roster_sync_ready_v1()') is not null as verificador_instalado,
-  public.planned_session_delete_ready_v1() as eliminacion_sesiones_compatible,
-  public.planned_session_guests_ready_v1() as invitados_compatibles,
+  public.planned_session_delete_contract_v1() as eliminacion_sesiones_compatible,
+  pg_get_functiondef('public.confirm_planned_training_session_realized_v1(uuid,integer,boolean)'::regprocedure)
+    ~ 'planned_session_realized_guest_snapshots_v1' as invitados_compatibles,
   not has_function_privilege('anon','public.sync_planned_session_roster_v1(uuid,integer)','EXECUTE') as anon_bloqueado,
   has_function_privilege('authenticated','public.sync_planned_session_roster_v1(uuid,integer)','EXECUTE') as autenticado_habilitado,
   not has_table_privilege('authenticated','public.planned_session_roster_sync_authorizations_v1','SELECT,INSERT,UPDATE,DELETE') as tabla_interna_bloqueada;

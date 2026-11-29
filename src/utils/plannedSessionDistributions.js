@@ -1,4 +1,5 @@
 import { getFormationSlotsForSavedLineup } from './formationSlotCoordinates.js';
+import { plannedSessionPlayerDisplayName } from './plannedSessionPlayers.js';
 
 export const SESSION_SYSTEMS = ['4-4-2', '4-2-3-1', '4-3-3', '4-1-4-1', '3-5-2', '5-3-2', '3-4-3'];
 export const ZONE_COLORS = ['blue', 'red', 'green', 'yellow', 'purple', 'orange', 'teal'];
@@ -132,16 +133,23 @@ export const playerCompactLabels = (roster = []) => {
   const firstCounts = new Map();
   const surnameCounts = new Map();
   for (const row of roster) {
-    const name = row.player_name_snapshot;
+    const name = plannedSessionPlayerDisplayName(row, true);
     firstCounts.set(short(name), (firstCounts.get(short(name)) || 0) + 1);
     surnameCounts.set(short(name, true), (surnameCounts.get(short(name, true)) || 0) + 1);
   }
   return new Map(roster.map((row) => {
-    const name = row.player_name_snapshot;
+    const name = plannedSessionPlayerDisplayName(row, true);
     const label = firstCounts.get(short(name)) === 1 ? short(name)
       : surnameCounts.get(short(name, true)) === 1 ? short(name, true) : String(name || '—');
     return [row.player_id, label];
   }));
+};
+
+export const reconcilePlayerLayoutWithRoster = (distribution, roster, positionById) => {
+  if (!distribution?.formation_key) return { ...distribution, player_layout: [] };
+  const generated = autoPlayerLayout(roster, positionById, distribution.formation_key);
+  const savedById = new Map((distribution.player_layout || []).map((row) => [row.player_id, row]));
+  return { ...distribution, player_layout: generated.map((row) => savedById.get(row.player_id) || row) };
 };
 
 const pointKey = (x, y) => `${x}:${y}`;

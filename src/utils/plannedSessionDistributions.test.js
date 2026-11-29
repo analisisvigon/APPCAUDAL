@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   autoPlayerLayout, distributionPayloadKey, emptyDistribution, layoutPlayerBoardCards, movePlayerBoardLayout, normalizeDistribution,
-  overlappingZonePairs, playerCompactLabels, reconcileSpaceZones, SESSION_SYSTEMS,
+  overlappingZonePairs, playerCompactLabels, reconcilePlayerLayoutWithRoster, reconcileSpaceZones, SESSION_SYSTEMS,
   resolvePlayerBoardDrop, specificPositionMap, validateDistribution, distributionForSave,
 } from './plannedSessionDistributions.js';
 import { loadPlannedDistribution, loadPlannedSpecificPositions,
@@ -101,6 +101,8 @@ assert.deepEqual(seeded[0], { ...presetLateral, placement: 'manual' });
 assert.deepEqual(seeded[2], { player_id: 'player-2', placement: 'unplaced', x: null, y: null });
 assert.equal(playerCompactLabels(roster).get('player-0'), 'Pepe Pérez');
 assert.equal(playerCompactLabels(roster).get('player-1'), 'Pepe Prieto');
+assert.equal(playerCompactLabels([{ player_id: 'shirt', player_name_snapshot: 'Nombre Completo',
+  player_shirt_name_snapshot: 'CAMISETA' }]).get('shirt'), 'CAMISETA');
 for (const system of SESSION_SYSTEMS) {
   const layout = autoPlayerLayout(roster, byId, system);
   assert.equal(layout.length, 24, `${system} no pierde jugadores`);
@@ -116,6 +118,18 @@ assert.equal(board.cards.flatMap((card) => card.players).length + board.unplaced
 assert.equal(new Set(board.cards.flatMap((card) => card.players).concat(board.unplaced)
   .map((player) => player.player_id)).size, 24, 'ningún jugador se duplica');
 assert.equal(board.unplaced[0].player_id, 'player-2');
+const reconciledRoster = roster.slice(1).concat({ player_id: 'new-player',
+  player_name_snapshot: 'Nueva Alta' });
+const reconciledPositions = new Map(byId);
+reconciledPositions.set('new-player', 'centre_forward');
+const reconciled = reconcilePlayerLayoutWithRoster({ formation_key: '4-4-2',
+  player_layout: first442, space_zones: [] }, reconciledRoster, reconciledPositions);
+assert.equal(reconciled.player_layout.some((row) => row.player_id === 'player-0'), false,
+  'una baja deja de aparecer en la distribución activa sin borrar el snapshot guardado');
+assert.equal(reconciled.player_layout.some((row) => row.player_id === 'new-player'), true,
+  'una nueva alta recibe una posición automática sin duplicar jugadores');
+assert.deepEqual(reconciled.player_layout.find((row) => row.player_id === 'player-2'), first442[2],
+  'las ubicaciones existentes se conservan al reconciliar la plantilla');
 const central = board.cards.find((card) => card.key === 'DFC_D');
 assert.ok(central && central.players.length, 'central derecho ocupa el ancla táctica');
 const centralDrop = resolvePlayerBoardDrop(board.cards, { x: central.x, y: central.y });

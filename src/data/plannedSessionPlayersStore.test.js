@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
-import { checkPlannedSessionGuestsReady, freezePlannedRoster, loadPlannedRosterCandidates,
+import { checkPlannedSessionGuestsReady, checkPlannedSessionRosterSyncReady,
+  freezePlannedRoster, loadPlannedRosterCandidates,
   loadPlannedSessionGuests, loadPlannedSessionPlayers, reconcilePlannedDate,
-  savePlannedAvailability, savePlannedSessionGuests } from './plannedSessionsStore.js';
+  savePlannedAvailability, savePlannedSessionGuests, syncPlannedSessionRoster } from './plannedSessionsStore.js';
 
 const calls = [];
 const rows = {
   club_team_season_players: [{ id: 'membership-1', club_team_season_id: 'cts-1', player_id: 'player-1',
     joined_on: null, left_on: null, has_departed: false }],
-  players_database: [{ id: 'player-1', name: 'Nombre real' }],
+  players_database: [{ id: 'player-1', name: 'Nombre real', shirt_name: 'CAMISETA' }],
   player_positions: [
     { player_id: 'player-1', position_key: 'goalkeeper', position_type: 'natural', is_primary: true },
     { player_id: 'player-1', position_key: 'sweeper_keeper', position_type: 'specific', is_primary: true },
@@ -35,6 +36,8 @@ const client = {
       rows.planned_session_player_availability = args.p_changes.map((change) => ({ session_id: args.p_session_id, ...change }));
     }
     if (name === 'planned_session_guests_ready_v1') return { data: true, error: null };
+    if (name === 'planned_session_roster_sync_ready_v1') return { data: true, error: null };
+    if (name === 'sync_planned_session_roster_v1') return { data: args.p_expected_revision + 1, error: null };
     if (name === 'save_planned_session_guests_v1') {
       rows.planned_session_guests_v1 = rows.planned_session_guests_v1
         .filter((guest) => guest.session_id !== args.p_session_id)
@@ -51,12 +54,34 @@ assert.deepEqual(candidates.map((row) => [row.id, row.player_id, row.name, row.p
   [['membership-1', 'player-1', 'Nombre real', 'goalkeeper']]);
 assert.equal(candidates[0].specific_position_key, 'sweeper_keeper',
   'la agrupación propuesta usa la demarcación específica principal disponible');
+assert.equal(candidates[0].shirt_name, 'CAMISETA');
 assert.ok(calls.some((call) => call.table === 'club_team_season_players' &&
   call.column === 'club_team_season_id' && call.value === 'cts-1'));
 const loaded = await loadPlannedSessionPlayers(client, 'session-1');
 assert.equal(loaded.roster[0].player_name_snapshot, 'Nombre histórico', 'se usa el snapshot, no el nombre actual');
 assert.equal(loaded.availability[0].status, 'injured');
 assert.ok(calls.every((call) => !call.name), 'abrir la plantilla no llama RPC de escritura');
+
+rows.planned_session_player_roster.push({ session_id: 'session-1', player_id: 'player-inactive',
+  source_membership_id: 'membership-old', player_name_snapshot: 'Baja conservada',
+  player_shirt_name_snapshot: 'BAJA', position_key_snapshot: 'forward',
+  specific_position_key_snapshot: 'centre_forward', is_active_for_session: false });
+rows.planned_session_player_roster[0] = { ...rows.planned_session_player_roster[0],
+  player_shirt_name_snapshot: 'HISTÓRICO', specific_position_key_snapshot: 'sweeper_keeper',
+  is_active_for_session: true };
+rows.planned_session_player_availability.push({ session_id: 'session-1', player_id: 'player-inactive',
+  status: 'absent', observation: 'Debe conservarse en base de datos' });
+const synchronized = await loadPlannedSessionPlayers(client, 'session-1', true);
+assert.deepEqual(synchronized.roster.map((row) => row.player_id), ['player-1']);
+assert.deepEqual(synchronized.availability.map((row) => row.player_id), ['player-1']);
+assert.equal(rows.planned_session_player_availability.some((row) => row.player_id === 'player-inactive'), true,
+  'filtrar la vista activa no elimina estados ni notas históricas');
+assert.equal(await checkPlannedSessionRosterSyncReady(client), true);
+assert.equal(await syncPlannedSessionRoster(client, 'session-1', 11), 12);
+assert.deepEqual(calls.filter((call) => call.name === 'sync_planned_session_roster_v1').at(-1), {
+  name: 'sync_planned_session_roster_v1',
+  args: { p_session_id: 'session-1', p_expected_revision: 11 },
+});
 
 await freezePlannedRoster(client, 'session-1', 4, ['membership-1'], true, true);
 await savePlannedAvailability(client, 'session-1', 5,
@@ -81,14 +106,17 @@ await assert.rejects(savePlannedAvailability({ rpc: async () => ({ data: null,
 { code: '40001' }, 'una revisión obsoleta nunca se presenta como guardada');
 console.log('planned session players store tests passed');
 
-const historicalRoster = JSON.stringify(rows.planned_session_player_roster);
+const historicalRoster = JSON.stringify(synchronized.roster);
+const storedHistoricalRoster = JSON.stringify(rows.planned_session_player_roster);
 const generalRoster = JSON.stringify(rows.club_team_season_players);
 await savePlannedAvailability(client, 'session-1', 7,
   [{ player_id: 'player-1', status: 'first_team', observation: 'Convocatoria del primer equipo' }]);
-const reopened = await loadPlannedSessionPlayers(client, 'session-1');
+const reopened = await loadPlannedSessionPlayers(client, 'session-1', true);
 assert.equal(reopened.availability[0].status, 'first_team');
 assert.equal(reopened.availability[0].observation, 'Convocatoria del primer equipo');
 assert.equal(JSON.stringify(reopened.roster), historicalRoster);
+assert.equal(JSON.stringify(rows.planned_session_player_roster), storedHistoricalRoster,
+  'guardar disponibilidad no altera ni elimina filas históricas del roster');
 assert.equal(JSON.stringify(rows.club_team_season_players), generalRoster);
 assert.ok(calls.every((call) => call.table !== 'jugadores'), 'no lee ni modifica la disponibilidad general');
 
