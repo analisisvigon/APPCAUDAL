@@ -61,6 +61,10 @@ try {
   const render = (component, props) => renderToStaticMarkup(React.createElement(component, props));
   const simple = render(TrainingTaskPrintSheet, { task: { id: 'simple', name: 'Sencilla', objective: 'Objetivo', editorPayload: {} } });
   assert.doesNotMatch(simple, /Multimedia|Evaluación posterior|Diseño de la tarea|undefined|—/);
+  const structuredPlayers = render(TrainingTaskPrintSheet, { task: { id: 'structured', name: 'Estructurada', objective: 'Objetivo', editorPayload: {},
+    playerDistribution: { version: 1, teams: [6, 6], jokers: 1, goalkeepers: 2 } } });
+  assert.match(structuredPlayers, /6vs6 \+1C \+2P/);
+  assert.match(structuredPlayers, /Total de participantes[\s\S]*15/);
   const photoHtml = render(TrainingTaskPrintSheet, { task: { id: 'photo', name: 'Fotografía', editorPayload: {},
     printImage: { url: 'https://example.test/foto.webp', name: 'Foto completa' } } });
   assert.match(photoHtml, /task-export-image[\s\S]*task-export-image-frame[\s\S]*<img/);

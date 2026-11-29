@@ -1,5 +1,6 @@
 import {
   TRAINING_TASK_PLAYER_DISTRIBUTION_MAX_TEAMS,
+  createTrainingTaskPlayerDistribution,
   formatTrainingTaskPlayerDistribution,
   getTrainingTaskParticipantTotal,
   parseLegacyTrainingTaskPlayerDistribution,
@@ -13,6 +14,7 @@ export default function TrainingTaskPlayerDistributionEditor({ distribution, leg
     <div className="mt-3 flex flex-col gap-2 sm:flex-row">
       <input aria-label="Número de jugadores histórico" className={inputClass} value={legacySpec} onChange={(event) => onLegacyChange(event.target.value)} placeholder="Formato original" />
       {convertible ? <button type="button" onClick={() => onChange(convertible)} className="min-h-10 shrink-0 rounded-xl bg-amber-200 px-4 text-xs font-black text-slate-950">Convertir explícitamente</button> : null}
+      <button type="button" onClick={() => onChange(createTrainingTaskPlayerDistribution())} className="min-h-10 shrink-0 rounded-xl border border-white/15 px-4 text-xs font-black text-white">Introducir distribución nueva</button>
     </div>
     {!convertible && legacySpec ? <p className="mt-2 text-[11px] text-slate-500">Este formato es ambiguo y permanecerá como texto hasta que introduzcas una distribución nueva.</p> : null}
   </div>;

@@ -24,6 +24,7 @@ const task = {
   durationMinutes: 18,
   playersMin: 8,
   playersMax: 10,
+  playerDistribution: { version: 1, teams: [4, 4], jokers: 1, goalkeepers: 2 },
   spaceWidthM: 30,
   spaceLengthM: 24,
   exerciseRules: 'Máximo dos toques.',
@@ -80,6 +81,7 @@ test('exports a synthetic "Zona neutral a la espalda" task on one editable A4 la
   assert.equal(slideFiles.length, 1);
   assert.match(presentationXml, /cx="10692000" cy="7560000"/);
   assert.match(slideXml, /Zona neutral a la espalda/);
+  assert.match(slideXml, /4vs4 \+1C \+2P · 11 participantes/);
   assert.match(slideXml, /Mejorar la búsqueda de espacios/);
   assert.match(slideXml, /Mantener la posesión y atraer al rival/);
   assert.match(slideXml, /Máximo dos toques/);

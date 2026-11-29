@@ -26,6 +26,7 @@ assert.equal(normalizeTrainingTaskPlayerDistribution({ version: 2, teams: [6, 6]
 assert.equal(trainingTaskDistributionMatches(equalTeams, { teamCount: '2', teamPlayers: '6,6', jokers: '1', goalkeepers: '2' }), true);
 assert.equal(trainingTaskDistributionMatches(equalTeams, { teamPlayers: '6,1' }), false, 'no hay coincidencias parciales de texto');
 assert.equal(trainingTaskDistributionMatches(null, { goalkeepers: '0' }), false, 'los filtros estructurados no inventan datos legacy');
+assert.equal(trainingTaskDistributionMatches(equalTeams, { teamCount: '2.5' }), false, 'un filtro incoherente no abre la búsqueda');
 assert.deepEqual(createTrainingTaskPlayerDistribution().teams, ['', '']);
 
 console.log('trainingTaskPlayerDistribution.test.js OK');

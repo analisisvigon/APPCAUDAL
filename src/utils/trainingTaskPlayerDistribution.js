@@ -45,6 +45,7 @@ export const validateTrainingTaskPlayerDistribution = (value) => {
 };
 
 export const serializeTrainingTaskPlayerDistribution = (value) => {
+  if (!value) return null;
   if (validateTrainingTaskPlayerDistribution(value)) return null;
   return {
     version: TRAINING_TASK_PLAYER_DISTRIBUTION_VERSION,
@@ -102,6 +103,12 @@ export const trainingTaskDistributionMatches = (value, filters = {}) => {
   const requestedTeams = String(filters.teamPlayers || '').trim()
     ? String(filters.teamPlayers).split(/[,;\s]+/).filter(Boolean).map(integerOrNull)
     : [];
+  if ((filters.teamCount !== '' && teamCount === null)
+    || (filters.jokers !== '' && jokers === null)
+    || (filters.goalkeepers !== '' && goalkeepers === null)) return false;
+  if (teamCount !== null && (teamCount < 1 || teamCount > TRAINING_TASK_PLAYER_DISTRIBUTION_MAX_TEAMS)) return false;
+  if (jokers !== null && (jokers < 0 || jokers > TRAINING_TASK_PLAYER_DISTRIBUTION_MAX_COUNT)) return false;
+  if (goalkeepers !== null && (goalkeepers < 0 || goalkeepers > TRAINING_TASK_PLAYER_DISTRIBUTION_MAX_COUNT)) return false;
   if (teamCount !== null && distribution.teams.length !== teamCount) return false;
   if (jokers !== null && distribution.jokers !== jokers) return false;
   if (goalkeepers !== null && distribution.goalkeepers !== goalkeepers) return false;
