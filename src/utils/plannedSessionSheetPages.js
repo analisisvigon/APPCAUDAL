@@ -4,7 +4,7 @@ const estimatedPrintLines = (description) => String(description || '').split(/\r
   .reduce((lines, paragraph) => lines + Math.max(1, Math.ceil(paragraph.length / 55)), 0);
 const printableTaskText = (item) => item.kind === 'library_task'
   ? ['description','exercise_rules','tactical_content','tactical_content_offensive',
-    'tactical_content_defensive','material'].map((field) =>
+    'tactical_content_defensive'].map((field) =>
     getPlannedLibraryValue(item, field) || '').join('\n')
   : item.description || '';
 export const needsPlannedPrintContinuation = (slot) => slot.items.some((item) =>

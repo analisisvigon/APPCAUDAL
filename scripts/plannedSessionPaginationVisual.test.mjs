@@ -1,0 +1,126 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { build } from 'esbuild';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { autoPlayerLayout } from '../src/utils/plannedSessionDistributions.js';
+
+const cache = path.resolve('node_modules/.cache');
+mkdirSync(cache, { recursive: true });
+const bundle = async (name) => {
+  const outfile = path.join(cache, `session-pagination-${name}.mjs`);
+  await build({ absWorkingDir: process.cwd(), entryPoints: [`src/components/training/${name}.jsx`], bundle: true,
+    platform: 'node', format: 'esm', jsx: 'automatic', outfile,
+    external: ['react', 'react-dom', 'react/jsx-runtime'], loader: { '.css': 'empty' }, logLevel: 'silent' });
+  return import(pathToFileURL(outfile).href);
+};
+
+const { PlannedSessionPrintPages } = await bundle('PlannedSessionPrint');
+const { PlannedSessionBatchPrintPages } = await bundle('PlannedSessionBatchPrint');
+const board = { schemaVersion: 1, board: { pitchType: 'full', elements: [
+  { id: 'red', type: 'participant', colorKey: 'red', x: 28, y: 25, label: 'R' },
+  { id: 'blue', type: 'participant', colorKey: 'blue', x: 67, y: 46, label: 'A' },
+  { id: 'cone', type: 'cone', colorKey: 'orange', x: 48, y: 35 },
+  { id: 'arrow', type: 'arrow', colorKey: 'white', x1: 28, y1: 25, x2: 67, y2: 46 },
+] } };
+const longMaterial = 'Balones, conos, petos, picas y miniporterías. '.repeat(45);
+const task = (id, name, material = '') => ({
+  id: `${id}-task`, kind: 'library_task', sourceTaskId: `${id}-source`, minutes: '15',
+  snapshot: { snapshot_version: 1, source_task_id: `${id}-source`, working: {}, source: {
+    name, description: 'Organización breve y clara. Los jugadores mantienen las distancias y progresan con apoyos.',
+    exercise_rules: 'Máximo dos toques. Tras pérdida, presión inmediata.',
+    tactical_content_offensive: 'Generar línea de pase y ocupar amplitud.',
+    tactical_content_defensive: 'Cerrar carril central y orientar fuera.',
+    material, editor_payload: board,
+  } }, working: {},
+});
+const slots = [
+  { id: 'activation', phase: 'activation', duration: '15', items: [task('activation', 'Activación con balón', longMaterial)] },
+  { id: 'main-1', phase: 'main', duration: '20', items: [task('main-1', 'Conservación por zonas')] },
+  { id: 'main-2', phase: 'main', duration: '20', items: [task('main-2', 'Finalización tras progresión')] },
+  { id: 'cooldown', phase: 'cooldown', duration: '10', items: [task('cooldown', 'Vuelta a la calma')] },
+];
+const specific = ['goalkeeper','centre_back','right_back','holding_midfield','right_winger','centre_forward'];
+const natural = { goalkeeper: 'goalkeeper', centre_back: 'defender', right_back: 'defender',
+  holding_midfield: 'midfielder', right_winger: 'forward', centre_forward: 'forward' };
+const roster = Array.from({ length: 24 }, (_, index) => ({
+  player_id: `00000000-0000-4000-8000-${String(index + 1).padStart(12, '0')}`,
+  player_name_snapshot: `Jugador completo ${index + 1}`,
+  player_shirt_name_snapshot: `J${index + 1}`,
+  position_key_snapshot: natural[specific[index % specific.length]],
+  specific_position_key_snapshot: specific[index % specific.length],
+}));
+const positionById = new Map(roster.map((player) => [player.player_id, player.specific_position_key_snapshot]));
+const distribution = { formation_key: '4-3-3',
+  player_layout: autoPlayerLayout(roster, positionById, '4-3-3'), specific_positions_snapshot: [],
+  space_zones: slots.map((slot, index) => ({
+  slot_id: slot.id, x: 4 + index * 23, y: 10 + index * 8, w: 20, h: 20,
+  color: ['blue','red','green','yellow'][index], provisional: false,
+})) };
+const session = {
+  id: 'dense-session', editor: { id: 'dense-session', session_date: '2026-11-29', session_number: 2,
+    header: { starts_at: '10:00', location: 'Campo principal', period_label: 'Competición',
+      morphology_pattern: '', next_opponent_label: 'Rival',
+      objectives: 'Mejorar la progresión, la presión tras pérdida y la finalización.',
+      material: 'Balones, conos, petos, picas y miniporterías.', notes: 'Controlar cargas.',
+      staff_observations: 'Sesión revisada.' }, slots },
+  roster, guests: [], availability: {}, distribution, playerDistribution: distribution, positionById,
+  fieldDimensions: { length_m: 105, width_m: 60 },
+  exerciseDimensions: Object.fromEntries(slots.map((slot) => [slot.id, { length_m: 30, width_m: 25 }])),
+  mcNumber: '12', sessionValue: '8', activityImages: {}, libraryTaskImages: {},
+};
+const selected = { team_name: 'Al-Madina SC Sub-23', label: '2026/2027' };
+const documentCss = readFileSync('src/components/training/plannedSessionDocument.css', 'utf8');
+const css = readFileSync('src/components/training/plannedSessionPrint.css', 'utf8');
+assert.match(documentCss, /> span:not\(\.planned-sheet-print-text\)/,
+  'la copia imprimible de campos multilínea debe permanecer oculta en el editor');
+assert.doesNotMatch(documentCss, /planned-sheet-material-field\s*>\s*\.planned-sheet-field\s*\{[^}]*height:\s*100%/s,
+  'el campo Material no debe ocupar el 100 % y superponer sus controles al roster');
+assert.match(css, /\.planned-print-task-content\s*\{[^}]*grid-template-columns:\s*60%\s+40%/s,
+  'los ejercicios conservan la proporción aproximada 60/40');
+const output = mkdtempSync(path.join(tmpdir(), 'nexo-session-pagination-'));
+const chrome = [process.env.CHROME_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', '/usr/bin/chromium', '/usr/bin/google-chrome']
+  .filter(Boolean).find(existsSync);
+assert.ok(chrome, 'Chrome/Edge required for visual pagination checks');
+
+for (const batch of [false, true]) {
+  const markup = renderToStaticMarkup(batch
+    ? React.createElement(PlannedSessionBatchPrintPages, { sessions: [session, { ...session, id: 'dense-session-2',
+      editor: { ...session.editor, id: 'dense-session-2', session_number: 3 } }], selected })
+    : React.createElement(PlannedSessionPrintPages, { ...session, selected }));
+  assert.equal((markup.match(/class="planned-print-pages"/g) || []).length, batch ? 2 : 1);
+  assert.equal((markup.match(/class="planned-print-sheet /g) || []).length, batch ? 4 : 2,
+    'cada sesión de 24 jugadores y 4 ejercicios ocupa exactamente dos hojas');
+  assert.doesNotMatch(markup, /<button|<input|<textarea|planned-sheet-material-provenance/,
+    'la composición medida no contiene controles del editor');
+  assert.doesNotMatch(markup, new RegExp(longMaterial.slice(0, 80)),
+    'el material de ejercicios no se duplica fuera de la cabecera');
+  const name = batch ? 'batch' : 'individual';
+  const html = path.join(output, `${name}.html`);
+  const pdf = path.join(output, `${name}.pdf`);
+  const png = path.join(output, `${name}.png`);
+  writeFileSync(html, `<!doctype html><html><head><meta charset="utf-8"><style>${documentCss}\n${css}
+    body{margin:0}.planned-print-pages{visibility:visible}.planned-print-pages:not(:last-child)>.planned-print-sheet:last-child{break-after:page}
+    </style></head><body>${markup}<script>window.addEventListener('load',()=>{const epsilon=4;const overflows=[];[...document.querySelectorAll('.planned-print-sheet')].forEach((sheet,sheetIndex)=>{const box=sheet.getBoundingClientRect();const style=getComputedStyle(sheet);const bottom=box.bottom-(parseFloat(style.paddingBottom)||0);const right=box.right-(parseFloat(style.paddingRight)||0);if(sheet.scrollHeight>sheet.clientHeight+epsilon||sheet.scrollWidth>sheet.clientWidth+epsilon)overflows.push({selector:'.planned-print-sheet',sheetIndex,classes:sheet.className,rect:[box.left,box.top,box.right,box.bottom],client:[sheet.clientWidth,sheet.clientHeight],scroll:[sheet.scrollWidth,sheet.scrollHeight],children:[...sheet.children].map(node=>{const rect=node.getBoundingClientRect();return {selector:node.tagName.toLowerCase()+'.'+[...node.classList].join('.'),rect:[rect.left,rect.top,rect.right,rect.bottom],client:[node.clientWidth,node.clientHeight],scroll:[node.scrollWidth,node.scrollHeight]}})});for(const node of sheet.querySelectorAll('.planned-print-exercise,.planned-print-roster,.planned-print-field,.planned-print-tasks,.planned-print-task,.planned-print-task-content,.planned-print-development,.planned-print-graphic,img,svg')){const rect=node.getBoundingClientRect();if(node.scrollHeight>node.clientHeight+epsilon||node.scrollWidth>node.clientWidth+epsilon||rect.bottom>bottom+epsilon||rect.right>right+epsilon)overflows.push({selector:node.tagName.toLowerCase()+'.'+[...node.classList].join('.'),sheetIndex,rect:[rect.left,rect.top,rect.right,rect.bottom],sheet:[box.left,box.top,right,bottom],client:[node.clientWidth,node.clientHeight],scroll:[node.scrollWidth,node.scrollHeight],transform:getComputedStyle(node).transform,parent:node.parentElement?.className||''});}});document.documentElement.dataset.overflowCount=String(overflows.length);document.documentElement.dataset.overflows=JSON.stringify(overflows);});</script></body></html>`);
+  const dom = execFileSync(chrome, ['--headless=new','--disable-gpu','--no-sandbox','--disable-extensions',
+    '--dump-dom',pathToFileURL(html).href], { timeout: 30000, encoding: 'utf8', stdio: ['ignore','pipe','ignore'] });
+  assert.match(dom, /data-overflow-count="0"/, `${name}: ningún bloque debe desbordar el A4 real. Diagnóstico: ${dom.match(/data-overflows="([^"]*)"/)?.[1] || 'no disponible'}`);
+  execFileSync(chrome, ['--headless=new','--disable-gpu','--no-sandbox','--disable-extensions',
+    '--no-pdf-header-footer',`--print-to-pdf=${pdf}`,pathToFileURL(html).href], { timeout: 30000, stdio: 'pipe' });
+  const pdfBytes = readFileSync(pdf).toString('latin1');
+  assert.equal((pdfBytes.match(/\/Type\s*\/Page\b/g) || []).length, batch ? 4 : 2);
+  const mediaBoxes = [...pdfBytes.matchAll(/\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)\s*\]/g)];
+  assert.equal(mediaBoxes.length, batch ? 4 : 2);
+  assert.ok(mediaBoxes.every((match) => Number(match[1]) > Number(match[2])
+    && Math.abs(Number(match[1]) - 841.89) < 1 && Math.abs(Number(match[2]) - 595.28) < 1),
+  'cada página PDF debe ser A4 horizontal real');
+  execFileSync(chrome, ['--headless=new','--disable-gpu','--no-sandbox','--disable-extensions',
+    `--window-size=1600,${batch ? 3400 : 1800}`,`--screenshot=${png}`,pathToFileURL(html).href], { timeout: 30000, stdio: 'pipe' });
+}
+
+console.log(`planned session pagination visual tests passed: ${output}`);

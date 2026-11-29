@@ -41,4 +41,17 @@ assert.equal(planPlannedSessionPrintSheets([detailed])[0].activation, null,
   'las reglas largas se conservan en una hoja de continuación');
 assert.deepEqual(ids(planPlannedSessionPrintSheets([detailed])), ['detailed']);
 
+const materialOnlyLong = exercise('material-only-long', 'activation');
+materialOnlyLong.items = [{ id: 'copy-material', kind: 'library_task', snapshot: {
+  source: { description: 'Desarrollo breve', material: 'Conos, petos y balones. '.repeat(120) }, working: {} },
+  working: {} }];
+const materialPages = planPlannedSessionPrintSheets([
+  materialOnlyLong, exercise('material-main-1', 'main'), exercise('material-main-2', 'main'),
+  exercise('material-main-3', 'main'),
+]);
+assert.equal(materialPages[0].activation?.id, materialOnlyLong.id,
+  'el material se imprime solo en cabecera y no expulsa artificialmente la activación');
+assert.equal(materialPages[1].slots.length, 3,
+  'cuatro ejercicios se distribuyen entre portada y segunda hoja cuando su contenido visible cabe');
+
 console.log('planned session print pagination tests passed');

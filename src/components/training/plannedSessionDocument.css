@@ -21,7 +21,7 @@
 .planned-sheet-microcycle-pair > div, .planned-sheet-microcycle-pair > label { min-width: 0; display: flex; flex-direction: column; gap: 1mm; }
 .planned-sheet-microcycle-pair strong { font: 400 8pt Arial, Helvetica, sans-serif; overflow-wrap: anywhere; }
 .planned-sheet-field { display: flex; min-width: 0; flex-direction: column; gap: 2px; border-right: 1px solid #222; border-bottom: 1px solid #222; padding: 2mm; font-size: 8pt; font-weight: 700; }
-.planned-sheet-field > span { display: block; white-space: normal; }
+.planned-sheet-field > span:not(.planned-sheet-print-text) { display: block; white-space: normal; }
 .planned-sheet-field input, .planned-sheet-field textarea, .planned-sheet-field select { width: 100%; min-width: 0; min-height: 7mm; resize: vertical; border: 1px solid transparent; border-radius: 0; background: transparent; color: #111; font: 400 9pt Arial, Helvetica, sans-serif; line-height: 1.2; padding: 1mm; box-sizing: border-box; }
 .planned-sheet-field textarea { min-height: 10mm; }
 .planned-sheet-field input:disabled, .planned-sheet-field textarea:disabled, .planned-sheet-field select:disabled { opacity: 1; color: #111; -webkit-text-fill-color: #111; }
@@ -30,14 +30,14 @@
 .planned-sheet-microcycle-print { display: none !important; }
 .planned-sheet-field [aria-invalid="true"] { border-color: #cc3838 !important; background: #fff5f5 !important; }
 .planned-sheet-field small, .planned-sheet-inline-error { color: #b12323; font-size: 7pt; font-weight: 700; }
-.planned-sheet-print-text { display: none; }
+.planned-sheet-field > .planned-sheet-print-text { display: none; }
 .planned-sheet-cover-meta > .planned-sheet-pending { min-height: 13mm; border-right: 1px solid #222; border-bottom: 1px solid #222; }
 .planned-sheet-cover-objectives { display: grid; grid-template-columns: 19mm minmax(0, 1fr) 19mm; min-height: 24mm; }
 .planned-sheet-cover-notes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); border-left: 1px solid #222; }
 .planned-sheet-cover-notes .planned-sheet-field { display: grid; grid-template-columns: minmax(0, 30mm) minmax(0, 1fr); align-items: center; padding: 1mm 2mm; }
 .planned-sheet-cover-notes .planned-sheet-field input, .planned-sheet-cover-notes .planned-sheet-field textarea { min-height: 7mm; }
-.planned-sheet-material-field { position: relative; min-width: 0; }
-.planned-sheet-material-field > .planned-sheet-field { height: 100%; }
+.planned-sheet-material-field { position: relative; display: flex; min-width: 0; min-height: 0; flex-direction: column; }
+.planned-sheet-material-field > .planned-sheet-field { flex: 1 1 auto; }
 .planned-sheet-material-field > button { position: absolute; top: .5mm; right: 1mm; border: 1px solid #688db1; border-radius: 2px; padding: .3mm .8mm; background: #eaf4fc; color: #164b7c; font: 700 6pt Arial, Helvetica, sans-serif; cursor: pointer; }
 .planned-sheet-material-field > button:disabled { opacity: .5; cursor: default; }
 .planned-sheet-material-field > small { display: block; padding: 0 2mm .4mm; color: #64748b; font-size: 5.7pt; }
