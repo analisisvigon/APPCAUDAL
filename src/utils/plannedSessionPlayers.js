@@ -28,7 +28,9 @@ const rosterGroupByPositionPresentation = {
 
 const sessionPlayerGroupKey = (row, frozen, positionById) => {
   if (row.is_guest) return row.position_group;
-  const specificPosition = frozen ? positionById.get(row.player_id) : row.specific_position_key;
+  const specificPosition = frozen
+    ? row.specific_position_key_snapshot || positionById.get(row.player_id)
+    : row.specific_position_key;
   if (specificPosition) {
     const presentation = getPlayerPositionPresentation({ primarySpecificPosition: specificPosition });
     return rosterGroupByPositionPresentation[presentation.group] || null;
@@ -52,6 +54,13 @@ export const resolvePlannedSessionPlayerId = (player) => {
   return typeof value === 'string' ? value.trim() : '';
 };
 
+export const plannedSessionPlayerDisplayName = (row = {}, frozen = false) => {
+  const values = frozen
+    ? [row.player_shirt_name_snapshot, row.player_name_snapshot]
+    : [row.shirt_name, row.shirtName, row.name, row.player_name];
+  return values.map((value) => String(value || '').trim()).find(Boolean) || 'Jugador sin nombre';
+};
+
 export const eligibleRosterCandidates = (candidates, date) => candidates.filter((row) =>
   Boolean(date) && !(row.has_departed && !row.left_on) &&
   (!row.joined_on || row.joined_on <= date) &&
@@ -62,8 +71,8 @@ export const hasUncertainRosterDate = (row) => !row.joined_on || (row.has_depart
 export const groupSessionPlayers = (players, frozen, positionById = new Map()) => PLAYER_GROUPS.map((group) => ({
   ...group,
   players: players.filter((row) => sessionPlayerGroupKey(row, frozen, positionById) === group.key)
-    .sort((a, b) => (a.player_name_snapshot || a.name || a.player_name || '')
-      .localeCompare(b.player_name_snapshot || b.name || b.player_name || '', 'es')),
+    .sort((a, b) => plannedSessionPlayerDisplayName(a, frozen)
+      .localeCompare(plannedSessionPlayerDisplayName(b, frozen), 'es')),
 })).filter((group) => group.key !== null || group.players.length);
 
 export const sessionPlayerCounts = (roster, availability = {}, guests = []) => {

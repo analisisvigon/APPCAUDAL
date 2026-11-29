@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { groupSessionPlayers, PLAYER_GROUPS, PLAYER_STATUSES, sessionPlayerCounts } from '../../utils/plannedSessionPlayers';
+import { groupSessionPlayers, plannedSessionPlayerDisplayName, PLAYER_GROUPS, PLAYER_STATUSES, sessionPlayerCounts } from '../../utils/plannedSessionPlayers';
 
 const statusLabel = (status) => PLAYER_STATUSES.find((item) => item.key === status)?.label || status;
 const visualStatus = (status) => status === 'first_team' ? 'planned-roster-player-first-team' : ['absent', 'injured'].includes(status)
@@ -76,7 +76,7 @@ export default function PlannedSessionRoster({ roster = [], guests = [], frozen 
       {group.players.map((player) => {
         const isGuest = Boolean(player.is_guest);
         const checked = isGuest || frozen || selectedIds.includes(player.id);
-        const name = isGuest ? player.name : frozen ? player.player_name_snapshot : player.name;
+        const name = isGuest ? player.name : plannedSessionPlayerDisplayName(player, frozen);
         const state = isGuest ? { status: player.status || 'available' }
           : availability[player.player_id] || { status: 'available', observation: '' };
         if (!checked && print) return null;

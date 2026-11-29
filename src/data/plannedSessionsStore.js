@@ -112,6 +112,13 @@ export const checkPlannedSessionGuestsReady = async (client) => {
   throw result.error;
 };
 
+export const checkPlannedSessionRosterSyncReady = async (client) => {
+  const result = await client.rpc('planned_session_roster_sync_ready_v1');
+  if (!result.error) return result.data === true;
+  if (['42883', 'PGRST202', 'PGRST205'].includes(result.error.code)) return false;
+  throw result.error;
+};
+
 export const loadPlannedSessionRealization = async (client, sessionId, includeGuestSnapshots = false) => {
   if (!sessionId) throw new Error('Falta el identificador de sesión para cargar su realización.');
   const realization = unwrap(await client.from('planned_session_realizations')
@@ -438,40 +445,51 @@ export const loadPlannedRosterCandidates = async (client, clubTeamSeasonId) => {
   if (!memberships.length) return [];
   const ids = [...new Set(memberships.map((row) => row.player_id))];
   const [namesResponse, positionsResponse, specificPositionsResponse] = await Promise.all([
-    client.from('players_database').select('id,name').in('id', ids),
+    client.from('players_database').select('id,name,shirt_name').in('id', ids),
     client.from('player_positions').select('player_id,position_key,position_type,is_primary')
       .in('player_id', ids).eq('position_type', 'natural').eq('is_primary', true),
     client.from('player_positions').select('player_id,position_key,position_type,is_primary')
       .in('player_id', ids).eq('position_type', 'specific').eq('is_primary', true),
   ]);
-  const names = new Map((unwrap(namesResponse) || []).map((row) => [row.id, row.name]));
+  const identities = new Map((unwrap(namesResponse) || []).map((row) => [row.id, row]));
   const positions = unwrap(positionsResponse) || [];
   const specificPositions = unwrap(specificPositionsResponse) || [];
   const keys = new Map(ids.map((id) => [id, positions.filter((row) => row.player_id === id).map((row) => row.position_key)]));
   const specificKeys = new Map(ids.map((id) => [id,
     specificPositions.filter((row) => row.player_id === id).map((row) => row.position_key)]));
-  if (memberships.some((row) => !names.get(row.player_id) || keys.get(row.player_id).length > 1)) {
+  if (memberships.some((row) => !identities.get(row.player_id)?.name || keys.get(row.player_id).length > 1)) {
     throw new Error('Identidad o posición principal ambigua en la plantilla canónica. Revisa las pertenencias antes de congelar.');
   }
-  return memberships.map((row) => ({ ...row, name: names.get(row.player_id),
+  return memberships.map((row) => ({ ...row, name: identities.get(row.player_id).name,
+    shirt_name: identities.get(row.player_id).shirt_name || '',
     position_key: keys.get(row.player_id)[0] || null,
     specific_position_key: specificKeys.get(row.player_id).length === 1 ? specificKeys.get(row.player_id)[0] : null }));
 };
 
-export const loadPlannedSessionPlayers = async (client, sessionId) => {
+export const loadPlannedSessionPlayers = async (client, sessionId, rosterSyncReady = false) => {
   const [rosterResponse, availabilityResponse] = await Promise.all([
     client.from('planned_session_player_roster')
-      .select('session_id,player_id,source_membership_id,player_name_snapshot,position_key_snapshot')
+      .select(rosterSyncReady
+        ? 'session_id,player_id,source_membership_id,player_name_snapshot,player_shirt_name_snapshot,position_key_snapshot,specific_position_key_snapshot,is_active_for_session'
+        : 'session_id,player_id,source_membership_id,player_name_snapshot,position_key_snapshot')
       .eq('session_id', sessionId),
     client.from('planned_session_player_availability')
       .select('session_id,player_id,status,observation').eq('session_id', sessionId),
   ]);
-  const roster = unwrap(rosterResponse) || [];
-  const availability = unwrap(availabilityResponse) || [];
+  const storedRoster = unwrap(rosterResponse) || [];
+  const roster = storedRoster.filter((row) => row.is_active_for_session !== false);
+  const rosterIds = new Set(roster.map((row) => row.player_id));
+  const availability = (unwrap(availabilityResponse) || []).filter((row) => rosterIds.has(row.player_id));
   if (availability.some((row) => !roster.some((player) => player.player_id === row.player_id)))
     throw new Error('La disponibilidad no coincide con la plantilla histórica de la sesión.');
   return { roster, availability };
 };
+
+export const syncPlannedSessionRoster = async (client, sessionId, revision) =>
+  unwrap(await client.rpc('sync_planned_session_roster_v1', {
+    p_session_id: sessionId,
+    p_expected_revision: revision,
+  }));
 
 export const loadPlannedSessionGuests = async (client, sessionId) => {
   if (!sessionId) throw new Error('Falta el identificador de sesión para cargar sus invitados.');

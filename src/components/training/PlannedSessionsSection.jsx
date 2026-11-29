@@ -42,8 +42,10 @@ import {
   loadPlannedRosterCandidates,
   loadPlannedSessionPlayers,
   checkPlannedSessionGuestsReady,
+  checkPlannedSessionRosterSyncReady,
   loadPlannedSessionGuests,
   savePlannedSessionGuests,
+  syncPlannedSessionRoster,
   freezePlannedRoster,
   savePlannedAvailability,
   reconcilePlannedDate,
@@ -171,6 +173,9 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
   const [guestsReady, setGuestsReady] = useState(false);
   const [guestsProbeComplete, setGuestsProbeComplete] = useState(false);
   const [guestsProbeError, setGuestsProbeError] = useState('');
+  const [rosterSyncReady, setRosterSyncReady] = useState(false);
+  const [rosterSyncProbeComplete, setRosterSyncProbeComplete] = useState(false);
+  const [rosterSyncError, setRosterSyncError] = useState('');
   const [candidates, setCandidates] = useState([]);
   const [selectedMembershipIds, setSelectedMembershipIds] = useState([]);
   const [initialSelectedMembershipIds, setInitialSelectedMembershipIds] = useState([]);
@@ -339,6 +344,16 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
       if (active) { setGuestsReady(ready); setGuestsProbeComplete(true); }
     }).catch((cause) => {
       if (active) { setGuestsProbeError(readError(cause)); setGuestsProbeComplete(true); }
+    });
+    return () => { active = false; };
+  }, [client]);
+  useEffect(() => {
+    let active = true;
+    setRosterSyncReady(false); setRosterSyncProbeComplete(false); setRosterSyncError('');
+    checkPlannedSessionRosterSyncReady(client).then((ready) => {
+      if (active) { setRosterSyncReady(ready); setRosterSyncProbeComplete(true); }
+    }).catch((cause) => {
+      if (active) { setRosterSyncError(readError(cause)); setRosterSyncProbeComplete(true); }
     });
     return () => { active = false; };
   }, [client]);
@@ -696,9 +711,16 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
       const guestSupport = guestsProbeComplete ? guestsReady : await checkPlannedSessionGuestsReady(client);
       setGuestsReady(guestSupport);
       setGuestsProbeComplete(true);
-      const [data, players] = await Promise.all([
-        loadPlannedSession(client, sessionId, contextId), loadPlannedSessionPlayers(client, sessionId),
-      ]);
+      let data = await loadPlannedSession(client, sessionId, contextId);
+      const syncSupport = rosterSyncProbeComplete ? rosterSyncReady
+        : await checkPlannedSessionRosterSyncReady(client);
+      setRosterSyncReady(syncSupport); setRosterSyncProbeComplete(true);
+      if (syncSupport && canWriteContext && selected?.status === 'open' &&
+          data.session.session_date >= localToday && !data.session.cancelled_at && !data.session.retired_at) {
+        const syncedRevision = await syncPlannedSessionRoster(client, sessionId, data.session.revision);
+        if (syncedRevision !== data.session.revision) data = await loadPlannedSession(client, sessionId, contextId);
+      }
+      const players = await loadPlannedSessionPlayers(client, sessionId, syncSupport);
       const nextGuests = guestSupport ? await loadPlannedSessionGuests(client, sessionId) : [];
       const next = hydratePlannedEditor(data.session, data.slots, data.items);
       const savedMaterialState = readSessionMaterialState(data.session.material_state);
@@ -1029,12 +1051,32 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
         }
         completed.push('datos generales y ejercicios');
       }
+      if (wasNew && rosterSyncReady && working.session_date >= localToday) {
+        stage = 'sincronizar la plantilla CTS';
+        const nextRevision = await syncPlannedSessionRoster(client, working.id, revision);
+        advance(nextRevision);
+        working = { ...working, revision: nextRevision };
+        original = { ...original, revision: nextRevision };
+        const players = await loadPlannedSessionPlayers(client, working.id, true);
+        const nextAvailability = Object.fromEntries(players.availability.map((row) => [row.player_id,
+          { status: row.status, observation: row.observation || '' }]));
+        setRoster(players.roster); setCandidates([]);
+        setSelectedMembershipIds([]); setInitialSelectedMembershipIds([]);
+        setAvailability(nextAvailability); setAvailabilityBaseline(nextAvailability);
+        try {
+          setSpecificPositions(await loadPlannedSpecificPositions(client,
+            players.roster.map((row) => row.player_id)));
+        } catch (cause) {
+          setBoardsError(`${errorKind(cause)}: no se pudieron cargar las posiciones específicas. ${readError(cause)}`);
+        }
+        completed.push('plantilla CTS sincronizada');
+      }
       if (availabilityPatch.length) {
         stage = 'guardar disponibilidad';
         const nextRevision = await savePlannedAvailability(client, working.id, revision, availabilityPatch);
         advance(nextRevision);
         const [data, players] = await Promise.all([
-          loadPlannedSession(client, working.id, selected.id), loadPlannedSessionPlayers(client, working.id),
+          loadPlannedSession(client, working.id, selected.id), loadPlannedSessionPlayers(client, working.id, rosterSyncReady),
         ]);
         if (data.session.revision !== revision) throw new Error('La revisión de disponibilidad no coincide.');
         const nextAvailability = Object.fromEntries(players.availability.map((row) => [row.player_id,
@@ -1260,7 +1302,7 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
 
   const reloadPlayersAfter04b = async (expectedRevision, pendingDate = null, allowOperationalRenumber = false) => {
     const [data, players] = await Promise.all([
-      loadPlannedSession(client, editor.id, selected.id), loadPlannedSessionPlayers(client, editor.id),
+      loadPlannedSession(client, editor.id, selected.id), loadPlannedSessionPlayers(client, editor.id, rosterSyncReady),
     ]);
     if ((allowOperationalRenumber
       ? data.session.revision < expectedRevision || data.session.session_date !== pendingDate
@@ -1784,7 +1826,8 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
       const guestsSupported = await checkPlannedSessionGuestsReady(client);
       for (const [index, row] of exportResult.rows.entries()) {
         setExportProgress(`Preparando sesión ${index + 1} de ${exportResult.rows.length}…`);
-        printSessions.push(await loadPlannedSessionPrintData(client, row, contextId, v12Supported, guestsSupported));
+        printSessions.push(await loadPlannedSessionPrintData(client, row, contextId, v12Supported,
+          guestsSupported, rosterSyncReady && selected?.status === 'open' && canWriteContext));
       }
       setExportProgress('Componiendo las hojas A4…');
       setBatchPrint({ sessions: printSessions,
@@ -2047,6 +2090,8 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
         {playersError ? <p role="alert" className="rounded-xl border border-red-400/30 p-3 text-sm text-red-100">{playersError} Recarga la sesión; no se habilitarán operaciones de jugadores con datos incompletos.</p> : null}
         {guestsProbeError ? <p role="alert" className="rounded-xl border border-amber-300/30 p-3 text-sm text-amber-100">No se pudo verificar el almacenamiento de invitados: {guestsProbeError}. La sesión permanece disponible, pero no se pueden editar invitados.</p>
           : guestsProbeComplete && !guestsReady ? <p role="status" className="rounded-xl border border-amber-300/30 p-3 text-sm text-amber-100">Los invitados requieren aplicar y verificar la migración manual Sesiones 08. No se modificarán plantillas ni perfiles globales.</p> : null}
+        {rosterSyncError ? <p role="alert" className="rounded-xl border border-amber-300/30 p-3 text-sm text-amber-100">No se pudo verificar la sincronización con Plantilla: {rosterSyncError}. Se conserva la plantilla histórica existente.</p>
+          : rosterSyncProbeComplete && !rosterSyncReady ? <p role="status" className="rounded-xl border border-amber-300/30 p-3 text-sm text-amber-100">La sincronización automática con Plantilla requiere instalar y verificar su migración. Las sesiones existentes permanecen intactas.</p> : null}
         {boardsError ? <p role="alert" className="rounded-xl border border-red-400/30 p-3 text-sm text-red-100">{boardsError} La edición de pizarras está deshabilitada; la sesión y sus ejercicios siguen disponibles.</p> : null}
         {suggestionsError ? <p role="status" className="text-xs text-amber-200">{suggestionsError} Los campos Lugar y Rival siguen siendo editables.</p> : null}
         {!mcV4Supported ? <p role="status" className="text-xs text-amber-200">MC manual pendiente de instalar y verificar. MD sigue editable.</p> : null}
@@ -2059,7 +2104,7 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
           {editorDirty ? <p>Guarda primero los cambios de sesión; la plantilla utilizará la fecha ya guardada.</p> : null}
         </div> : null}
         {editor.id && frozen ? <div className={`${panel} space-y-2 text-sm`}>
-          <p className="font-bold">Plantilla histórica congelada · {roster.length} jugadores</p>
+          <p className="font-bold">{currentRealization ? 'Plantilla histórica realizada' : rosterSyncReady ? 'Plantilla sincronizada con el CTS' : 'Plantilla histórica congelada'} · {roster.length} jugadores</p>
           {availabilityDirty ? <p>La disponibilidad visible se guardará con «Guardar cambios».</p> : null}
           {guestsDirty ? <p>Los cambios de invitados se guardarán con «Guardar cambios».</p> : null}
           {currentRealization && guests.length ? <p>Invitados conservados en el historial: {guests.length}.</p> : null}
