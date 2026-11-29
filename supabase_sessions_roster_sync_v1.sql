@@ -45,15 +45,7 @@ $preflight$;
 alter table public.planned_session_player_roster
   add column if not exists player_shirt_name_snapshot text,
   add column if not exists specific_position_key_snapshot text,
-  add column if not exists is_active_for_session boolean;
-
-update public.planned_session_player_roster
-set is_active_for_session=true
-where is_active_for_session is null;
-
-alter table public.planned_session_player_roster
-  alter column is_active_for_session set default true,
-  alter column is_active_for_session set not null;
+  add column if not exists is_active_for_session boolean not null default true;
 
 alter table public.planned_session_player_roster
   drop constraint if exists planned_session_roster_shirt_name_check,
@@ -100,10 +92,10 @@ language sql stable security definer set search_path=pg_catalog
 as $function$
   select auth.uid() is not null and exists (
     select 1
-    from public.planned_session_roster_sync_authorizations_v1 authorization
-    where authorization.session_id=p_session_id
-      and authorization.transaction_id=pg_catalog.txid_current()
-      and authorization.actor_user_id=auth.uid()
+    from public.planned_session_roster_sync_authorizations_v1 sync_token
+    where sync_token.session_id=p_session_id
+      and sync_token.transaction_id=pg_catalog.txid_current()
+      and sync_token.actor_user_id=auth.uid()
   );
 $function$;
 alter function public.planned_session_roster_sync_authorized_v1(uuid) owner to postgres;
@@ -218,16 +210,16 @@ begin
   if nullif(pg_catalog.btrim(v_name),'') is null then
     raise exception 'Nombre canónico de jugador vacío' using errcode='23514';
   end if;
-  select count(*),min(position.position_key)
+  select count(*),min(player_position.position_key)
     into v_primary_count,v_position
-  from public.player_positions position
-  where position.player_id=new.player_id
-    and position.position_type='natural' and position.is_primary;
-  select count(*),min(position.position_key)
+  from public.player_positions player_position
+  where player_position.player_id=new.player_id
+    and player_position.position_type='natural' and player_position.is_primary;
+  select count(*),min(player_position.position_key)
     into v_specific_count,v_specific_position
-  from public.player_positions position
-  where position.player_id=new.player_id
-    and position.position_type='specific' and position.is_primary;
+  from public.player_positions player_position
+  where player_position.player_id=new.player_id
+    and player_position.position_type='specific' and player_position.is_primary;
   if v_primary_count>1 or v_specific_count>1 then
     raise exception 'Posición principal ambigua' using errcode='23514';
   end if;
@@ -317,14 +309,14 @@ begin
       ),
       player_name_snapshot=profile.name,
       player_shirt_name_snapshot=nullif(pg_catalog.btrim(profile.shirt_name),''),
-      position_key_snapshot=(select position.position_key
-        from public.player_positions position
-        where position.player_id=roster.player_id
-          and position.position_type='natural' and position.is_primary),
-      specific_position_key_snapshot=(select position.position_key
-        from public.player_positions position
-        where position.player_id=roster.player_id
-          and position.position_type='specific' and position.is_primary)
+      position_key_snapshot=(select player_position.position_key
+        from public.player_positions player_position
+        where player_position.player_id=roster.player_id
+          and player_position.position_type='natural' and player_position.is_primary),
+      specific_position_key_snapshot=(select player_position.position_key
+        from public.player_positions player_position
+        where player_position.player_id=roster.player_id
+          and player_position.position_type='specific' and player_position.is_primary)
   from public.players_database profile
   where roster.session_id=p_session_id and profile.id=roster.player_id;
 
@@ -334,14 +326,14 @@ begin
     specific_position_key_snapshot,is_active_for_session
   )
   select p_session_id,membership.player_id,membership.id,profile.name,
-    nullif(pg_catalog.btrim(profile.shirt_name),''),natural.position_key,
-    specific.position_key,true
+    nullif(pg_catalog.btrim(profile.shirt_name),''),natural_position.position_key,
+    specific_position.position_key,true
   from public.club_team_season_players membership
   join public.players_database profile on profile.id=membership.player_id
-  left join public.player_positions natural on natural.player_id=membership.player_id
-    and natural.position_type='natural' and natural.is_primary
-  left join public.player_positions specific on specific.player_id=membership.player_id
-    and specific.position_type='specific' and specific.is_primary
+  left join public.player_positions natural_position on natural_position.player_id=membership.player_id
+    and natural_position.position_type='natural' and natural_position.is_primary
+  left join public.player_positions specific_position on specific_position.player_id=membership.player_id
+    and specific_position.position_type='specific' and specific_position.is_primary
   where membership.club_team_season_id=v_ctx.cts_id
     and membership.voided_at is null and membership.has_departed=false
     and membership.left_on is null
@@ -351,10 +343,10 @@ begin
         and existing.player_id=membership.player_id
     );
 
-  delete from public.planned_session_roster_sync_authorizations_v1 authorization
-  where authorization.session_id=p_session_id
-    and authorization.transaction_id=pg_catalog.txid_current()
-    and authorization.actor_user_id=auth.uid();
+  delete from public.planned_session_roster_sync_authorizations_v1 sync_token
+  where sync_token.session_id=p_session_id
+    and sync_token.transaction_id=pg_catalog.txid_current()
+    and sync_token.actor_user_id=auth.uid();
 
   v_after:=public.planned_session_04b_state(p_session_id);
   if v_after is not distinct from v_before then return p_expected_revision; end if;
