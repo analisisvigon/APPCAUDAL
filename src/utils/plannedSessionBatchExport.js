@@ -5,13 +5,12 @@ import {
   loadPlannedDistribution,
   loadPlannedBoardSeedV11,
   loadPlannedExerciseDimensionsV12,
-  loadPlannedSpecificPositions,
   loadPlannedLibraryTaskImages,
   syncPlannedSessionRoster,
 } from '../data/plannedSessionsStore.js';
 import { hydratePlannedEditor } from './plannedSessions.js';
 import { BOARD_V11_ENABLED, normalizeExerciseDimensions } from './plannedSessionFieldScale.js';
-import { emptyDistribution, normalizeDistribution, specificPositionMap } from './plannedSessionDistributions.js';
+import { emptyDistribution, normalizeDistribution, specificPositionMap, rosterSnapshotPositions } from './plannedSessionDistributions.js';
 import { readPlannedSessionValue } from './plannedSessionValue.js';
 import { loadSessionActivityImages } from './plannedSessionActivityImages.js';
 
@@ -19,11 +18,11 @@ export const plannedSessionExportFileName = (fromDate, toDate) =>
   `Sesiones_${fromDate}_a_${toDate}.pdf`;
 
 export const loadPlannedSessionPrintData = async (client, row, clubTeamSeasonId, v12Supported,
-  guestsSupported = false, rosterSyncReady = false) => {
+  guestsSupported = false, rosterSyncReady = false, maySync = false) => {
   let data = await loadPlannedSession(client, row.id, clubTeamSeasonId);
   const localNow = new Date();
   const today = `${localNow.getFullYear()}-${String(localNow.getMonth() + 1).padStart(2, '0')}-${String(localNow.getDate()).padStart(2, '0')}`;
-  if (rosterSyncReady && data.session.session_date >= today &&
+  if (rosterSyncReady && maySync && data.session.session_date >= today &&
       !data.session.cancelled_at && !data.session.retired_at) {
     const revision = await syncPlannedSessionRoster(client, row.id, data.session.revision);
     if (revision !== data.session.revision) data = await loadPlannedSession(client, row.id, clubTeamSeasonId);
@@ -49,7 +48,7 @@ export const loadPlannedSessionPrintData = async (client, row, clubTeamSeasonId,
   const distribution = distributionRow ? normalizeDistribution(distributionRow) : emptyDistribution();
   const positions = distribution.specific_positions_snapshot.length
     ? distribution.specific_positions_snapshot
-    : await loadPlannedSpecificPositions(client, players.roster.map((player) => player.player_id));
+    : rosterSnapshotPositions(players.roster);
   return {
     id: row.id,
     editor,

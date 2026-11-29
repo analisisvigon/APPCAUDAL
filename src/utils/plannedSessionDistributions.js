@@ -83,6 +83,10 @@ export const specificPositionMap = (rows = []) => {
   return new Map([...grouped].map(([id, keys]) => [id, keys.length === 1 ? keys[0] : null]));
 };
 
+export const rosterSnapshotPositions = roster => roster
+  .filter(row => row.specific_position_key_snapshot)
+  .map(row => ({ player_id: row.player_id, position_key: row.specific_position_key_snapshot }));
+
 export const autoPlayerLayout = (roster, positionById, formationKey) => {
   if (!SESSION_SYSTEMS.includes(formationKey)) return [];
   const slots = getFormationSlotsForSavedLineup(formationKey);

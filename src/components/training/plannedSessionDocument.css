@@ -55,7 +55,7 @@
 .planned-sheet-value-metric input:disabled { background: #fff; border-color: transparent; }
 .planned-sheet-value-metric small { padding: 0 .5mm; color: #777; font-size: 5.5pt; font-weight: 400; }
 .planned-sheet-roster { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); min-height: 43mm; border: 1px solid #111; }
-.planned-sheet-roster:has(> .planned-roster-group:nth-child(7)) { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.planned-sheet-roster > .planned-roster-group-unassigned { grid-column: 1 / -1; }
 .planned-sheet-roster-metric { display: flex; align-items: center; justify-content: space-between; gap: 2mm; min-height: 13mm; border-right: 1px solid #222; border-bottom: 1px solid #222; padding: 2mm; font-size: 8pt; }
 .planned-roster-group { min-width: 0; border-right: 1px solid #111; }
 .planned-roster-group:last-of-type { border-right: 0; }

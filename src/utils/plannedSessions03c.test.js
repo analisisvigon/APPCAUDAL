@@ -186,3 +186,10 @@ assert.ok(getPlannedEditorIssues({ ...hydrated, slots: [{ ...hydrated.slots[0], 
   'duración no positiva rechazada');
 
 console.log('planned sessions 03C model tests passed (sin Supabase)');
+import { mcWeekIssue } from './plannedSessionMcWeek.js';
+const mcRows = [{ id: 's1', club_team_season_id: 'cts', session_date: '2026-11-26', mc_number: 1 }];
+assert.match(mcWeekIssue(mcRows, 'cts', null, '2026-11-30', 1), /otra semana/);
+assert.match(mcWeekIssue(mcRows, 'cts', null, '2026-11-29', 2), /MC 1/);
+assert.equal(mcWeekIssue(mcRows, 'cts', null, '2026-11-29', 1), '');
+assert.equal(mcWeekIssue(mcRows, 'cts', 's1', '2026-11-30', 1), '');
+assert.equal(mcWeekIssue(mcRows, 'otro', null, '2026-11-30', 1), '');

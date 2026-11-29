@@ -66,6 +66,8 @@ import {
 import { availabilityChanges, eligibleRosterCandidates, hasUncertainRosterDate, PLAYER_STATUSES } from '../../utils/plannedSessionPlayers';
 import { summarizeSessionRealizedPlayers } from '../../utils/playerRealizedTrainingStats';
 import { calendarWeekDays } from '../../utils/teamCalendar';
+import { mcWeekIssue } from '../../utils/plannedSessionMcWeek';
+import { rosterSnapshotPositions } from '../../utils/plannedSessionDistributions';
 import { autoPlayerLayout, distributionForSave, distributionPayloadKey, emptyDistribution, movePlayerBoardLayout, normalizeDistribution,
   reconcilePlayerLayoutWithRoster,
   reconcileSpaceZones, specificPositionMap, validateDistribution } from '../../utils/plannedSessionDistributions';
@@ -100,7 +102,8 @@ const readError = (error) => error?.message || 'No se pudo completar la operaci�
 const blankTask = (id) => ({ id, kind: 'free', title: '', description: '', comments: '', url: '', minutes: '' });
 const errorKind = (error) => {
   if (error?.code === '42501' || error?.code === 'PGRST301' || error?.status === 401 || error?.status === 403) return 'Permisos';
-  if (['23514', '22023', '0A000', '22001'].includes(error?.code)) return 'Validación';
+  if (error?.code === '40001') return 'Conflicto de revisión';
+  if (['23505', '23514', '22023', '0A000', '22001'].includes(error?.code)) return 'Validación';
   return 'Conexión o servidor';
 };
 const unsupportedSession = (data, next) => data.items.some((item) =>
@@ -277,7 +280,8 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
   const assignedMcNumbers = [...new Set(sessions.map((row) => row.mc_number)
     .filter((number) => Number.isInteger(number) && number > 0))].sort((a, b) => a - b);
   const nextMcNumber = (assignedMcNumbers.at(-1) || 0) + 1;
-  const mcOptions = nextMcNumber <= 9999 ? [...assignedMcNumbers, nextMcNumber] : assignedMcNumbers;
+  const mcOptions = (nextMcNumber <= 9999 ? [...assignedMcNumbers, nextMcNumber] : assignedMcNumbers)
+    .filter(number => !mcWeekIssue(sessions, contextId, editor?.id, editor?.session_date, number));
   const storageKey = membership?.club_id && userId
     ? `appcaudal-planned-cts:${membership.club_id}:${userId}` : '';
 
@@ -761,7 +765,7 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
         }
         nextPositions = savedDistribution.specific_positions_snapshot.length
           ? savedDistribution.specific_positions_snapshot
-          : await loadPlannedSpecificPositions(client, players.roster.map((row) => row.player_id));
+          : rosterSnapshotPositions(players.roster);
         nextDistribution = applySessionBoardSeed(nextDistribution, savedRow, seed,
           players.roster, specificPositionMap(nextPositions), autoPlayerLayout);
         if (liveRoster) nextDistribution = reconcilePlayerLayoutWithRoster(nextDistribution,
@@ -971,6 +975,10 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
     if (invalidExercise) { setError(`Ejercicio ${editor.slots.indexOf(invalidExercise) + 1}: ${exerciseDimensionIssue(invalidExercise.id)}`); return; }
     if (mcDirty && mcNumber !== '' && (!/^[1-9]\d{0,3}$/.test(mcNumber) || Number(mcNumber) > 9999)) {
       setError('El MC debe ser un número entero entre 1 y 9999, o quedar sin asignar.'); return;
+    }
+    if (mcV4Supported && (mcDirty || editor.session_date !== baseline?.session_date)) {
+      const issue = mcWeekIssue(sessions, selected.id, editor.id, editor.session_date, mcNumber);
+      if (issue) { setError(`Validación: ${issue} Corrige el MC antes de guardar.`); return; }
     }
     operationRef.current = true;
     setBusy(true); setError(''); setNotice(''); setConflict(false);
@@ -1207,6 +1215,8 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
       } else if (creating) {
         setCreationUncertain(true);
         setError(`Conexión o servidor: no se pudo confirmar si se creó el borrador. No repitas Guardar: actualiza la lista y comprueba si apareció una sesión nueva antes de iniciar otra. ${readError(cause)}`);
+      } else if (stage === 'guardar número MC' && ['23505', '23514'].includes(cause?.code)) {
+        setError(`Validación de MC: ${readError(cause)}. ${completed.length ? 'Ya se guardó: ' + completed.join(', ') + '. ' : ''}Revisa el número antes de reintentar.`);
       } else if (cause?.code === '40001') {
         setConflict(true);
         setError(`Revisión obsoleta al ${stage}. ${completed.length ? `Ya se guardó: ${completed.join(', ')}. ` : ''}Los demás cambios siguen en pantalla; recarga antes de reintentar.`);
@@ -1837,10 +1847,11 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
     const printSessions = [];
     try {
       const guestsSupported = await checkPlannedSessionGuestsReady(client);
+      const supportsRosterV3 = await checkPlannedSessionRosterSyncReady(client);
       for (const [index, row] of exportResult.rows.entries()) {
         setExportProgress(`Preparando sesión ${index + 1} de ${exportResult.rows.length}…`);
         printSessions.push(await loadPlannedSessionPrintData(client, row, contextId, v12Supported,
-          guestsSupported, rosterSyncReady && selected?.status === 'open' && canWriteContext));
+          guestsSupported, supportsRosterV3, supportsRosterV3 && selected?.status === 'open' && canWriteContext));
       }
       setExportProgress('Componiendo las hojas A4…');
       setBatchPrint({ sessions: printSessions,

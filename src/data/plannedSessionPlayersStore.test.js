@@ -72,6 +72,9 @@ rows.planned_session_player_roster[0] = { ...rows.planned_session_player_roster[
 rows.planned_session_player_availability.push({ session_id: 'session-1', player_id: 'player-inactive',
   status: 'absent', observation: 'Debe conservarse en base de datos' });
 const synchronized = await loadPlannedSessionPlayers(client, 'session-1', true);
+rows.planned_session_player_availability.push({ session_id: 'session-1', player_id: 'sin-roster' });
+await assert.rejects(loadPlannedSessionPlayers(client, 'session-1', true), /no coincide/);
+rows.planned_session_player_availability.pop();
 assert.deepEqual(synchronized.roster.map((row) => row.player_id), ['player-1']);
 assert.deepEqual(synchronized.availability.map((row) => row.player_id), ['player-1']);
 assert.equal(rows.planned_session_player_availability.some((row) => row.player_id === 'player-inactive'), true,

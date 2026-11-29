@@ -479,9 +479,11 @@ export const loadPlannedSessionPlayers = async (client, sessionId, rosterSyncRea
   const storedRoster = unwrap(rosterResponse) || [];
   const roster = storedRoster.filter((row) => row.is_active_for_session !== false);
   const rosterIds = new Set(roster.map((row) => row.player_id));
-  const availability = (unwrap(availabilityResponse) || []).filter((row) => rosterIds.has(row.player_id));
-  if (availability.some((row) => !roster.some((player) => player.player_id === row.player_id)))
+  const allAvailability = unwrap(availabilityResponse) || [];
+  const storedIds = new Set(storedRoster.map(row => row.player_id));
+  if (allAvailability.some(row => !storedIds.has(row.player_id)))
     throw new Error('La disponibilidad no coincide con la plantilla histórica de la sesión.');
+  const availability = allAvailability.filter(row => rosterIds.has(row.player_id));
   return { roster, availability };
 };
 

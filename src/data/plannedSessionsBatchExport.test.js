@@ -100,6 +100,7 @@ assert.equal(printed.roster[0].player_name_snapshot, 'Jugador histórico');
 assert.equal(printed.availability['player-id'].status, 'adapted');
 assert.deepEqual(printed.fieldDimensions, { length_m: 105, width_m: 68 });
 assert.equal(printed.sessionValue, '8.5');
+assert.equal(printed.positionById.has('player-id'), false, 'un perfil actual no rellena una posición histórica ausente');
 await assert.rejects(loadPlannedSessionPrintData(detailClient,
   { id: 'first', session_date: '2026-10-21' }, 'cts-a', false), /no coinciden/,
   'si cambia la fecha durante la preparación no se imprime un lote obsoleto');
