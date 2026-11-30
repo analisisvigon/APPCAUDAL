@@ -1,5 +1,7 @@
 # Auditoría de Sesiones · 30 de noviembre de 2026
 
+Actualización posterior aprobada: SESIONES_MC_MANUAL_Y_GUARDADO.md sustituye la propuesta de entidad deportiva y la restricción semanal descritas aquí. MC será manual por sesión. Este informe conserva el diagnóstico del contrato anterior.
+
 ## Incidencias y gravedad
 
 | Prioridad | Recorrido | Hallazgo y decisión |

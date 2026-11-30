@@ -39,7 +39,7 @@ function Series({ days, rows, label, keyName, min, color }) {
 export default function MicrocycleCollectiveRecoveryChart({ days, rows = [], loading = false, error = '' }) {
   return <section className="rounded-2xl border border-violet-300/15 bg-[#0b1726]/75 p-3 sm:p-4"
     aria-label="RPE y Wellness colectivos">
-    <h4 className="text-xs font-black uppercase tracking-[0.16em] text-violet-100">RPE y Wellness colectivos</h4>
+    <h4 className="text-xs font-black uppercase tracking-[0.16em] text-violet-100">RPE y Wellness colectivos · semana visible</h4>
     <p className="mt-1 text-[11px] text-slate-400">Medias diarias del equipo y temporada seleccionados. Cada indicador tiene su propia escala; solo se publica con cinco jugadores distintos.</p>
     {loading ? <p role="status" className="mt-3 text-sm text-slate-400">Consultando respuestas colectivas…</p>
       : error ? <p role="alert" className="mt-3 text-sm text-rose-200">{error}</p>

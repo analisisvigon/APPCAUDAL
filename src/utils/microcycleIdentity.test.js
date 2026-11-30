@@ -19,12 +19,19 @@ const rows = [
 const assigned = assignedMicrocycles(rows, 'cts', season);
 assert.deepEqual(assigned.map((week) => [week.number, week.monday]), [[1, '2026-10-26'], [2, '2026-11-02']]);
 assert.match(microcycleRangeLabel(assigned[0], true), /2026/);
-assert.throws(() => assignedMicrocycles([...rows,
+assert.deepEqual(assignedMicrocycles([...rows,
   { id: 'f', club_team_season_id: 'cts', session_date: '2026-10-28', mc_number: 9 }], 'cts', season),
-  /contradictorios/);
-assert.throws(() => assignedMicrocycles([...rows,
-  { id: 'f', club_team_season_id: 'cts', session_date: '2026-11-09', mc_number: 1 }], 'cts', season),
-  /semanas distintas/);
+  [{ ...assigned[0], number: null, numbers: [1,9], label: 'MC 1 · MC 9' }, assigned[1]]);
+assert.deepEqual(assignedMicrocycles([...rows,
+  { id: 'f', club_team_season_id: 'cts', session_date: '2026-11-09', mc_number: 1 }], 'cts', season)
+  .map(week => week.number), [1,2,1]);
+const original = JSON.stringify(rows);
+const crossBoundary = ['2026-11-29','2026-11-30','2026-12-01'].map((session_date, index) => ({
+  id: String(index), club_team_season_id: 'cts', session_date, mc_number: index === 2 ? 2 : 1,
+}));
+assert.deepEqual(assignedMicrocycles(crossBoundary, 'cts', season).map(week => week.numbers), [[1],[1,2]]);
+assert.equal(JSON.stringify(rows), original, 'la navegación conserva las asignaciones históricas');
+assert.equal(assignedMicrocycles(crossBoundary, 'otro', season).length, 0);
 assert.equal(clampMicrocycleDate(season, '2026-06-20'), '2026-07-01');
 assert.equal(clampMicrocycleDate(season, '2026-10-30'), '2026-10-30');
 assert.equal(clampMicrocycleDate(season, '2027-07-10'), '2027-06-30');

@@ -548,9 +548,7 @@ export default function TeamCalendarSection({ client, clubId, membership, prefer
   const allEvents = useMemo(() => buildTeamCalendarEvents(error ? [] : sessions, matchError ? [] : scopedMatches, teams, competitions),
     [sessions, scopedMatches, teams, competitions, error, matchError]);
   const events = useMemo(() => allEvents.filter((event) => mode === 'microcycles'
-    ? event.kind !== 'training' || (currentMicrocycle
-      ? event.mcNumber === currentMicrocycle.number : legacyWeekSelected && event.mcNumber == null)
-    : enabled[event.kind]), [allEvents, enabled, mode, currentMicrocycle, legacyWeekSelected]);
+    || enabled[event.kind]), [allEvents, enabled, mode]);
   const grouped = useMemo(() => {
     const byDate = new Map();
     for (const event of events) byDate.set(event.date, [...(byDate.get(event.date) || []), event]);
@@ -570,7 +568,7 @@ export default function TeamCalendarSection({ client, clubId, membership, prefer
   const nearbyWeeks = seasonWeeks.slice(Math.max(0, Math.min(selectedWeekIndex - 2, seasonWeeks.length - 5)),
     Math.max(0, Math.min(selectedWeekIndex - 2, seasonWeeks.length - 5)) + 5);
   const matchingWeeks = seasonWeeks.filter((week) => !weekSearch.trim() ||
-    String(week.number).includes(weekSearch.trim().replace(/^mc\s*/i, '')));
+    week.numbers.some(number => String(number).includes(weekSearch.trim().replace(/^mc\s*/i, ''))));
   const planByMonday = useMemo(() => new Map(seasonPlans
     .filter((row) => row.club_team_season_id === contextId)
     .map((row) => [row.week_starts_on, row])), [seasonPlans, contextId]);

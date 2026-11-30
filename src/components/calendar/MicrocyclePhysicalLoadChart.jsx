@@ -18,7 +18,7 @@ export default function MicrocyclePhysicalLoadChart({ days, rows = [], loading =
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div>
         <h4 className="text-xs font-black uppercase tracking-[0.16em] text-emerald-100">Carga física registrada</h4>
-        <p className="mt-1 text-[11px] text-slate-400">Sesiones físicas vinculadas al equipo y temporada seleccionados</p>
+        <p className="mt-1 text-[11px] text-slate-400">Carga de la semana natural visible · equipo y temporada seleccionados</p>
       </div>
       <label className="text-[11px] font-bold text-slate-300">Indicador
         <select value={metricKey} onChange={(event) => setMetricKey(event.target.value)}
@@ -31,7 +31,7 @@ export default function MicrocyclePhysicalLoadChart({ days, rows = [], loading =
     {loading ? <p role="status" className="mt-4 text-sm text-slate-400">Consultando cargas físicas…</p>
       : error ? <p role="alert" className="mt-4 text-sm text-rose-200">{error}</p>
         : !summary.sessionCount ? <p className="mt-4 rounded-xl border border-dashed border-white/10 p-4 text-sm text-slate-400">
-          Todavía no hay datos físicos registrados para este microciclo</p>
+          Todavía no hay datos físicos registrados para esta semana</p>
           : <>
             <div className="mt-4 flex flex-wrap items-baseline gap-x-3 gap-y-1">
               <strong className="text-2xl font-black tabular-nums text-white">

@@ -66,7 +66,6 @@ import {
 import { availabilityChanges, eligibleRosterCandidates, hasUncertainRosterDate, PLAYER_STATUSES } from '../../utils/plannedSessionPlayers';
 import { summarizeSessionRealizedPlayers } from '../../utils/playerRealizedTrainingStats';
 import { calendarWeekDays } from '../../utils/teamCalendar';
-import { mcWeekIssue } from '../../utils/plannedSessionMcWeek';
 import { rosterSnapshotPositions } from '../../utils/plannedSessionDistributions';
 import { autoPlayerLayout, distributionForSave, distributionPayloadKey, emptyDistribution, movePlayerBoardLayout, normalizeDistribution,
   reconcilePlayerLayoutWithRoster,
@@ -280,8 +279,7 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
   const assignedMcNumbers = [...new Set(sessions.map((row) => row.mc_number)
     .filter((number) => Number.isInteger(number) && number > 0))].sort((a, b) => a - b);
   const nextMcNumber = (assignedMcNumbers.at(-1) || 0) + 1;
-  const mcOptions = (nextMcNumber <= 9999 ? [...assignedMcNumbers, nextMcNumber] : assignedMcNumbers)
-    .filter(number => !mcWeekIssue(sessions, contextId, editor?.id, editor?.session_date, number));
+  const mcOptions = nextMcNumber <= 9999 ? [...assignedMcNumbers, nextMcNumber] : assignedMcNumbers;
   const storageKey = membership?.club_id && userId
     ? `appcaudal-planned-cts:${membership.club_id}:${userId}` : '';
 
@@ -928,7 +926,7 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
   const save = async () => {
     if (!editor || !selected || !canEdit || busy || conflict || operationRef.current || creationUncertain) return;
     if (dateNeedsReconciliation) {
-      setError('La fecha de una sesión con plantilla congelada requiere conciliación expresa antes de guardar otros cambios. Si cambia de semana y ya tiene MC, desasígnalo primero desde la fecha anterior.');
+      setError('La fecha de una sesión con plantilla congelada requiere conciliación expresa antes de guardar otros cambios.');
       return;
     }
     const issues = getPlannedEditorIssues(editor, selected);
@@ -976,10 +974,6 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
     if (mcDirty && mcNumber !== '' && (!/^[1-9]\d{0,3}$/.test(mcNumber) || Number(mcNumber) > 9999)) {
       setError('El MC debe ser un número entero entre 1 y 9999, o quedar sin asignar.'); return;
     }
-    if (mcV4Supported && (mcDirty || editor.session_date !== baseline?.session_date)) {
-      const issue = mcWeekIssue(sessions, selected.id, editor.id, editor.session_date, mcNumber);
-      if (issue) { setError(`Validación: ${issue} Corrige el MC antes de guardar.`); return; }
-    }
     operationRef.current = true;
     setBusy(true); setError(''); setNotice(''); setConflict(false);
     let working = editor;
@@ -1015,16 +1009,6 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
           session_date: working.session_date };
         setEditor(working); setBaseline(original);
         completed.push('borrador creado');
-      }
-      const movingAssignedWeek = !wasNew && mcV4Supported && mcBaseline &&
-        calendarWeekDays(baseline.session_date)[0] !== calendarWeekDays(working.session_date)[0];
-      if (movingAssignedWeek) {
-        stage = 'desasignar el MC de la semana anterior';
-        const nextRevision = await savePlannedSessionMcV4(client, working.id, revision, null);
-        advance(nextRevision); working = { ...working, revision: nextRevision };
-        original = { ...original, revision: nextRevision };
-        setMcBaseline('');
-        completed.push('MC anterior desasignado');
       }
       if (editorDirty || wasNew) {
         stage = 'guardar datos generales y ejercicios';
@@ -1171,7 +1155,7 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
         setSessionValue(received); setBaselineSessionValue(received);
         completed.push('VALOR');
       }
-      if (mcDirty || movingAssignedWeek) {
+      if (mcDirty) {
         stage = 'guardar número MC';
         const nextNumber = mcNumber === '' ? null : Number(mcNumber);
         const nextRevision = await savePlannedSessionMcV4(client, working.id, revision, nextNumber);
@@ -1419,11 +1403,6 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
         creationUncertain || availabilityDirty) return;
     if (!onlyDateDirty) {
       setError('Guarda o descarta los demás cambios antes de conciliar la fecha.'); return;
-    }
-    if (mcV4Supported && mcBaseline &&
-        calendarWeekDays(baseline.session_date)[0] !== calendarWeekDays(editor.session_date)[0]) {
-      setError('Esta sesión tiene MC asignado. Vuelve a la fecha anterior, selecciona «Sin asignar» y guarda; después cambia la fecha y concilia la plantilla. Por último, asigna el MC de la nueva semana.');
-      return;
     }
     const issues = getPlannedEditorIssues(editor, selected).filter((issue) => issue.field === 'session_date');
     if (issues.length) { setError(`Validación: ${issues[0].message}`); return; }
