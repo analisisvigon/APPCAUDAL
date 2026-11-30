@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import FreeActivityClassification from '../FreeActivityClassification.jsx';
 import {
   getPlannedDuration, getPlannedLibrarySource, getPlannedLibraryValue, PLANNED_PHASES,
   sessionExerciseMaterials, sessionMaterialKey,
@@ -240,6 +241,11 @@ function ExerciseBlock({ slot, number, phase, canEdit, busy, issue, updateSlot, 
             {!exerciseDimensionsSupported ? <div className="planned-sheet-copy-space">Espacio · {getPlannedLibrarySource(task).space_width_m ?? '—'} × {getPlannedLibrarySource(task).space_length_m ?? '—'} m</div> : null}
           </div>
         </> : <>
+        {canEdit && <details className="planned-sheet-task-tools" data-statistical-classification>
+          <summary>Clasificación estadística</summary>
+          <FreeActivityClassification value={task.statisticalClassification} disabled={busy}
+            onChange={value => updateTask(slot.id, task.id, 'statisticalClassification', value)} />
+        </details>}
         <SheetField label="Nombre" value={task.title} className="planned-sheet-objective" disabled={!canEdit || busy}
           issue={fieldIssue('title', slot.id, task.id)} onChange={(value) => updateTask(slot.id, task.id, 'title', value)} />
         <div className="planned-sheet-task-body">

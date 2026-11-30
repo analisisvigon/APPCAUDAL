@@ -106,7 +106,7 @@ assert.equal(await confirmPlannedSession(client, 'session-id', 2), 2);
 const sessionOperationCalls = () => calls.filter((call) =>
   call.name !== 'reconcile_planned_session_numbering_v1');
 assert.deepEqual(sessionOperationCalls().map((call) => call.name), [
-  'create_planned_session_draft', 'save_planned_session', 'confirm_planned_session',
+  'create_planned_session_draft', 'save_planned_session_classification_v2', 'confirm_planned_session',
 ]);
 assert.deepEqual(sessionOperationCalls()[0].args, {
   p_club_team_season_id: 'cts-id', p_session_date: '2026-10-18',

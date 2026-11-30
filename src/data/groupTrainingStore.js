@@ -27,7 +27,17 @@ export async function loadGroupTraining(client, ctsId) {
   const ids = realized.map(s => s.id);
   const [slots, items] = await Promise.all([
     children(client, 'planned_session_slots', 'id,session_id,duration_minutes,phase', 'session_id', ids),
-    children(client, 'planned_session_items', 'id,session_id,slot_id,kind,activity_minutes,task_snapshot', 'session_id', ids),
+    children(client, 'planned_session_items', 'id,session_id,slot_id,kind,activity_minutes,task_snapshot,free_title,statistical_classification', 'session_id', ids),
   ]);
-  return { sessions: realized, realizations, slots, items };
+  const { data: canClassify, error } = await client.rpc('can_classify_free_activities_v2', { p_cts_id: ctsId });
+  if (error) throw error;
+  return { sessions: realized, realizations, slots, items, canClassify: canClassify === true };
+}
+
+export async function saveFreeActivityClassification(client, ctsId, item, value) {
+  const { error } = await client.rpc('classify_free_activity_v2', {
+    p_cts_id: ctsId, p_item_id: item.id,
+    p_expected: item.statistical_classification || null, p_value: value,
+  });
+  if (error) throw error;
 }

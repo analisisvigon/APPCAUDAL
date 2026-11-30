@@ -419,7 +419,7 @@ export const createPlannedDraft = async (client, clubTeamSeasonId, sessionDate) 
   }));
 
 export const savePlannedSession = async (client, payload, use03c = false) =>
-  unwrap(await client.rpc(use03c ? 'save_planned_session_03c' : 'save_planned_session', payload));
+  unwrap(await client.rpc('save_planned_session_classification_v2', { p_payload: payload, p_use_03c: use03c }));
 
 export const confirmPlannedSession = async (client, sessionId, revision, use03c = false) =>
   unwrap(await client.rpc(use03c ? 'confirm_planned_session_03c' : 'confirm_planned_session', {

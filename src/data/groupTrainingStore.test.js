@@ -7,7 +7,7 @@ const db = {
   planned_session_slots: [{ id: 'sl', session_id: 's0000', duration_minutes: 10 }],
   planned_session_items: [{ id: 'i', session_id: 's0000', slot_id: 'sl' }],
 };
-const client = { from(table) {
+const client = { async rpc() { return { data: true }; }, from(table) {
   assert.ok(Object.hasOwn(db, table), 'Only historical session tables may be read');
   let rows = db[table];
   const query = {

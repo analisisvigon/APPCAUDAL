@@ -111,7 +111,7 @@ assert.deepEqual(Object.keys(unchanged).sort(), [
 assert.equal(unchanged.p_slots[0].items[0].kind, 'free');
 assert.deepEqual(Object.keys(unchanged.p_slots[0].items[0]).sort(), [
   'id', 'sort_order', 'kind', 'free_title', 'free_description',
-  'free_comments', 'free_url', 'activity_minutes',
+  'free_comments', 'free_url', 'activity_minutes', 'statistical_classification', 'statistical_classification_expected',
 ].sort());
 
 const changed = {

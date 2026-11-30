@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { loadGroupTraining } from '../data/groupTrainingStore.js';
 import { aggregateGroupTraining } from '../utils/groupTrainingAnalysis.js';
+import FreeActivityClassificationList from './FreeActivityClassificationList.jsx';
 
 const panel = 'rounded-2xl border border-white/10 bg-white/5 p-5';
 const input = 'rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-white';
@@ -26,6 +27,7 @@ export default function GroupTrainingAnalysis({ client, context }) {
   const [state, setState] = useState({ status: 'loading' });
   const [filters, setFilters] = useState({ from: '', to: '', mc: '' });
   const [reload, setReload] = useState(0);
+  const [classifying, setClassifying] = useState(false);
   useEffect(() => {
     let cancelled = false;
     setState({ status: 'loading' });
@@ -53,7 +55,10 @@ export default function GroupTrainingAnalysis({ client, context }) {
         <Categories title="Tipología de tareas" rows={stats.types} total={stats.activityCount} charts />
         <Categories title="Fases del juego" rows={stats.phases} total={stats.activityCount} />
         {stats.phases.map(phase => <Categories key={phase.key} title={`Momentos · ${phase.label}`} rows={stats.moments.filter(moment => moment.key.startsWith(`${phase.key}:`))} total={stats.activityCount} />)}
-        <section className={panel}><h3 className="text-lg font-bold">Calidad del registro</h3><ul className="mt-3 grid gap-2 text-sm sm:grid-cols-2">{[
+        <section className={panel}><h3 className="text-lg font-bold">Calidad del registro</h3>
+          <button type="button" className="my-3 rounded-xl border border-white/20 px-3 py-2" onClick={() => setClassifying(value => !value)}>Clasificar actividades</button>
+          {classifying && <FreeActivityClassificationList activities={stats.freeActivities} client={client} ctsId={context.id} canWrite={state.data.canClassify} onSaved={(id, value) => setState(current => ({ ...current, data: { ...current.data, items: current.data.items.map(item => item.id === id ? { ...item, statistical_classification: value } : item) } }))} />}
+          <ul className="mt-3 grid gap-2 text-sm sm:grid-cols-2">{[
           ['Sin tipo normalizado', stats.quality.missingType], ['Sin fase', stats.quality.missingPhase], ['Sin momento', stats.quality.missingMoment], ['Sin minutos propios válidos', stats.quality.withoutOwn], ['Minutos derivados del slot', stats.quality.derived], ['Minutos indeterminados', stats.quality.indeterminate], ['Duraciones incoherentes de actividad', stats.quality.invalidDuration], ['Slots con duración inválida', stats.quality.invalidSlots],
         ].map(([label, value]) => <li key={label}>{label}: <strong>{value}</strong></li>)}</ul><p className="mt-4 text-xs text-slate-400">Las duraciones incoherentes se señalan sin corregir los registros. Los contenidos técnicos y tácticos de texto libre todavía no se agregan.</p></section>
       </>}

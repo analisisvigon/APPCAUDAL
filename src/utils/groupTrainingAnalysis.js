@@ -26,7 +26,7 @@ export function aggregateGroupTraining(data, ctsId, filters = {}) {
   const counts = new Map();
   items.forEach(i => counts.set(i.slot_id, (counts.get(i.slot_id) || 0) + 1));
   const quality = { missingType: 0, missingPhase: 0, missingMoment: 0, withoutOwn: 0, derived: 0, indeterminate: 0, invalidDuration: 0, invalidSlots: slots.filter(s => !positive(s.duration_minutes)).length };
-  const types = new Map(), phases = new Map(), moments = new Map(), microcycles = new Map();
+  const types = new Map(), phases = new Map(), moments = new Map(), microcycles = new Map(), freeActivities = [];
   for (const s of sessions) bucket(microcycles, s.mc_number == null ? 'none' : String(s.mc_number), s.mc_number == null ? 'Sin MC' : `MC ${s.mc_number}`).sessions++;
   for (const sl of slots) {
     const s = sessionMap.get(sl.session_id);
@@ -41,13 +41,15 @@ export function aggregateGroupTraining(data, ctsId, filters = {}) {
     if (derived) quality.derived++;
     if (minutes == null) quality.indeterminate++;
     if (i.activity_minutes != null && !own) quality.invalidDuration++;
-    const source = i.kind === 'library_task' ? i.task_snapshot?.source || {} : {};
+    const source = i.kind === 'library_task' ? i.task_snapshot?.source || {} : i.statistical_classification || {};
     const type = getTrainingTaskTypeDefinition(source.task_type);
-    const typeKey = i.kind === 'free' ? 'free' : type.key || `unknown:${source.task_type || ''}`;
-    const typeLabel = i.kind === 'free' ? 'Actividades libres sin clasificar' : type.key ? TRAINING_TASK_TYPES.find(t => t.key === type.key).label : source.task_type ? `${source.task_type} (no normalizado)` : 'Sin tipo';
+    const typeKey = type.key || (i.kind === 'free' ? 'free' : `unknown:${source.task_type || ''}`);
+    const typeLabel = type.key ? TRAINING_TASK_TYPES.find(t => t.key === type.key).label : source.task_type ? `${source.task_type} (no normalizado)` : 'Sin clasificar';
     const phase = TRAINING_TASK_PHASES.find(p => p.value && p.value === source.game_phase);
     const moment = TRAINING_TASK_MOMENTS[phase?.value]?.find(m => m.value === source.game_moment);
-    if (!type.key || i.kind === 'free') quality.missingType++;
+    if (i.kind === 'free') freeActivities.push({ ...i, date: s.session_date, mc: s.mc_number, minutes,
+      minuteSource: own ? 'propios' : derived ? 'derivados' : 'indeterminados', complete: Boolean(type.key && phase && moment) });
+    if (!type.key) quality.missingType++;
     if (!phase) quality.missingPhase++;
     if (!moment) quality.missingMoment++;
     const activity = { minutes, date: s.session_date };
@@ -60,6 +62,6 @@ export function aggregateGroupTraining(data, ctsId, filters = {}) {
   return { sessionCount: sessions.length, minutes, average: sessions.length ? minutes / sessions.length : 0,
     activityCount: items.length, libraryCount: items.filter(i => i.kind === 'library_task').length,
     freeCount: items.filter(i => i.kind === 'free').length, quality,
-    types: [...types.values()], phases: [...phases.values()], moments: [...moments.values()],
+    freeActivities, types: [...types.values()], phases: [...phases.values()], moments: [...moments.values()],
     microcycles: [...microcycles.values()].sort((a, b) => a.key === 'none' ? 1 : b.key === 'none' ? -1 : Number(a.key) - Number(b.key)) };
 }
