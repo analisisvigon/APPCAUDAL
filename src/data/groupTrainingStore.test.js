@@ -1,0 +1,28 @@
+import assert from 'node:assert/strict';
+import { loadGroupTraining } from './groupTrainingStore.js';
+const calls = [];
+const db = {
+  planned_training_sessions: Array.from({ length: 501 }, (_, n) => ({ id: `s${String(n).padStart(4, '0')}`, club_team_season_id: 'cts' })),
+  planned_session_realizations: [{ session_id: 's0000' }],
+  planned_session_slots: [{ id: 'sl', session_id: 's0000', duration_minutes: 10 }],
+  planned_session_items: [{ id: 'i', session_id: 's0000', slot_id: 'sl' }],
+};
+const client = { from(table) {
+  assert.ok(Object.hasOwn(db, table), 'Only historical session tables may be read');
+  let rows = db[table];
+  const query = {
+    select() { return this; },
+    eq(key, value) { calls.push([table, key, value]); rows = rows.filter(r => r[key] === value); return this; },
+    in(key, values) { rows = rows.filter(r => values.includes(r[key])); return this; },
+    order() { return this; },
+    async range(from, to) { calls.push([table, from, to]); return { data: rows.slice(from, to + 1) }; },
+  }; return query;
+} };
+const result = await loadGroupTraining(client, 'cts');
+assert.equal(result.sessions.length, 1); assert.equal(result.items.length, 1);
+assert.ok(calls.some(c => c[0] === 'planned_training_sessions' && c[1] === 500));
+assert.ok(calls.some(c => c[1] === 'club_team_season_id' && c[2] === 'cts'));
+await assert.rejects(() => loadGroupTraining(client, ''), /Selecciona/);
+const failing = { from() { return { select() { return this; }, eq() { return this; }, order() { return this; }, async range() { return { error: new Error('RLS denied') }; } }; } };
+await assert.rejects(() => loadGroupTraining(failing, 'cts'), /RLS denied/);
+console.log('groupTrainingStore: OK (pagination, CTS, realized-only children, errors)');

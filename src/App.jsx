@@ -3,6 +3,7 @@ import React from 'react';
 import { createPortal, flushSync } from 'react-dom';
 
 import { supabase } from './lib/supabase';
+import GroupTrainingAnalysis from './components/GroupTrainingAnalysis.jsx';
 import { groupRosterPlayers } from './utils/rosterGroups';
 import { SportsContextCoordinator, loadAuthorizedSportsContexts, loadOperationalPreferredContextId, verifySelectableSportsContext, verifySportsContext } from './sports/authorizedContext';
 import {
@@ -38666,7 +38667,8 @@ function CtsWorkspace({ controlledSession, identity, selectedCtsId, availableCon
             </article>)}</div>
             {!historicalContexts.length && <p className="mt-4 rounded-2xl bg-white/5 p-5 text-slate-400">No hay otros contextos autorizados.</p>}
           </section>}
-          {!CTS_READ_TABS.has(activeTab) && activeTab !== 'Mi historial' && <section className="rounded-[1.35rem] border border-white/10 bg-[#091428]/[0.92] p-6">
+          {activeTab === 'Análisis Grupal' && <GroupTrainingAnalysis key={context.id} client={supabase} context={context} />}
+          {!CTS_READ_TABS.has(activeTab) && activeTab !== 'Mi historial' && activeTab !== 'Análisis Grupal' && <section className="rounded-[1.35rem] border border-white/10 bg-[#091428]/[0.92] p-6">
             <h2 className="text-2xl font-black">{activeTab}</h2><p className="mt-3 text-slate-400">{pendingText}</p>
           </section>}
         </>}
