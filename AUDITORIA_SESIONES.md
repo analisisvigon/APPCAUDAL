@@ -1,5 +1,7 @@
 # Auditoría de Sesiones · 30 de noviembre de 2026
 
+Incidencia importante confirmada: la incorporación de tareas con uploads falla en planned_library_snapshot (03C, SQLSTATE 0A000) porque falta el servicio de copia histórica. La lectura de fotografías depende todavía del origen vivo. Ver SESIONES_03C_ARCHIVOS.md para condición, dependencias, inventario y ampliación propuesta.
+
 Actualización posterior aprobada: SESIONES_MC_MANUAL_Y_GUARDADO.md sustituye la propuesta de entidad deportiva y la restricción semanal descritas aquí. MC será manual por sesión. Este informe conserva el diagnóstico del contrato anterior.
 
 ## Incidencias y gravedad

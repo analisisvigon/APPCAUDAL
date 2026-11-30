@@ -7,6 +7,10 @@ import {
 const calls = [];
 const client = {
   from(table) {
+    if (table === 'training_task_media') return {
+      select() { return this; }, in() { return this; }, eq() { return this; },
+      then(resolve) { resolve({ data: [], error: null }); },
+    };
     assert.equal(table, 'training_tasks');
     const query = {
       select(columns) { calls.push(['select', columns]); return this; },

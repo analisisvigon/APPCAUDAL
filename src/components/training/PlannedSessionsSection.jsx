@@ -1196,7 +1196,9 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
           slot.items.filter((item) => item.kind === 'free').map((item) => item.id))),
       };
     } catch (cause) {
-      if (creating && ['42501', '23514', '22023'].includes(cause?.code)) {
+      if (cause?.code === '0A000' && readError(cause).includes('los archivos subidos requieren copia histórica verificada')) {
+        setError(`La Biblioteca incluye archivos que requieren copia histórica antes de incorporarse a la sesión. El servidor ha rechazado el guardado de ejercicios. ${completed.length ? 'Ya se guardó: ' + completed.join(', ') + '. ' : ''}Los ejercicios pendientes siguen en pantalla. Conserva esta ficha mientras se revisa la copia histórica de archivos.`);
+      } else if (creating && ['42501', '23514', '22023'].includes(cause?.code)) {
         setError(`${errorKind(cause)}: no se pudo crear el borrador. Los cambios siguen en el formulario. ${readError(cause)}`);
       } else if (creating) {
         setCreationUncertain(true);

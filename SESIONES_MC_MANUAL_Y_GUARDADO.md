@@ -59,6 +59,8 @@ Para sobrevivir al cierre de pestaña, proponer borrador local versionado por us
 
 ### Storage
 
+La finalización deberá consumir también el manifiesto de archivos de Biblioteca verificado por el servicio de copia histórica descrito en SESIONES_03C_ARCHIVOS.md. Reservar el contenido antes de copiar bytes y activar el ítem junto con los demás cambios. El fallo 03C actual ocurre antes de poder incorporar uploads y puede dejar un borrador creado por pasos anteriores.
+
 Los binarios quedan fuera de la transacción PostgreSQL. Guardar sesión y actividad primero, después subir con ruta/ID únicos y registrar metadatos autorizados de forma idempotente. Al sustituir, registrar el nuevo archivo antes de retirar el anterior. Si falla el registro, encolar el huérfano. Los borrados usan cola y procesador reintentable, también tras cierre de temporada. Una ruta nunca acredita autorización.
 
 Confirmación, realización y eliminación continúan siendo acciones expresas.
