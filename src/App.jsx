@@ -4,6 +4,7 @@ import { createPortal, flushSync } from 'react-dom';
 
 import { supabase } from './lib/supabase';
 import GroupTrainingAnalysis from './components/GroupTrainingAnalysis.jsx';
+import GroupTrainingContext from './components/GroupTrainingContext.jsx';
 import { groupRosterPlayers } from './utils/rosterGroups';
 import { SportsContextCoordinator, loadAuthorizedSportsContexts, loadOperationalPreferredContextId, verifySelectableSportsContext, verifySportsContext } from './sports/authorizedContext';
 import {
@@ -6133,6 +6134,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
   const [playerRealizedTrainingLoading, setPlayerRealizedTrainingLoading] = useState(false);
   const [playerRealizedTrainingError, setPlayerRealizedTrainingError] = useState('');
   const [groupCompetitionFilter, setGroupCompetitionFilter] = useState('Temporada');
+  const [groupAnalysisTab, setGroupAnalysisTab] = useState('competition');
   const [groupContextFilter, setGroupContextFilter] = useState('Todos');
   const [groupQuickReviewedOnly, setGroupQuickReviewedOnly] = useState(true);
   const [groupRankingTab, setGroupRankingTab] = useState('Goles');
@@ -33888,7 +33890,14 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
 
         {activeTab === 'Registro Delegado' ? renderDelegatedRegistrySection() : null}
 
-        {activeTab === 'Análisis Grupal' ? (() => {
+        {activeTab === 'Análisis Grupal' && <nav aria-label="Apartados de Análisis Grupal" className="mb-5 flex flex-wrap gap-2">
+          {[['competition', 'Competición'], ['training', 'Entrenamientos']].map(([key, label]) => <button key={key} type="button" aria-pressed={groupAnalysisTab === key} onClick={() => setGroupAnalysisTab(key)} className={`rounded-2xl px-4 py-2.5 text-sm font-bold ${groupAnalysisTab === key ? 'bg-caudal-electric text-slate-950' : 'bg-white/10 text-slate-300'}`}>{label}</button>)}
+        </nav>}
+        {activeTab === 'Análisis Grupal' && groupAnalysisTab === 'training' && <GroupTrainingContext
+          key={`${session?.user?.id || ''}:${identity?.membership?.club_id || ''}`}
+          client={supabase} membership={identity?.membership} userId={session?.user?.id || ''}
+          preferredContextId={selectedCtsId || ''} />}
+        {activeTab === 'Análisis Grupal' && groupAnalysisTab === 'competition' ? (() => {
           try {
           {
           const scopedMatches = getGroupScopedMatches().map((match) => ({
