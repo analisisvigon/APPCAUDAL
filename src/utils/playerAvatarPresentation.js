@@ -6,13 +6,13 @@ export const PLAYER_AVATAR_IMAGE_CLASS = 'h-full w-full object-cover object-cent
 export const getPlayerAvatarRadiusClass = (className = '') => /(?:^|\s)rounded(?:-|\s|$)/.test(String(className)) ? '' : 'rounded-[inherit]';
 
 export const getPlayerAvatarSource = (player = {}) => clean(
-  player.originalImage
+  player.photoUrl
+  || player.photo_url
+  || player.originalImage
   || player.original_image
-  || player.image
   || player.imageUrl
   || player.image_url
-  || player.photoUrl
-  || player.photo_url
+  || player.image
   || player.avatarUrl
   || player.avatar_url
 );
