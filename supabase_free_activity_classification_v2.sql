@@ -38,20 +38,34 @@ $$;
 -- Existing item guards remain enabled and run normally.
 create function public.classify_free_activity_v2(p_cts_id uuid,p_item_id uuid,p_expected jsonb,p_value jsonb)
 returns void language plpgsql security definer set search_path=pg_catalog as $$
-declare v_item public.planned_session_items%rowtype; v_cts uuid;
+declare v_item public.planned_session_items%rowtype; v_session uuid; v_club uuid;
+  v_actor uuid; v_role text; v_status text;
 begin
-  select s.club_team_season_id into v_cts from public.planned_training_sessions s
-    join public.planned_session_items i on i.session_id=s.id where i.id=p_item_id for update of s;
-  if v_cts is distinct from p_cts_id or public.can_classify_free_activities_v2(v_cts) is not true then
+  if public.can_classify_free_activities_v2(p_cts_id) is not true then
     raise exception 'Clasificación no autorizada o temporada cerrada' using errcode='42501';
   end if;
   -- Serialize against season closure as well as ordinary session saves.
-  perform 1 from public.club_seasons s join public.club_team_seasons c
-    on c.season_id=s.id and c.club_id=s.club_id where c.id=v_cts for update of s;
-  if public.can_classify_free_activities_v2(v_cts) is not true then
+  select s.status,c.club_id into v_status,v_club from public.club_seasons s join public.club_team_seasons c
+    on c.season_id=s.id and c.club_id=s.club_id where c.id=p_cts_id for update of s;
+  if v_status is distinct from 'open' or public.can_write_club_team_season(p_cts_id) is not true then
     raise exception 'Permiso revocado o temporada cerrada' using errcode='42501';
   end if;
-  select * into v_item from public.planned_session_items where id=p_item_id for update;
+  select s.id into strict v_session from public.planned_training_sessions s
+    join public.planned_session_items i on i.session_id=s.id
+    where i.id=p_item_id and s.club_team_season_id=p_cts_id for update of s;
+  select m.id,m.role into v_actor,v_role from public.club_memberships m
+    where m.club_id=v_club and m.user_id=auth.uid() and m.is_active
+      and m.role in ('owner','admin','staff') order by m.id limit 1 for share of m;
+  if not found then raise exception 'Membresía revocada' using errcode='42501'; end if;
+  if v_role='staff' then
+    perform 1 from public.club_team_season_permissions p
+      where p.membership_id=v_actor and p.club_id=v_club and p.club_team_season_id=p_cts_id for share of p;
+    if not found then raise exception 'Asignación revocada' using errcode='42501'; end if;
+  end if;
+  if public.can_write_club_team_season(p_cts_id) is not true then
+    raise exception 'Permiso revocado' using errcode='42501';
+  end if;
+  select * into strict v_item from public.planned_session_items where id=p_item_id and session_id=v_session for update;
   if v_item.kind is distinct from 'free' then raise exception 'Solo actividades libres' using errcode='23514'; end if;
   if v_item.statistical_classification is distinct from p_expected then
     raise exception 'Clasificación modificada por otro usuario; actualiza antes de reintentar' using errcode='40001';
@@ -68,30 +82,31 @@ end $$;
 create function public.save_planned_session_classification_v2(p_payload jsonb,p_use_03c boolean)
 returns integer language plpgsql security definer set search_path=pg_catalog as $$
 declare v_slot jsonb; v_item jsonb; v_slots jsonb='[]'; v_items jsonb;
-  v_result integer; v_cts uuid; v_saved jsonb; v_session uuid;
+  v_result integer; v_expected jsonb; v_classification jsonb; v_session uuid;
 begin
   if p_payload-array['p_session_id','p_expected_revision','p_session_date','p_header','p_slots',
     'p_requested_number','p_removed_slot_ids','p_removed_item_ids']::text[] <> '{}'::jsonb then
     raise exception 'Contrato de guardado desconocido' using errcode='23514';
   end if;
   v_session := (p_payload->>'p_session_id')::uuid;
-  select club_team_season_id into v_cts from public.planned_training_sessions where id=v_session for update;
-  if public.can_classify_free_activities_v2(v_cts) is not true then
-    raise exception 'Sin permiso de escritura o temporada cerrada' using errcode='42501';
+  -- Only transform JSON before delegation. The installed RPC owns all locks,
+  -- authorization, numbering, revision and historical state/audit comparisons.
+  if jsonb_typeof(p_payload->'p_slots') is distinct from 'array' then
+    raise exception 'Franjas inválidas' using errcode='22023';
   end if;
   for v_slot in select value from jsonb_array_elements(p_payload->'p_slots') loop
+    if jsonb_typeof(v_slot->'items') is distinct from 'array' then
+      raise exception 'Actividades inválidas' using errcode='22023';
+    end if;
     v_items := '[]';
     for v_item in select value from jsonb_array_elements(v_slot->'items') loop
       if v_item ? 'statistical_classification' and (v_item->>'kind' <> 'free' or
         not public.free_activity_classification_valid_v2(nullif(v_item->'statistical_classification','null'::jsonb))) then
         raise exception 'Clasificación inválida' using errcode='23514';
       end if;
-      if v_item->>'kind'='free' then
-        select statistical_classification into v_saved from public.planned_session_items
-          where id=(v_item->>'id')::uuid and session_id=v_session for update;
-        if v_saved is distinct from nullif(v_item->'statistical_classification_expected','null'::jsonb) then
-          raise exception 'La clasificación ha cambiado; recarga la sesión' using errcode='40001';
-        end if;
+      if (v_item ? 'statistical_classification') <> (v_item ? 'statistical_classification_expected')
+         or (v_item ? 'statistical_classification' and v_item->>'kind' is distinct from 'free') then
+        raise exception 'Contrato de clasificación inválido' using errcode='23514';
       end if;
       v_items := v_items || jsonb_build_array(v_item-array['statistical_classification','statistical_classification_expected']);
     end loop;
@@ -111,10 +126,18 @@ begin
   for v_slot in select value from jsonb_array_elements(p_payload->'p_slots') loop
     for v_item in select value from jsonb_array_elements(v_slot->'items') loop
       if v_item->>'kind'='free' and v_item ? 'statistical_classification' then
-        select statistical_classification into v_saved from public.planned_session_items
-          where id=(v_item->>'id')::uuid and session_id=v_session;
-        perform public.classify_free_activity_v2(v_cts,(v_item->>'id')::uuid,v_saved,
-          nullif(v_item->'statistical_classification','null'::jsonb));
+        v_expected := nullif(v_item->'statistical_classification_expected','null'::jsonb);
+        v_classification := nullif(v_item->'statistical_classification','null'::jsonb);
+        perform 1 from public.planned_session_items
+          where id=(v_item->>'id')::uuid and session_id=v_session and kind='free'
+            and statistical_classification is not distinct from v_expected for update;
+        if not found then
+          raise exception 'Actividad eliminada o clasificación modificada; recarga la sesión' using errcode='40001';
+        end if;
+        if v_expected is distinct from v_classification then
+          update public.planned_session_items set statistical_classification=v_classification
+            where id=(v_item->>'id')::uuid and session_id=v_session and kind='free';
+        end if;
       end if;
     end loop;
   end loop;
