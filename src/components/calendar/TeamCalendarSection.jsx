@@ -274,7 +274,7 @@ export function CalendarWeekView({ days, grouped, events, selectedDay, onSelectD
           loading={recoveryLoading} error={recoveryError} /> : null}
         <p>{showPhysical
           ? 'Consulta las cargas vinculadas a este equipo y temporada en los gráficos superiores. Los registros históricos sin CTS permanecen separados en Rendimiento.'
-          : 'Los datos físicos todavía no están vinculados a este equipo y temporada. Consúltalos en Rendimiento sin atribuirlos a este microciclo.'}</p>
+          : 'Los datos físicos todavía no están vinculados a este equipo y temporada. Consúltalos en Rendimiento.'}</p>
         {onOpenPerformance ? <button type="button" onClick={onOpenPerformance}
           className="min-h-10 rounded-xl border border-sky-300/40 px-3 py-2 text-xs font-bold text-sky-100 hover:bg-sky-300/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400">
           Ver en Rendimiento
@@ -467,7 +467,7 @@ export default function TeamCalendarSection({ client, clubId, membership, prefer
       setPhysicalRows(rows); setPhysicalLoadedKey(key);
     }).catch(() => {
       if (signal.cancelled || physicalScopeRef.current !== key) return;
-      setPhysicalError('No se pudieron verificar las cargas físicas de este microciclo.');
+      setPhysicalError('No se pudieron verificar las cargas físicas de esta semana.');
       setPhysicalLoadedKey(key);
     }).finally(() => {
       if (!signal.cancelled && physicalScopeRef.current === key) setPhysicalLoading(false);
@@ -487,7 +487,7 @@ export default function TeamCalendarSection({ client, clubId, membership, prefer
       setRecoveryRows(rows); setRecoveryLoadedKey(key);
     }).catch(() => {
       if (signal.cancelled || physicalScopeRef.current !== key) return;
-      setRecoveryError('No se pudo verificar el RPE y Wellness colectivos de este microciclo.');
+      setRecoveryError('No se pudo verificar el RPE y Wellness colectivos de esta semana.');
       setRecoveryLoadedKey(key);
     }).finally(() => {
       if (!signal.cancelled && physicalScopeRef.current === key) setRecoveryLoading(false);

@@ -1,6 +1,6 @@
 -- Solo lectura. Ejecutar tras instalar V5.
 select
- (select btrim(replace(prosrc,E'\r','')) from pg_catalog.pg_proc
+ (select btrim(replace(prosrc,E'\r',''),E' \t\n\r') from pg_catalog.pg_proc
   where oid=to_regprocedure('public.guard_planned_session_mc_v4()')) = $expected$begin
   if tg_op='DELETE' then return old; end if;
   if new.mc_number is not null and (new.mc_number<1 or new.mc_number>9999) then

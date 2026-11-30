@@ -68,3 +68,7 @@ Confirmación, realización y eliminación continúan siendo acciones expresas.
 Crear/reintentar concurrentemente; perder respuesta tras commit; repetir clave con otro payload; revocar acceso antes de reintento; cierre concurrente; fallar en cada bloque; editar con dos clientes; cambiar fecha con numeración; preservar snapshot realizado; subir archivo y fallar metadatos; limpiar tras cierre. Comprobar rollback sin borradores parciales.
 
 El borrador real del 30/11 se conserva por su ID. Completarlo será una acción expresa posterior; no se propone reparación masiva.
+
+## Validación local
+
+Pasaron test:session-mc-manual, test:session-numbering y test:session-realization, el modelo de identidad, la UI semanal 2B, la seguridad estática 2B y la simulación del guardado parcial. La regresión cubre domingo/lunes, cambio de mes, dos MC en una semana, repetición de MC entre semanas, MC vacío, rango inválido, errores de permisos/CAS y conservación de la asignación histórica. La prueba RPC es simulada y la migración se inspecciona estáticamente. Quedan pendientes el inventario real y la ejecución autenticada en staging de SQL, concurrencia y temporadas cerradas. Las comprobaciones locales no acreditan la instalación ni el despliegue.

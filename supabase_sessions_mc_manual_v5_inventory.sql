@@ -11,6 +11,11 @@ select c.conname, pg_get_constraintdef(c.oid) as definicion
 from pg_constraint c where c.conrelid='public.planned_training_sessions'::regclass;
 select indexname,indexdef from pg_indexes
 where schemaname='public' and tablename='planned_training_sessions';
+select schemaname,viewname,definition from pg_views
+where schemaname='public' and definition ilike '%mc_number%';
+select schemaname,tablename,policyname,qual,with_check from pg_policies
+where schemaname='public' and
+ (coalesce(qual,'') ilike '%mc_number%' or coalesce(with_check,'') ilike '%mc_number%');
 select id,club_team_season_id,session_date,session_number,mc_number,revision
 from public.planned_training_sessions
 where club_team_season_id='961970c8-0fcf-4c45-94d6-787647619c61'

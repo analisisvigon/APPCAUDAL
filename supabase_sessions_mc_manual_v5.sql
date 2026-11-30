@@ -4,7 +4,7 @@ lock table public.planned_training_sessions in share row exclusive mode;
 do $pre$
 declare v_body text;
 begin
-  if (select btrim(replace(prosrc,E'\r','')) from pg_catalog.pg_proc
+  if (select btrim(replace(prosrc,E'\r',''),E' \t\n\r') from pg_catalog.pg_proc
       where oid=to_regprocedure('public.save_planned_session_mc_v4(uuid,integer,integer)'))
       is distinct from $rpc$declare v_cts uuid; v_club uuid; v_status text;
   v_s public.planned_training_sessions%rowtype; v_actor uuid;
@@ -67,7 +67,7 @@ end$rpc$ then
   end if;
   select prosrc into v_body from pg_catalog.pg_proc
     where oid=to_regprocedure('public.guard_planned_session_mc_v4()');
-  if btrim(replace(v_body,E'\r','')) is distinct from $old$declare v_monday date;
+  if btrim(replace(v_body,E'\r',''),E' \t\n\r') is distinct from $old$declare v_monday date;
 begin
   if tg_op='DELETE' then return old; end if;
   if new.mc_number is null then return new; end if;
@@ -92,7 +92,7 @@ begin
   end if;
   return new;
 end$old$
-     and btrim(replace(v_body,E'\r','')) is distinct from $new$begin
+     and btrim(replace(v_body,E'\r',''),E' \t\n\r') is distinct from $new$begin
   if tg_op='DELETE' then return old; end if;
   if new.mc_number is not null and (new.mc_number<1 or new.mc_number>9999) then
     raise exception 'Número MC fuera de rango' using errcode='23514';
@@ -137,7 +137,7 @@ begin
           from public.planned_training_sessions)) then
     raise exception 'Cambios inesperados en RPC o asignaciones; rollback';
   end if;
-  if (select btrim(replace(prosrc,E'\r','')) from pg_catalog.pg_proc
+  if (select btrim(replace(prosrc,E'\r',''),E' \t\n\r') from pg_catalog.pg_proc
       where oid='public.guard_planned_session_mc_v4()'::regprocedure) is distinct from $expected$begin
   if tg_op='DELETE' then return old; end if;
   if new.mc_number is not null and (new.mc_number<1 or new.mc_number>9999) then
