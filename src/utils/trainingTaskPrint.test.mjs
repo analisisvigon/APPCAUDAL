@@ -78,6 +78,8 @@ try {
     `PDF markup includes ${material.name}`,
   ));
   assert.match(html, /href="https:\/\/www.youtube.com/);
+  assert.match(html, /data-pdf-link="https:\/\/www.youtube.com/,
+    'el enlace conserva su URL canÃ³nica para la salida PDF');
   assert.doesNotMatch(html, /secret-path|<video|<iframe|<button/);
   const metricPayload = createTrainingTaskEditorSceneV1({
     pitchType: 'full',

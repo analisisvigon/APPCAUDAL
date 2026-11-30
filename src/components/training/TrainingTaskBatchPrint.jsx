@@ -84,7 +84,7 @@ export function TrainingTaskPrintSheet({ task, index = 0, total = 1, playerLooku
           <p>{[media.kind, media.provider, media.mimeType, media.sizeBytes ? Math.ceil(media.sizeBytes / 1024) + ' KB' : '', media.isPrimary ? 'Recurso principal' : ''].filter(has).join(' · ')}</p>
           {media.originalName && media.title ? <p>{media.originalName}</p> : null}
           {media.caption ? <p>{media.caption}</p> : null}
-          {url ? <a href={url}>{media.kind === 'video' ? 'Ver vídeo' : 'Ver recurso'}</a> : <p>Consultar este recurso desde Multimedia en NEXO CLUB con una cuenta autorizada.</p>}
+          {url ? <a href={url} target="_blank" rel="noopener noreferrer" data-pdf-link={url}>{media.kind === 'video' ? 'Ver vídeo' : 'Ver recurso'}</a> : <p>Consultar este recurso desde Multimedia en NEXO CLUB con una cuenta autorizada.</p>}
         </div>;
       })}
       {task.attachmentName ? <PrintText label="Adjunto anterior">{[task.attachmentName, task.attachmentMime, task.attachmentSize ? Math.ceil(task.attachmentSize / 1024) + ' KB' : '', 'Disponible en la ficha con acceso autorizado.'].filter(has).join(' · ')}</PrintText> : null}
