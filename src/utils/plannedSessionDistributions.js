@@ -238,7 +238,7 @@ export const layoutPlayerBoardCards = (layout = [], roster = [], _positionById =
   return { cards, unplaced, legacy };
 };
 
-export const validateDistribution = (distribution, roster, slots) => {
+export const validateDistribution = (distribution, roster, slots, dimensions = null) => {
   if (!distribution) return 'No se ha cargado la distribución.';
   if (distribution.formation_key && !SESSION_SYSTEMS.includes(distribution.formation_key))
     return 'El sistema táctico no está admitido.';
@@ -253,7 +253,9 @@ export const validateDistribution = (distribution, roster, slots) => {
         item.x < 0 || item.x > 100 || item.y < 0 || item.y > 100)))
       return 'Hay jugadores con ubicaciones inválidas.';
   } else if (distribution.player_layout.length) return 'La pizarra de jugadores necesita un sistema.';
-  const expectedSlots = new Set(slots.map((row) => row.id));
+  const expectedSlots = new Set(slots.filter((slot) => !dimensions ||
+    (Number.isFinite(Number(dimensions[slot.id]?.length_m)) && Number(dimensions[slot.id]?.length_m) > 0 &&
+      Number.isFinite(Number(dimensions[slot.id]?.width_m)) && Number(dimensions[slot.id]?.width_m) > 0)).map((row) => row.id));
   const actualSlots = distribution.space_zones.map((row) => row.slot_id);
   if (actualSlots.length !== expectedSlots.size || new Set(actualSlots).size !== expectedSlots.size ||
     actualSlots.some((id) => !expectedSlots.has(id))) return 'Debe haber una zona por cada ejercicio actual.';

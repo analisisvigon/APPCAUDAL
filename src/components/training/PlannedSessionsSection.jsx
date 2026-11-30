@@ -960,7 +960,7 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
     }
     const boardPayload = distribution ? distributionForSave(distribution, roster) : null;
     if ((savableDistributionDirty || exerciseDimensionsDirty) &&
-        (boardsError || v12ProbeError || validateDistribution(boardPayload, roster, editor.slots))) {
+        (boardsError || v12ProbeError || validateDistribution(boardPayload, roster, editor.slots, v12Supported ? exerciseDimensions : null))) {
       setError(boardsError || v12ProbeError || `Validación de pizarras: ${validateDistribution(boardPayload, roster, editor.slots)}`);
       return;
     }
@@ -1697,7 +1697,7 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
         !(savableDistributionDirty || exerciseDimensionsDirty) || fieldDirty ||
         editorDirty || dateNeedsReconciliation || busy || operationRef.current || conflict || creationUncertain) return;
     const payload = distributionForSave(distribution, roster);
-    const issue = validateDistribution(payload, roster, editor.slots);
+    const issue = validateDistribution(payload, roster, editor.slots, v12Supported ? exerciseDimensions : null);
     let dimensionsPayload = [];
     try {
       if (v12Supported) dimensionsPayload = exerciseDimensionsPayload(exerciseDimensions, editor.slots);

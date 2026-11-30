@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import { layoutPlayerBoardCards, playerCompactLabels, overlappingZonePairs,
   resolvePlayerBoardDrop, SESSION_SYSTEMS } from '../../utils/plannedSessionDistributions';
 import { PLANNED_PHASES } from '../../utils/plannedSessions';
-import { fieldIsMeasured, metresFromZone, validMetres } from '../../utils/plannedSessionFieldScale';
+import { exerciseHasValidSpace, fieldIsMeasured, metresFromZone, validMetres } from '../../utils/plannedSessionFieldScale';
 import { plannedSessionPlayerDisplayName } from '../../utils/plannedSessionPlayers';
 
 function FieldLines() {
@@ -131,7 +131,7 @@ const phaseLabel = (key) => PLANNED_PHASES.find((phase) => phase.key === key)?.l
 
 export function SessionSpaceDistribution({ zones = [], slots = [], canEdit = false, onZoneChange,
   fieldDimensions, onFieldDimensionsChange, onZoneMetresChange, onFixDefault,
-  defaultButtonReason = '' }) {
+  defaultButtonReason = '', exerciseDimensions = null }) {
   const fieldRef = useRef(null);
   const dragRef = useRef(null);
   const [zoneMetresDraft, setZoneMetresDraft] = useState({});
@@ -139,7 +139,8 @@ export function SessionSpaceDistribution({ zones = [], slots = [], canEdit = fal
   const slotById = new Map(ordered.map((slot, index) => [slot.id, {
     short: `E${index + 1}`, label: `${phaseLabel(slot.phase)} · Ej. ${index + 1}`,
   }]));
-  const visibleZones = zones.filter((zone) => slotById.has(zone.slot_id));
+  const drawableSlots = new Set(slots.filter((slot) => !exerciseDimensions || exerciseHasValidSpace(slot, exerciseDimensions)).map((slot) => slot.id));
+  const visibleZones = zones.filter((zone) => slotById.has(zone.slot_id) && drawableSlots.has(zone.slot_id));
   const overlaps = overlappingZonePairs(visibleZones);
   const move = (event) => {
     const drag = dragRef.current;

@@ -536,6 +536,7 @@ export default function PlannedSessionDocument({ editor, selected, canEdit, busy
                 onFixDefault={boardV11Enabled ? () => onFixBoardDefault('players') : null}
                 defaultButtonReason={playerDefaultBlockReason} />
               <SessionSpaceDistribution zones={distribution.space_zones} slots={editor.slots}
+                exerciseDimensions={exerciseDimensionsSupported ? exerciseDimensions : null}
                 canEdit={canEdit && !busy && !boardsError}
                 onZoneChange={onZoneChange} fieldDimensions={boardV11Enabled ? fieldDimensions : null}
                 onFieldDimensionsChange={onFieldDimensionsChange} onZoneMetresChange={onZoneMetresChange}

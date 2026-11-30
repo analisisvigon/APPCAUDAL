@@ -6,6 +6,14 @@ export const validMetres = (value) => value !== '' && value != null &&
   Number.isFinite(Number(value)) && Number(value) > 0 && Number(value) <= 500 &&
   Number(Number(value).toFixed(2)) === Number(value);
 
+export const exerciseHasValidSpace = (slot, dimensions = null) => {
+  const item = dimensions?.[slot?.id];
+  if (item && validMetres(item.length_m) && validMetres(item.width_m)) return true;
+  const library = slot?.items?.find((entry) => entry?.kind === 'library_task');
+  const source = library?.working || library?.snapshot?.source || library?.preview || {};
+  return validMetres(source.space_length_m) && validMetres(source.space_width_m);
+};
+
 export const fieldIsMeasured = (field) => validMetres(field?.length_m) && validMetres(field?.width_m);
 
 export const initialBoardFromDefaults = (defaults) => {

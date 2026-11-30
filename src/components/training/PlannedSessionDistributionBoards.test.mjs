@@ -56,6 +56,20 @@ try {
   assert.match(space, /<span>E1<\/span>/, 'la zona muestra una etiqueta corta');
   assert.match(space, /Parte principal · Ej. 1/, 'la leyenda conserva la identificación completa');
   assert.equal(space.includes('data-resize'), false, 'sin control de tamaño en impresión');
+  const filteredSpace = renderToStaticMarkup(React.createElement(SessionSpaceDistribution, {
+    slots: [{ id: 'slot-1', phase: 'main' }, { id: 'slot-2', phase: 'main' }, { id: 'slot-3', phase: 'main' }],
+    zones: [
+      { slot_id: 'slot-1', x: 1, y: 1, w: 20, h: 20, color: 'blue', provisional: false },
+      { slot_id: 'slot-2', x: 25, y: 1, w: 20, h: 20, color: 'red', provisional: false },
+      { slot_id: 'slot-3', x: 49, y: 1, w: 20, h: 20, color: 'green', provisional: false },
+    ],
+    exerciseDimensions: { 'slot-1': { length_m: '', width_m: '' }, 'slot-2': { length_m: 20, width_m: 15 }, 'slot-3': { length_m: 0, width_m: 0 } },
+  }));
+  assert.equal((filteredSpace.match(/planned-distribution-zone /g) || []).length, 1,
+    'solo se dibujan ejercicios con ambas medidas positivas');
+  assert.match(filteredSpace, /<span>E2<\/span>/, 'la zona conserva el nÃºmero real del ejercicio');
+  assert.doesNotMatch(filteredSpace, /<span>E1<\/span>|<span>E3<\/span>/,
+    'los ejercicios sin espacio no se dibujan');
   const blockedField = renderToStaticMarkup(React.createElement(SessionSpaceDistribution, {
     slots: [], zones: [], fieldDimensions: { length_m: 105, width_m: 68 },
     canEdit: true, onFixDefault: () => {},

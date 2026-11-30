@@ -101,7 +101,7 @@ function PrintExercise({ slot, number, dimensions, pitchAppearance, activityImag
 export function PlannedSessionPrintPages({ editor, selected, roster = [], guests = [], availability = {},
   distribution = { formation_key: null, player_layout: [], space_zones: [] }, positionById = new Map(),
   playerDistribution = distribution, leagueLogoUrl = '', sessionValue = '', fieldDimensions = null,
-  exerciseDimensions = {}, mcNumber = '', pitchAppearance = 'green',
+  exerciseDimensions = null, mcNumber = '', pitchAppearance = 'green',
   activityImages = {},
   libraryTaskImages = {},
   pages = planPlannedSessionPrintSheets(editor.slots) }) {
@@ -151,7 +151,7 @@ export function PlannedSessionPrintPages({ editor, selected, roster = [], guests
           <SessionPlayerDistribution distribution={playerDistribution} roster={roster}
             availability={availability} positionById={positionById} />
           <SessionSpaceDistribution zones={distribution.space_zones} slots={editor.slots}
-            fieldDimensions={fieldDimensions} />
+            exerciseDimensions={exerciseDimensions} fieldDimensions={fieldDimensions} />
           <div className="planned-print-cover-activation">{page.activation
             ? <PrintExercise slot={page.activation} number={numberOf(page.activation.id)}
               pitchAppearance={pitchAppearance} dimensions={exerciseDimensions[page.activation.id]}
