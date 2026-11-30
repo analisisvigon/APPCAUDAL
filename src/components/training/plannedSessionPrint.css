@@ -154,6 +154,23 @@
 .planned-print-pages[data-density="compact"] .planned-print-cover-notes .planned-print-field { min-height: 9.5mm; padding: .7mm 1.2mm; }
 .planned-print-pages[data-density="compact"] .planned-print-roster { min-height: 28mm; }
 .planned-print-pages[data-density="compact"] .planned-print-cover-lower { min-height: 91mm; }
+/* Reserve the remaining cover height for both boards, including their legends. */
+.planned-print-pages[data-density="compact"] .planned-print-sheet:not(.planned-print-sheet-exercises) {
+  display: flex; flex-direction: column;
+}
+.planned-print-pages[data-density="compact"] .planned-print-sheet:not(.planned-print-sheet-exercises) > * {
+  flex-shrink: 0;
+}
+.planned-print-pages[data-density="compact"] .planned-print-cover-lower {
+  flex: 1 0 auto;
+}
+.planned-print-pages[data-density="compact"] .planned-print-cover-lower > .planned-distribution-board {
+  display: flex; flex-direction: column;
+}
+.planned-print-pages[data-density="compact"] .planned-distribution-board > * { flex-shrink: 0; }
+.planned-print-pages[data-density="compact"] .planned-print-cover-lower .planned-distribution-field {
+  flex: 1 0 48mm; height: auto; max-height: 72mm;
+}
 .planned-print-pages[data-density="compact"] .planned-print-page-title { padding: .6mm 1.5mm; font-size: 9.5pt; }
 .planned-print-pages[data-density="compact"] .planned-print-task-name { min-height: 6mm; padding: 1mm 1.5mm; }
 .planned-print-pages[data-density="compact"] .planned-print-task-name strong { font-size: 10.5pt; }

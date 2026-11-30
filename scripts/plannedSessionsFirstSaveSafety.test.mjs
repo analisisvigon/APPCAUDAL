@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
 
 const source = readFileSync(new URL('../src/components/training/PlannedSessionsSection.jsx', import.meta.url), 'utf8');
 
@@ -11,15 +12,49 @@ assert.match(source, /creating && \['42501', '23514', '22023'\]\.includes\(cause
   'un rechazo explícito de permisos o validación no se confunde con una respuesta incierta');
 assert.match(source, /operationRef\.current \|\| creationUncertain\) return;/,
   'Guardar no vuelve a crear un borrador tras una respuesta incierta');
-assert.match(source, /disabled=\{busy \|\| !editorDirty \|\| conflict \|\| creationUncertain \|\| dateNeedsReconciliation\}/,
+assert.match(source, /disabled=\{busy \|\| !dirty \|\| conflict \|\| creationUncertain \|\| dateNeedsReconciliation\}/,
   'el botón Guardar comunica el bloqueo');
-assert.match(source, /const revision = await savePlannedSession\([\s\S]*?const data = await loadPlannedSession\([\s\S]*?setNotice\('Sesión guardada y recargada desde el servidor\.'\)/,
+assert.match(source, /const nextRevision = await savePlannedSession\([\s\S]*?advance\(nextRevision\)[\s\S]*?const data = await loadPlannedSession\([\s\S]*?assertPlanned03cReload\(working, fresh, revision, orderChanged\)[\s\S]*?Guardado y verificado/,
   'el éxito completo solo se muestra después de confirmar y recargar el snapshot');
-assert.match(source, /if \(use03c\) setCreationUncertain\(true\);/,
+assert.match(source, /if \(!\['42501', '23514', '22023', '0A000', '22001'\].includes\(cause\?\.code\)\) setCreationUncertain\(true\);/,
   'si 03C confirma pero falla la recarga se bloquean nuevos guardados hasta verificar el snapshot');
 assert.match(source, /if \(dateNeedsReconciliation\) \{[\s\S]*?return;[\s\S]*?const issues = getPlannedEditorIssues/,
   'el guardado 03A/03C no envía una fecha de plantilla congelada');
 assert.match(source, /reconcilePlannedDate\(client, editor\.id, editor\.revision, editor\.session_date/,
   'la conciliación de fecha utiliza la revisión CAS de 04B');
 
+// Exercise the actual save handler up to a failure after the creation RPC,
+// or after the general-data CAS succeeds but its verification read fails.
+const handler = source.slice(source.indexOf('const save = async () =>'), source.indexOf('const confirm = async', source.indexOf('const save = async () =>')));
+for (const scenario of ['validation', 'conflict', 'lost-read']) {
+  const calls = [], errors = [], revisions = [], uncertain = [], conflicts = [];
+  const fail = code => { throw Object.assign(new Error('fallo de prueba'), { code }); };
+  const noop = () => {};
+  const ctx = {
+    editor: { session_date: '2026-11-30', header: {}, slots: [] }, selected: { id: 'cts' }, baseline: null,
+    canEdit: true, busy: false, conflict: false, operationRef: { current: false }, creationUncertain: false,
+    dateNeedsReconciliation: false, getPlannedEditorIssues: () => [], roster: [], guestsDirty: false,
+    fieldDimensions: { length_m: '', width_m: '' }, fieldDirty: false, distribution: null,
+    savableDistributionDirty: false, exerciseDimensionsDirty: false, v12Supported: false, valueDirty: false,
+    mcDirty: false, mcV4Supported: false, materialSupported: false, rosterSyncReady: false,
+    rosterSyncProbeComplete: true, editorDirty: true, client: {}, hasPlannedLibraryItems: () => false,
+    setEditor: noop, setBaseline: noop, setBusy: noop, setNotice: noop, setError: e => errors.push(e),
+    setCreationUncertain: v => uncertain.push(v), setConflict: v => conflicts.push(v),
+    createPlannedDraft: () => { calls.push('create'); return 'draft'; }, createEmptyPlannedEditor: () => ({}),
+    buildPlannedSavePayload: e => e, savePlannedSession: (_client, e) => {
+      calls.push('save'); revisions.push(e.revision);
+      if (scenario !== 'lost-read') fail(scenario === 'conflict' ? '40001' : '23514');
+      return 2;
+    },
+    loadPlannedSession: () => { calls.push('read'); fail('08006'); },
+    readError: e => e.message, errorKind: e => e.code,
+  };
+  await runInNewContext(handler + '\nsave()', ctx);
+  assert.deepEqual(calls, scenario === 'lost-read' ? ['create','save','read'] : ['create','save']);
+  assert.deepEqual(revisions, [1]);
+  assert.match(errors.at(-1), /borrador creado/);
+  assert.equal(conflicts.includes(true), scenario === 'conflict');
+  assert.equal(uncertain.includes(true), scenario === 'lost-read');
+  if (scenario === 'lost-read') assert.match(errors.at(-1), /datos generales y ejercicios/);
+}
 console.log('planned sessions first-save safety audit passed');

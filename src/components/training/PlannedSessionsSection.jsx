@@ -926,7 +926,7 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
   });
 
   const save = async () => {
-    if (!editor || !selected || !canEdit || busy || operationRef.current || creationUncertain) return;
+    if (!editor || !selected || !canEdit || busy || conflict || operationRef.current || creationUncertain) return;
     if (dateNeedsReconciliation) {
       setError('La fecha de una sesión con plantilla congelada requiere conciliación expresa antes de guardar otros cambios. Si cambia de semana y ya tiene MC, desasígnalo primero desde la fecha anterior.');
       return;
@@ -1031,6 +1031,8 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
         const use03c = hasPlannedLibraryItems(working) || hasPlannedLibraryItems(original);
         const nextRevision = await savePlannedSession(client, buildPlannedSavePayload(working, original), use03c);
         advance(nextRevision);
+        completed.push('datos generales y ejercicios');
+        stage = 'verificar datos generales y ejercicios';
         const data = await loadPlannedSession(client, working.id, selected.id);
         const fresh = hydratePlannedEditor(data.session, data.slots, data.items);
         const orderChanged = !wasNew && working.planning_state === 'confirmed' &&
@@ -1056,7 +1058,8 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
             setSessionSeedFormation(seed?.formation_key || null);
           }
           const initialValue = readPlannedSessionValue(data.session).value;
-          setSessionValue(initialValue); setBaselineSessionValue(initialValue);
+          if (!valueDirty) setSessionValue(initialValue);
+          setBaselineSessionValue(initialValue);
         }
         setUnsupportedItems(unsupportedSession(data, fresh));
         setDistribution((current) => current ? { ...current,
@@ -1067,7 +1070,6 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
           const initialIds = eligibleRosterCandidates(nextCandidates, fresh.session_date).map((row) => row.id);
           setSelectedMembershipIds(initialIds); setInitialSelectedMembershipIds(initialIds);
         }
-        completed.push('datos generales y ejercicios');
       }
       if (wasNew && syncSupportForSave && working.session_date >= localToday) {
         stage = 'sincronizar la plantilla CTS';

@@ -96,11 +96,12 @@ const chrome = [process.env.CHROME_PATH, 'C:/Program Files/Google/Chrome/Applica
   .filter(Boolean).find(existsSync);
 assert.ok(chrome, 'Chrome/Edge required for visual pagination checks');
 
-for (const batch of [false, true]) {
+for (const [batch, count] of [[false, 1], [false, 2], [false, 3], [true, 3]]) {
+  const example = { ...session, activityImages: { 'free-images': session.activityImages['free-images'].slice(0, count) } };
   const markup = renderToStaticMarkup(batch
-    ? React.createElement(PlannedSessionBatchPrintPages, { sessions: [session, { ...session, id: 'dense-session-2',
+    ? React.createElement(PlannedSessionBatchPrintPages, { sessions: [example, { ...example, id: 'dense-session-2',
       editor: { ...session.editor, id: 'dense-session-2', session_number: 3 } }], selected })
-    : React.createElement(PlannedSessionPrintPages, { ...session, selected }));
+    : React.createElement(PlannedSessionPrintPages, { ...example, selected }));
   assert.equal((markup.match(/class="planned-print-pages"/g) || []).length, batch ? 2 : 1);
   assert.equal((markup.match(/class="planned-print-sheet /g) || []).length, batch ? 4 : 2,
     'cada sesión de 24 jugadores y 4 ejercicios ocupa exactamente dos hojas');
@@ -108,7 +109,7 @@ for (const batch of [false, true]) {
     'la composición medida no contiene controles del editor');
   assert.doesNotMatch(markup, new RegExp(longMaterial.slice(0, 80)),
     'el material de ejercicios no se duplica fuera de la cabecera');
-  const name = batch ? 'batch' : 'individual';
+  const name = batch ? 'batch' : `individual-${count}`;
   const html = path.join(output, `${name}.html`);
   const pdf = path.join(output, `${name}.pdf`);
   const png = path.join(output, `${name}.png`);
@@ -119,9 +120,26 @@ for (const batch of [false, true]) {
       for (const page of document.querySelectorAll('.planned-print-pages')) {
         for (const density of ['compact', 'normal']) {
           page.dataset.density = density;
+          if (density === 'compact' && ${count} === 1) {
+            // Reproduce the occupied header, roster and legend heights reported
+            // for session 1. Content and natural exercise heights stay intact.
+            const cover = page.querySelector('.planned-print-sheet');
+            const identity = cover.querySelector('.planned-print-identity');
+            const meta = cover.querySelector('.planned-print-meta');
+            const details = cover.querySelector('.planned-print-cover-details');
+            identity.style.height = (233.42 - meta.offsetHeight - details.offsetHeight) + 'px';
+            const roster = cover.querySelector('.planned-print-roster');
+            const legend = cover.querySelector('.planned-distribution-legend');
+            roster.style.minHeight = '146.23px';
+            legend.style.minHeight = '53.01px';
+            const limit = cover.getBoundingClientRect().bottom - parseFloat(getComputedStyle(cover).paddingBottom);
+            if ([...cover.querySelectorAll('.planned-print-cover-lower, .planned-distribution-board > *, .planned-print-exercise')]
+              .some(node => node.getBoundingClientRect().bottom > limit + 1)) document.documentElement.dataset.coverOverflow = 'true';
+            for (const node of [identity, roster, legend]) node.removeAttribute('style');
+          }
           const tasks = page.querySelector('[data-print-slot-id="main-3"] .planned-print-tasks');
           const photos = [...tasks.querySelectorAll('figure img')];
-          const fits = photos.length === 3 && photos.every(img => {
+          const fits = photos.length === ${count} && photos.every(img => {
             const cell = img.parentElement.getBoundingClientRect();
             const photo = img.getBoundingClientRect();
             return img.naturalWidth && photo.height > 0 && photo.width > 0 &&
@@ -142,6 +160,7 @@ for (const batch of [false, true]) {
   execFileSync(chrome, ['--headless=new','--disable-gpu','--no-sandbox','--disable-extensions',
     '--no-pdf-header-footer',`--print-to-pdf=${pdf}`,pathToFileURL(html).href], { timeout: 30000, stdio: 'pipe' });
   const pdfBytes = readFileSync(pdf).toString('latin1');
+  assert.ok(!dom.includes('data-cover-overflow='), 'caben las alturas de portada medidas en la sesión 1');
   assert.ok(!dom.includes('data-photo-overflow='), 'cada imagen y su tarea caben en ambas densidades');
   assert.equal((pdfBytes.match(/\/Type\s*\/Page\b/g) || []).length, batch ? 4 : 2);
   const mediaBoxes = [...pdfBytes.matchAll(/\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)\s*\]/g)];

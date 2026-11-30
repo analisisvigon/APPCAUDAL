@@ -13,13 +13,14 @@ const escapedNodes = (sheet) => {
 };
 
 const overflowingNodes = (sheet) => [...sheet.querySelectorAll(
-  '.planned-print-exercise,.planned-print-tasks,.planned-print-task,.planned-print-task-content,.planned-print-development,.planned-print-graphic',
+  '.planned-print-exercise,.planned-print-tasks,.planned-print-task,.planned-print-task-content,.planned-print-development,.planned-print-graphic,.planned-distribution-field,.planned-distribution-legend',
 )].filter((node) => node.scrollHeight > node.clientHeight + EPSILON_PX ||
   node.scrollWidth > node.clientWidth + EPSILON_PX);
 
 const blockLabel = (node) => {
   const exercise = node.closest?.('.planned-print-exercise');
   const exerciseName = exercise?.querySelector?.('.planned-print-exercise-head strong')?.textContent?.trim();
+  if (node.matches?.('.planned-distribution-field,.planned-distribution-legend')) return 'distribución táctica de portada';
   if (node.classList?.contains('planned-print-roster')) return 'plantilla de jugadores';
   if (node.classList?.contains('planned-print-field')) return 'datos generales';
   if (node.classList?.contains('planned-print-development')) return `texto de ${exerciseName || 'una actividad'}`;

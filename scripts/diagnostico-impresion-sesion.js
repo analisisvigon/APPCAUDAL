@@ -24,7 +24,7 @@
     const right = box.right - parseFloat(css.paddingRight);
     const blockers = [];
     const boundary = '.planned-print-exercise,.planned-print-roster,.planned-print-field,img,svg';
-    const internal = '.planned-print-exercise,.planned-print-tasks,.planned-print-task,.planned-print-task-content,.planned-print-development,.planned-print-graphic';
+    const internal = '.planned-print-exercise,.planned-print-tasks,.planned-print-task,.planned-print-task-content,.planned-print-development,.planned-print-graphic,.planned-distribution-field,.planned-distribution-legend';
     let end = top;
     const outside = [];
     for (const n of [sheet, ...sheet.querySelectorAll('*')]) {
@@ -53,6 +53,10 @@
       espacioRestante: round(bottom-end), alturaScrollHoja: sheet.scrollHeight,
       cabecera: round(parts.filter(p => /planned-print-(identity|meta|cover-details|page-title)/.test(p.bloque))
         .reduce((sum,p) => sum+p.alto,0)), jugadores: height(sheet.querySelector('.planned-print-roster')),
+      distribuciones: [...sheet.querySelectorAll('.planned-print-cover-lower > .planned-distribution-board')].map(board => ({
+        nombre: board.getAttribute('aria-label'), alto: height(board),
+        partes: [...board.children].map(child => ({ clase: child.className, alto: height(child) })),
+      })),
       bloques: parts, ejercicios: exercises, bloqueos: blockers, otrosElementosFuera: outside };
   };
   const capture = () => sheets.map(measure);
@@ -82,7 +86,12 @@
     imagenesPendientes: [...root.querySelectorAll('img')].filter(img => !img.complete).length,
     normal, compacta };
   const json = JSON.stringify(report, null, 2);
-  console.log(json);
-  if (typeof copy === 'function') copy(json); // Utilidad local de DevTools.
+  const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `sesion-${report.sesion}-${report.fecha}-impresion.json`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  console.log('Informe generado', link.download);
   return report;
 })();
