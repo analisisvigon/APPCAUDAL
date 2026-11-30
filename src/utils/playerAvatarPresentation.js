@@ -8,11 +8,11 @@ export const getPlayerAvatarRadiusClass = (className = '') => /(?:^|\s)rounded(?
 export const getPlayerAvatarSource = (player = {}) => clean(
   player.photoUrl
   || player.photo_url
-  || player.originalImage
-  || player.original_image
   || player.imageUrl
   || player.image_url
   || player.image
+  || player.originalImage
+  || player.original_image
   || player.avatarUrl
   || player.avatar_url
 );
