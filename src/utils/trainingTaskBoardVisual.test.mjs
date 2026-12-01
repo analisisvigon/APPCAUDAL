@@ -62,6 +62,9 @@ assert.match(editor, /conditionalProfileMode === 'advanced'/, 'el modo avanzado 
 assert.match(editor, /mode === 'coach' \?[\s\S]*?ConditionalProfileExternalLoad/, 'la carga externa estimada se integra en la rama del modo avanzado');
 assert.match(editor, /<summary[^>]*>Carga externa estimada<\/summary>/, 'la carga estimada se muestra en un apartado desplegable');
 assert.match(editor, /getTrainingTaskExternalLoadAssessment/, 'el editor usa el cálculo derivado de carga externa');
+assert.match(editor, /Ver simulación matemática/, 'los formatos no confirmados ofrecen consultar una simulación');
+assert.match(editor, /Simulación matemática del modelo PF\. Aplicabilidad científica no confirmada para esta tarea\./);
+assert.match(editor, /const showMetrics = assessment\.status === 'compatible' \|\|[\s\S]*?assessment\.status === 'unconfirmed' && showSimulation/, 'la simulación no muestra métricas hasta activarla');
 assert.match(editor, /TRAINING_TASK_CONDITIONAL_GOALS\.map/, 'Entrenador muestra objetivos sin añadir otro interruptor de barra');
 assert.match(editor, /TRAINING_TASK_CONDITIONAL_SOURCES\.map/, 'el icono informativo muestra las referencias científicas');
 assert.match(editor, /\(showInteractionIndicators \|\| showSubzoneInteractionIndicators \|\| showConditionalProfile\)/, 'los indicadores comparten el cálculo derivado sin acoplar los controles');

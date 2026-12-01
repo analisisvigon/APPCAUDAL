@@ -98,6 +98,7 @@ function ConditionalProfileReservedPanel({
   coachView,
   advancedLayout,
   externalLoadAssessment,
+  externalLoadSimulationKey,
 }) {
   if (!profile) return null;
   const modes = [
@@ -141,7 +142,10 @@ function ConditionalProfileReservedPanel({
       </> : null}
     </> : <>
       {advancedLayout ? <ConditionalProfileAdvancedPanel layout={advancedLayout} /> : null}
-      <ConditionalProfileExternalLoad assessment={externalLoadAssessment} />
+      <ConditionalProfileExternalLoad
+        key={externalLoadSimulationKey}
+        assessment={externalLoadAssessment}
+      />
     </>}
   </section>;
 }
@@ -167,6 +171,7 @@ function ConditionalProfileAdvancedPanel({ layout }) {
 }
 
 function ConditionalProfileExternalLoad({ assessment }) {
+  const [showSimulation, setShowSimulation] = useState(false);
   if (!assessment) return null;
   const locale = getTrainingTaskMetricLocale();
   const formatMetric = (value) => Number.isFinite(value)
@@ -182,11 +187,12 @@ function ConditionalProfileExternalLoad({ assessment }) {
     : assessment.temporalBasis === 'eight-minute-series'
       ? 'Series de 8 min, duración estudiada. La acumulación entre series supone intensidad constante.'
       : 'Extrapolación temporal respecto a series de 8 min; multiplicar las tasas por T supone intensidad constante.';
+  const showMetrics = assessment.status === 'compatible' ||
+    assessment.status === 'unconfirmed' && showSimulation;
 
   const getMetricValue = (metric) => {
-    if (assessment.status === 'not-applicable') return 'No aplicable';
     if (assessment.status === 'outside-range') return 'No estimable en este rango';
-    if (assessment.status !== 'estimated') return 'No estimable';
+    if (!['compatible', 'unconfirmed'].includes(assessment.status)) return 'No estimable';
     if (metric.status === 'not-estimable') return 'No estimable en este rango';
     if (assessment.totalWorkMinutes === null) {
       return metric.perMinuteEstimate === null
@@ -211,12 +217,22 @@ function ConditionalProfileExternalLoad({ assessment }) {
       </dl>
       <p className="text-[10px] leading-4 text-slate-300">{assessment.message}</p>
       <p className="text-[10px] leading-4 text-slate-400">{timeNote}</p>
-      <ul className="grid gap-1.5 sm:grid-cols-2">
+      {assessment.status === 'unconfirmed' && assessment.simulationAvailable ? <>
+        <button type="button" aria-pressed={showSimulation}
+          onClick={() => setShowSimulation((current) => !current)}
+          className="min-h-9 rounded-lg border border-amber-200/30 bg-amber-200/10 px-2.5 text-[10px] font-bold text-amber-100 hover:bg-amber-200/15">
+          {showSimulation ? 'Ocultar simulación matemática' : 'Ver simulación matemática'}
+        </button>
+        {showSimulation
+          ? <p className="text-[10px] font-bold leading-4 text-amber-200">Simulación matemática del modelo PF. Aplicabilidad científica no confirmada para esta tarea.</p>
+          : null}
+      </> : null}
+      {showMetrics ? <ul className="grid gap-1.5 sm:grid-cols-2">
         {assessment.metrics.map((metric) => <li key={metric.key} className="rounded-lg border border-white/[0.06] bg-white/[0.03] p-2">
           <p className="text-[10px] font-bold leading-4 text-slate-200">{metric.label}</p>
           <p className="mt-0.5 text-[11px] font-black leading-4 text-white">{getMetricValue(metric)}</p>
         </li>)}
-      </ul>
+      </ul> : null}
       <details className="rounded-lg border border-white/[0.06] px-2 py-1.5">
         <summary className="cursor-pointer text-[10px] font-bold text-slate-300">Ecuaciones, fuente y límites</summary>
         <div className="mt-2 grid gap-2 text-[10px] leading-4 text-slate-400">
@@ -409,6 +425,7 @@ export default function TrainingTaskBoardEditor({ payload = {}, onPayloadChange 
     conditionalProfileMode === 'advanced'
     ? getTrainingTaskExternalLoadAssessment({
       profile: conditionalProfileSummary,
+      taskType,
       stageKeys,
       exerciseRules,
       widthM: Number(selectedView?.width) * Number(interactionMetricScale?.x),
@@ -430,6 +447,13 @@ export default function TrainingTaskBoardEditor({ payload = {}, onPayloadChange 
       coachView: conditionalProfileCoachView,
       advancedLayout: conditionalProfileFallbackLayout,
       externalLoadAssessment: conditionalProfileExternalLoad,
+      externalLoadSimulationKey: JSON.stringify([
+        selectedView.id,
+        taskType,
+        stageKeys,
+        exerciseRules,
+        conditionalProfileExternalLoad?.status,
+      ]),
     }
     : null;
   const interactionToggle = (

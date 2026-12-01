@@ -101,9 +101,7 @@ const normalizeRulesText = (rulesText) => (
     .replace(/\bsin\s+(?:ningun[oa]?|los|las|un|una)?\s*(?:comodin(?:es)?|joker(?:s)?|restriccion(?:es)?|limite(?:s)?)\b/g, '')
 );
 
-const classifyFormat = (taskType, composition, rulesText) => {
-  const normalizedRules = normalizeRulesText(rulesText);
-  if (!normalizedRules.trim() || UNSUPPORTED_RULE_TERMS.test(normalizedRules)) return null;
+const classifyFormat = (taskType, composition) => {
   if (composition.neutralCount || composition.teamKeys.length !== 2) return null;
   const [firstTeam, secondTeam] = composition.teamKeys;
   const firstCount = composition.fieldPlayersByTeam.get(firstTeam) || 0;
@@ -504,8 +502,10 @@ export const calculateTrainingTaskConditionalProfile = ({
     ? spaceAreaM2 / composition.fieldPlayerCount : null;
   const seniorOnly = isSeniorOnly(stageKeys);
   const normalizedRules = normalizeRulesText(exerciseRules);
-  const rulesConfirmed = Boolean(normalizedRules.trim()) && !UNSUPPORTED_RULE_TERMS.test(normalizedRules);
-  const format = classifyFormat(taskType, composition, exerciseRules);
+  const rulesProvided = Boolean(normalizedRules.trim());
+  const rulesIncompatible = rulesProvided && UNSUPPORTED_RULE_TERMS.test(normalizedRules);
+  const rulesConfirmed = rulesProvided && !rulesIncompatible;
+  const format = classifyFormat(taskType, composition);
   const referencesApplicable = seniorOnly && rulesConfirmed && format !== null;
   const mode = referencesApplicable ? 'reference-compatible' : 'spatial-orientation';
   const spatialComparisons = referencesApplicable
@@ -516,6 +516,7 @@ export const calculateTrainingTaskConditionalProfile = ({
     spaceAreaM2,
     playerCount: players.length,
     fieldPlayerCount: composition.fieldPlayerCount,
+    fieldTeamCounts: [...composition.fieldPlayersByTeam.values()].sort((first, second) => first - second),
     goalkeeperCount: composition.goalkeeperCount,
     neutralCount: composition.neutralCount,
     teamCount: new Set(players.map(getParticipantTeam).filter(Boolean)).size,
@@ -524,7 +525,9 @@ export const calculateTrainingTaskConditionalProfile = ({
     format,
     mode,
     referencesApplicable,
+    rulesProvided,
     rulesConfirmed,
+    rulesIncompatible,
     limitation: getFormatLimitation({ taskType, format, seniorOnly, rulesText: exerciseRules }),
     spatialComparisons,
     maximumSpeed: 'No estimable',

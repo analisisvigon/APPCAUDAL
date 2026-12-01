@@ -116,11 +116,14 @@ assert.match(unknownType.limitation, /no se aplican referencias/);
 
 const unknownRules = profile(possessionPlayers, { exerciseRules: '' });
 assert.equal(unknownRules.referencesApplicable, false, 'sin reglas confirmadas no se extiende la evidencia');
+assert.equal(unknownRules.format, possession.format, 'tipo y composición identifican el formato aunque falten reglas');
+assert.equal(unknownRules.rulesProvided, false);
 assert.equal(unknownRules.mode, 'spatial-orientation');
 assert.match(unknownRules.limitation, /reglas no están descritas/);
 
 const modifiedRules = profile(possessionPlayers, { exerciseRules: 'Se añade un comodín ofensivo y una regla de dos toques.' });
 assert.equal(modifiedRules.referencesApplicable, false, 'las reglas con comodines o restricciones no se clasifican como compatibles');
+assert.equal(modifiedRules.rulesIncompatible, true);
 
 const jokerPlayers = [
   ...possessionPlayers,
@@ -481,19 +484,21 @@ const excelCompatibleProfile = {
 };
 const externalLoadAssessment = getTrainingTaskExternalLoadAssessment({
   profile: excelCompatibleProfile,
+  taskType: 'possession_games',
   stageKeys: ['senior'],
   widthM: 40,
   lengthM: 38,
   seriesCount: 3,
   minutesPerSeries: 4,
 });
-assert.equal(externalLoadAssessment.status, 'estimated');
+assert.equal(externalLoadAssessment.status, 'compatible');
 assert.equal(externalLoadAssessment.surfacePerParticipantM2, 80);
 assert.equal(externalLoadAssessment.totalWorkMinutes, 12);
 assert.equal(externalLoadAssessment.temporalBasis, 'temporal-extrapolation');
 assert.equal(externalLoadAssessment.metrics[0].perPlayerEstimate, expectedExcelMetrics[0]);
 const longerExternalLoadAssessment = getTrainingTaskExternalLoadAssessment({
   profile: excelCompatibleProfile,
+  taskType: 'possession_games',
   stageKeys: ['senior'],
   widthM: 40,
   lengthM: 38,
@@ -508,6 +513,7 @@ assert.equal(
 );
 const moreParticipantsAssessment = getTrainingTaskExternalLoadAssessment({
   profile: { ...excelCompatibleProfile, playerCount: 20 },
+  taskType: 'possession_games',
   stageKeys: ['senior'],
   widthM: 40,
   lengthM: 38,
@@ -518,6 +524,7 @@ assert.equal(moreParticipantsAssessment.surfacePerParticipantM2, 76);
 assert.notEqual(moreParticipantsAssessment.metrics[0].perPlayerEstimate, externalLoadAssessment.metrics[0].perPlayerEstimate);
 const eightMinuteSeriesAssessment = getTrainingTaskExternalLoadAssessment({
   profile: excelCompatibleProfile,
+  taskType: 'possession_games',
   stageKeys: ['senior'],
   widthM: 40,
   lengthM: 38,
@@ -528,6 +535,7 @@ assert.equal(eightMinuteSeriesAssessment.temporalBasis, 'eight-minute-series');
 
 const perMinuteOnlyAssessment = getTrainingTaskExternalLoadAssessment({
   profile: excelCompatibleProfile,
+  taskType: 'possession_games',
   stageKeys: ['senior'],
   widthM: 40,
   lengthM: 38,
@@ -541,6 +549,7 @@ assert.equal(perMinuteOnlyAssessment.metrics[0].perPlayerEstimate, null);
 assert.ok(Number.isFinite(perMinuteOnlyAssessment.metrics[0].perMinuteEstimate));
 const invalidTimeAssessment = getTrainingTaskExternalLoadAssessment({
   profile: excelCompatibleProfile,
+  taskType: 'possession_games',
   stageKeys: ['senior'],
   widthM: 40,
   lengthM: 38,
@@ -551,12 +560,93 @@ assert.equal(invalidTimeAssessment.totalWorkMinutes, null, 'series fraccionarias
 assert.ok(invalidTimeAssessment.metrics.every(({ perPlayerEstimate }) => perPlayerEstimate === null));
 const noTimeAssessment = getTrainingTaskExternalLoadAssessment({
   profile: excelCompatibleProfile,
+  taskType: 'possession_games',
   stageKeys: ['senior'],
   widthM: 40,
   lengthM: 38,
 });
 assert.equal(noTimeAssessment.hasTemporalInput, false);
 assert.ok(noTimeAssessment.metrics.every(({ perPlayerEstimate }) => perPlayerEstimate === null));
+
+const unconfirmedRulesAssessment = getTrainingTaskExternalLoadAssessment({
+  profile: unknownRules,
+  taskType: 'possession_games',
+  stageKeys: ['senior'],
+  widthM: 30,
+  lengthM: 20,
+  seriesCount: 3,
+  minutesPerSeries: 4,
+});
+assert.equal(unconfirmedRulesAssessment.status, 'unconfirmed');
+assert.equal(unconfirmedRulesAssessment.simulationAvailable, true);
+assert.equal(unconfirmedRulesAssessment.metrics.length, 8);
+assert.ok(Number.isFinite(unconfirmedRulesAssessment.metrics[0].perPlayerEstimate));
+const unknownFormatAssessment = getTrainingTaskExternalLoadAssessment({
+  profile: unknownType,
+  taskType: '',
+  stageKeys: ['senior'],
+  widthM: 30,
+  lengthM: 20,
+});
+assert.equal(unknownFormatAssessment.status, 'unconfirmed');
+assert.equal(unknownFormatAssessment.simulationAvailable, true);
+const unsupportedRulesAssessment = getTrainingTaskExternalLoadAssessment({
+  profile: modifiedRules,
+  taskType: 'possession_games',
+  stageKeys: ['senior'],
+  exerciseRules: 'Se añade un comodín ofensivo y una regla de dos toques.',
+  widthM: 30,
+  lengthM: 20,
+});
+assert.equal(unsupportedRulesAssessment.status, 'incompatible');
+assert.equal(unsupportedRulesAssessment.simulationAvailable, undefined);
+const jokerAssessment = getTrainingTaskExternalLoadAssessment({
+  profile: withJoker,
+  taskType: 'possession_games',
+  stageKeys: ['senior'],
+  widthM: 30,
+  lengthM: 20,
+});
+assert.equal(jokerAssessment.status, 'incompatible');
+const outsideRangeAssessment = getTrainingTaskExternalLoadAssessment({
+  profile: { ...possession, spaceAreaM2: 36 },
+  taskType: 'possession_games',
+  stageKeys: ['senior'],
+  widthM: 6,
+  lengthM: 6,
+});
+assert.equal(outsideRangeAssessment.status, 'outside-range');
+assert.equal(outsideRangeAssessment.simulationAvailable, undefined);
+
+const simulationSpace = { ...space, width: 40, height: 93.2 };
+const twentyPlayerElements = [
+  ...Array.from({ length: 10 }, (_, index) => player(`sim-home-${index}`, 2 + index * 3, 15, 'team-1')),
+  ...Array.from({ length: 10 }, (_, index) => player(`sim-away-${index}`, 2 + index * 3, 75, 'team-2')),
+];
+const twentyPlayerUnconfirmedProfile = profile(twentyPlayerElements, {
+  taskType: 'small_sided_games',
+  exerciseRules: '',
+  selectedSpace: simulationSpace,
+});
+assert.equal(twentyPlayerUnconfirmedProfile.format, 'reduced-game-without-goalkeepers');
+assert.equal(twentyPlayerUnconfirmedProfile.rulesConfirmed, false);
+const twentyPlayerSimulation = getTrainingTaskExternalLoadAssessment({
+  profile: twentyPlayerUnconfirmedProfile,
+  taskType: 'small_sided_games',
+  stageKeys: ['senior'],
+  exerciseRules: '',
+  widthM: 40,
+  lengthM: 93.2,
+  seriesCount: 3,
+  minutesPerSeries: 4,
+});
+assert.equal(twentyPlayerSimulation.status, 'unconfirmed');
+assert.equal(twentyPlayerSimulation.participantCount, 20);
+assert.equal(twentyPlayerSimulation.surfacePerParticipantM2, 186.4);
+assert.equal(twentyPlayerSimulation.totalWorkMinutes, 12);
+assert.equal(twentyPlayerSimulation.simulationAvailable, true);
+assert.equal(twentyPlayerSimulation.metrics.length, 8);
+assert.ok(Math.abs(twentyPlayerSimulation.metrics[0].perPlayerEstimate - 1146.8565792483053) < 1e-10);
 
 const outsideRange = calculateTrainingTaskExternalLoadMetrics({ surfacePerParticipantM2: 6.99, totalWorkMinutes: 8 });
 assert.equal(outsideRange.status, 'outside-range');
@@ -585,44 +675,51 @@ assert.equal(
 const incompatibleTask = profile(possessionPlayers, { taskType: 'rondos' });
 assert.equal(getTrainingTaskExternalLoadAssessment({
   profile: incompatibleTask,
+  taskType: 'rondos',
   stageKeys: ['senior'],
   widthM: 30,
   lengthM: 20,
-}).status, 'not-applicable', 'los formatos de rondo no heredan la elegibilidad de un juego reducido');
+}).status, 'incompatible', 'los formatos de rondo no heredan la elegibilidad de un juego reducido');
 assert.equal(getTrainingTaskExternalLoadAssessment({
   profile: possession,
+  taskType: 'possession_games',
   stageKeys: ['senior'],
   exerciseRules: 'Actividad libre con balón.',
   widthM: 30,
   lengthM: 20,
-}).status, 'not-applicable', 'las actividades libres no reciben estimaciones automáticas');
+}).status, 'incompatible', 'las actividades libres no reciben estimaciones automáticas');
 assert.equal(getTrainingTaskExternalLoadAssessment({
   profile: possession,
+  taskType: 'possession_games',
   stageKeys: ['senior'],
   exerciseRules: 'Rueda de pase analítica.',
   widthM: 30,
   lengthM: 20,
-}).status, 'not-applicable', 'las ruedas de pase y actividades analíticas se excluyen');
+}).status, 'incompatible', 'las ruedas de pase y actividades analíticas se excluyen');
 assert.equal(getTrainingTaskExternalLoadAssessment({
   profile: possession,
+  taskType: 'possession_games',
   stageKeys: [],
   widthM: 30,
   lengthM: 20,
-}).status, 'not-applicable', 'una categoría desconocida no genera estimaciones');
+}).status, 'incompatible', 'una categoría desconocida no genera estimaciones');
 assert.equal(getTrainingTaskExternalLoadAssessment({
   profile: possession,
+  taskType: 'possession_games',
   stageKeys: ['juvenil'],
   widthM: 30,
   lengthM: 20,
-}).status, 'not-applicable', 'no se estiman cargas automáticamente para cantera');
+}).status, 'incompatible', 'no se estiman cargas automáticamente para cantera');
 assert.equal(getTrainingTaskExternalLoadAssessment({
   profile: noPlayers,
+  taskType: 'possession_games',
   stageKeys: ['senior'],
   widthM: 30,
   lengthM: 20,
 }).status, 'insufficient-data', 'cero participantes no produce una división entre cero');
 assert.equal(getTrainingTaskExternalLoadAssessment({
   profile: possession,
+  taskType: 'possession_games',
   stageKeys: ['senior'],
   widthM: 0,
   lengthM: 20,
@@ -636,11 +733,12 @@ const goalkeepersInPlay = [
 const goalkeeperProfile = profile(goalkeepersInPlay, { taskType: 'small_sided_games' });
 const goalkeeperAssessment = getTrainingTaskExternalLoadAssessment({
   profile: goalkeeperProfile,
+  taskType: 'small_sided_games',
   stageKeys: ['senior'],
   widthM: 30,
   lengthM: 20,
 });
-assert.equal(goalkeeperAssessment.status, 'estimated');
+assert.equal(goalkeeperAssessment.status, 'compatible');
 assert.equal(goalkeeperAssessment.participantCount, 10);
 assert.equal(goalkeeperAssessment.surfacePerParticipantM2, 60, 'el denominador cuenta a todos los participantes en juego, incluidos los porteros');
 console.log('training task conditional profile tests passed');

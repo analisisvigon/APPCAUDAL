@@ -1,3 +1,5 @@
+import { getTrainingTaskTypeDefinition, TRAINING_TASK_TYPES } from './trainingTasks.js';
+
 const INCOMPATIBLE_ACTIVITY_RULES = /\b(?:ruedas?\s+de\s+pase|analitic[oa]s?|(?:actividad(?:es)?|juegos?|tareas?)\s+libres?)\b/;
 
 export const TRAINING_TASK_EXTERNAL_LOAD_MODEL = Object.freeze({
@@ -10,6 +12,7 @@ export const TRAINING_TASK_EXTERNAL_LOAD_MODEL = Object.freeze({
     'reduced-game-without-goalkeepers',
     'reduced-game-with-goalkeepers',
   ]),
+  compatibleTaskTypes: Object.freeze(['possession_games', 'small_sided_games']),
   participantDenominator: 'Todos los participantes en juego contabilizados dentro del espacio, incluidos los porteros.',
   densityRangeM2PerParticipant: Object.freeze({ minimum: 7, maximum: 319 }),
   referenceSequenceMinutes: 8,
@@ -91,6 +94,8 @@ export const TRAINING_TASK_EXTERNAL_LOAD_MODEL = Object.freeze({
 });
 
 const SUPPORTED_FORMATS = new Set(TRAINING_TASK_EXTERNAL_LOAD_MODEL.compatibleFormats);
+const SUPPORTED_TASK_TYPES = new Set(TRAINING_TASK_EXTERNAL_LOAD_MODEL.compatibleTaskTypes);
+const KNOWN_TASK_TYPES = new Set(TRAINING_TASK_TYPES.map(({ key }) => key));
 
 const makeUnavailableMetrics = (status) => TRAINING_TASK_EXTERNAL_LOAD_MODEL.metrics.map((metric) => ({
   key: metric.key,
@@ -132,6 +137,47 @@ const getWorkTime = (seriesCount, minutesPerSeries) => {
         ? 'eight-minute-series'
         : 'temporal-extrapolation',
   };
+};
+
+const getExplicitIncompatibility = ({ profile, taskType, exerciseRules }) => {
+  const taskTypeKey = getTrainingTaskTypeDefinition(taskType).key;
+  if (taskTypeKey && KNOWN_TASK_TYPES.has(taskTypeKey) && !SUPPORTED_TASK_TYPES.has(taskTypeKey)) {
+    return 'El tipo de tarea seleccionado no es uno de los juegos reducidos o posesiones contemplados por el modelo.';
+  }
+  const normalizedRules = String(exerciseRules || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  if (INCOMPATIBLE_ACTIVITY_RULES.test(normalizedRules)) {
+    return 'Las reglas identifican una rueda de pase, ejercicio analítico o actividad/juego libre; no se aplican estas ecuaciones.';
+  }
+  if (profile?.rulesIncompatible) {
+    return 'Las reglas incluyen comodines, superioridades, restricciones u otra condición incompatible con el modelo.';
+  }
+  if (Number(profile?.neutralCount) > 0) {
+    return 'La tarea incluye comodines u otros participantes neutrales no contemplados por el modelo.';
+  }
+
+  const teamCount = Number.isSafeInteger(profile?.teamCount) ? profile.teamCount : null;
+  if (teamCount === 1 || teamCount > 2) {
+    return 'La composición muestra un número de equipos incompatible con los formatos estudiados.';
+  }
+  const teamCounts = Array.isArray(profile?.fieldTeamCounts) ? profile.fieldTeamCounts : [];
+  if (teamCount === 2 && teamCounts.length === 2) {
+    if (teamCounts[0] !== teamCounts[1]) {
+      return 'La distribución de jugadores de campo entre equipos es desigual y no corresponde al formato compatible.';
+    }
+    const hasGoalkeepers = Number(profile.goalkeeperCount) > 0;
+    const minimumPerTeam = hasGoalkeepers ? 4 : 3;
+    const maximumPerTeam = hasGoalkeepers ? 9 : 10;
+    if (teamCounts[0] < minimumPerTeam || teamCounts[0] > maximumPerTeam) {
+      return 'El número de jugadores por equipo queda fuera de los formatos admitidos por el modelo.';
+    }
+  }
+  if (Number(profile?.goalkeeperCount) > 0 && !SUPPORTED_FORMATS.has(profile?.format)) {
+    return 'La disposición de porteros no coincide con un formato compatible reconocido.';
+  }
+  return '';
 };
 
 export const calculateTrainingTaskExternalLoadMetrics = ({
@@ -185,6 +231,7 @@ export const calculateTrainingTaskExternalLoadMetrics = ({
 
 export const getTrainingTaskExternalLoadAssessment = ({
   profile = null,
+  taskType = '',
   stageKeys = [],
   exerciseRules = '',
   widthM = null,
@@ -213,7 +260,7 @@ export const getTrainingTaskExternalLoadAssessment = ({
       stageKeys[0] !== TRAINING_TASK_EXTERNAL_LOAD_MODEL.requiredStageKey) {
     return {
       ...base,
-      status: 'not-applicable',
+      status: 'incompatible',
       message: 'El modelo solo se considera para tareas marcadas exclusivamente como sénior; no confirma por sí solo la categoría profesional.',
     };
   }
@@ -225,26 +272,12 @@ export const getTrainingTaskExternalLoadAssessment = ({
       metrics: makeUnavailableMetrics('not-estimable'),
     };
   }
-  const normalizedRules = String(exerciseRules || '')
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '');
-  if (INCOMPATIBLE_ACTIVITY_RULES.test(normalizedRules)) {
+  const incompatibilityMessage = getExplicitIncompatibility({ profile, taskType, exerciseRules });
+  if (incompatibilityMessage) {
     return {
       ...base,
-      status: 'not-applicable',
-      message: 'Las reglas identifican una rueda de pase, ejercicio analítico o actividad/juego libre; no se aplican estas ecuaciones.',
-    };
-  }
-  if (!profile?.referencesApplicable || !profile.rulesConfirmed || !SUPPORTED_FORMATS.has(profile.format)) {
-    return {
-      ...base,
-      status: 'not-applicable',
-      message: !profile?.rulesConfirmed
-        ? 'Faltan reglas suficientes para confirmar un formato compatible con el modelo.'
-        : !SUPPORTED_FORMATS.has(profile?.format)
-          ? 'El tipo o la distribución de participantes no coincide con un formato compatible reconocido.'
-          : 'No se han confirmado todas las condiciones de aplicación del modelo.',
+      status: 'incompatible',
+      message: incompatibilityMessage,
     };
   }
   if (width === null || length === null || area === null) {
@@ -293,10 +326,24 @@ export const getTrainingTaskExternalLoadAssessment = ({
     };
   }
 
+  const taskTypeKey = getTrainingTaskTypeDefinition(taskType).key;
+  const compatible = Boolean(
+    profile?.referencesApplicable &&
+    profile.rulesConfirmed &&
+    SUPPORTED_FORMATS.has(profile.format) &&
+    SUPPORTED_TASK_TYPES.has(taskTypeKey)
+  );
   return {
     ...base,
-    status: 'estimated',
-    message: 'Formato y categoría compatibles con los criterios automáticos de esta versión del modelo.',
+    status: compatible ? 'compatible' : 'unconfirmed',
+    simulationAvailable: !compatible,
+    message: compatible
+      ? 'Formato y categoría compatibles con los criterios automáticos de esta versión del modelo.'
+      : !profile?.rulesProvided
+        ? 'Faltan reglas para confirmar la aplicabilidad científica; puedes consultar una simulación matemática.'
+        : !profile?.format
+          ? 'El formato no queda identificado con los datos actuales; puedes consultar una simulación matemática.'
+          : 'La aplicabilidad científica no queda confirmada para todos los criterios; puedes consultar una simulación matemática.',
     metrics: calculation.metrics,
   };
 };
