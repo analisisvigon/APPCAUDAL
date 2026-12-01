@@ -150,7 +150,8 @@ function ExerciseBlock({ slot, number, phase, canEdit, busy, issue, updateSlot, 
         const parsedBoard = readTrainingTaskEditorPayload(boardPayload);
         const boardKind = parsedBoard.kind;
         const hasBoard = boardKind === 'v1' && Boolean(parsedBoard.scene.board.elements?.length);
-        const libraryImage = !hasBoard && boardKind === 'empty'
+        const historic = task.snapshot?.historic_images === true;
+        const libraryImage = !historic && !hasBoard && boardKind === 'empty'
           ? libraryTaskImages[task.sourceTaskId] : null;
         const boardTeams = task.kind === 'library_task' ? getPlannedSessionBoardTeams(boardPayload) : [];
         const secondary = [
@@ -209,7 +210,7 @@ function ExerciseBlock({ slot, number, phase, canEdit, busy, issue, updateSlot, 
             </div>
             <div className="planned-sheet-representation"><b>REPRESENTACIÓN GRÁFICA</b>
               <div className={`planned-sheet-board-visual${libraryImage ? ' planned-sheet-library-image' : ''}`}>
-                {libraryImage
+                {historic && taskActivityImages.length ? <PlannedSessionActivityImageGrid images={taskActivityImages} /> : libraryImage
                   ? <img src={libraryImage.signedUrl} alt={libraryImage.originalName || `Representación de ${getPlannedLibraryValue(task, 'name')}`} />
                   : <TrainingTaskBoardPreview payload={boardPayload} />}
               </div>

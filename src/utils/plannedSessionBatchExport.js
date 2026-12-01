@@ -43,7 +43,7 @@ export const loadPlannedSessionPrintData = async (client, row, clubTeamSeasonId,
   const editor = hydratePlannedEditor(data.session, data.slots, data.items);
   const libraryTaskImages = await loadPlannedLibraryTaskImages(client,
     editor.slots.flatMap((slot) => slot.items)
-      .filter((item) => item.kind === 'library_task')
+      .filter((item) => item.kind === 'library_task' && !item.snapshot?.historic_images)
       .map((item) => item.sourceTaskId));
   const distribution = distributionRow ? normalizeDistribution(distributionRow) : emptyDistribution();
   const positions = distribution.specific_positions_snapshot.length

@@ -74,6 +74,15 @@ try {
     'una tarea sin pizarra representa su fotografía completa en el PDF conjunto');
   assert.doesNotMatch(markup, /<button|<input|<textarea/, 'las hojas no contienen controles de edición');
   const css = readFileSync('src/components/training/plannedSessionPrint.css', 'utf8');
+  const historicSession = session('one', 7, [structuredClone(photoSlot)]);
+  historicSession.editor.slots[0].items[0].snapshot.historic_images = true;
+  historicSession.activityImages['photo-task'] = historicSession.activityImages['activation-task'];
+  const historicalPrint = renderToStaticMarkup(React.createElement(PlannedSessionBatchPrintPages, {
+    sessions: [historicSession], selected: { team_name: 'Equipo', label: '2026/27' },
+  }));
+  assert.match(historicalPrint, /uno\.png/);
+  assert.match(historicalPrint, /dos\.webp/);
+  assert.doesNotMatch(historicalPrint, /fotografia-completa\.webp/);
   assert.match(css, /\.planned-print-batch-portal \.planned-print-pages:not\(:last-child\) > \.planned-print-sheet:last-child \{ break-after: page;/,
     'una sesión nueva empieza en otra página');
   assert.match(css, /\.planned-print-portal:not\(\.planned-print-batch-portal\) \{ display: none !important;/,

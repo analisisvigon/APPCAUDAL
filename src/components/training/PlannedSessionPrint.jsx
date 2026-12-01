@@ -51,7 +51,8 @@ function PrintTask({ item, index, hasExerciseDimensions, pitchAppearance, activi
   const minutesPerSeries = library ? getPlannedLibraryValue(item, 'minutes_per_series') : null;
   const parsedBoard = readTrainingTaskEditorPayload(payload);
   const hasBoard = library && parsedBoard.kind === 'v1' && Boolean(parsedBoard.scene.board.elements?.length);
-  const libraryImage = library && !hasBoard && parsedBoard.kind === 'empty'
+  const historic = item.snapshot?.historic_images === true;
+  const libraryImage = library && !historic && !hasBoard && parsedBoard.kind === 'empty'
     ? libraryTaskImages[item.sourceTaskId] : null;
   return <div className="planned-print-task" data-print-task-id={item.id}>
     <div className="planned-print-task-name"><b>Tarea {String.fromCharCode(65 + index)}</b><strong>{value(name)}</strong></div>
@@ -61,7 +62,8 @@ function PrintTask({ item, index, hasExerciseDimensions, pitchAppearance, activi
           <b>{entry.label}:</b> {entry.text}</p>)}
       </div>
       <div className="planned-print-graphic"><b>REPRESENTACIÓN GRÁFICA</b>
-        {hasBoard ? <div className="planned-print-board"><TrainingTaskBoardPreview payload={payload} pitchAppearance={pitchAppearance} /></div>
+        {historic && activityImages?.length ? <PlannedSessionActivityImageGrid images={activityImages} className="planned-print-activity-images" />
+          : hasBoard ? <div className="planned-print-board"><TrainingTaskBoardPreview payload={payload} pitchAppearance={pitchAppearance} /></div>
           : libraryImage ? <div className="planned-print-library-image"><img src={libraryImage.signedUrl}
             alt={libraryImage.originalName || `Representación de ${value(name)}`} /></div>
           : activityImages?.length ? <PlannedSessionActivityImageGrid images={activityImages} className="planned-print-activity-images" />

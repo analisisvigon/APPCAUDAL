@@ -674,7 +674,7 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
       if (!cancelled) { setActivityImages({}); setActivityImagesError(`Imágenes de actividades: ${readError(cause)}`); }
     });
     return () => { cancelled = true; };
-  }, [client, editor?.id]);
+  }, [client, editor?.id, editor?.revision]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1197,6 +1197,8 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
     } catch (cause) {
       if (cause?.code === '0A000' && readError(cause).includes('los archivos subidos requieren copia histórica verificada')) {
         setError(`La Biblioteca incluye archivos que requieren copia histórica antes de incorporarse a la sesión. El servidor ha rechazado el guardado de ejercicios. ${completed.length ? 'Ya se guardó: ' + completed.join(', ') + '. ' : ''}Los ejercicios pendientes siguen en pantalla. Conserva esta ficha mientras se revisa la copia histórica de archivos.`);
+      } else if (cause?.code === 'PHOTO_PREP') {
+        setError(`No se pudo preparar la copia histórica. Los ejercicios pendientes siguen en pantalla. ${readError(cause)}`);
       } else if (creating && ['42501', '23514', '22023'].includes(cause?.code)) {
         setError(`${errorKind(cause)}: no se pudo crear el borrador. Los cambios siguen en el formulario. ${readError(cause)}`);
       } else if (creating) {

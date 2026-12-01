@@ -418,8 +418,19 @@ export const createPlannedDraft = async (client, clubTeamSeasonId, sessionDate) 
     p_session_date: sessionDate,
   }));
 
-export const savePlannedSession = async (client, payload, use03c = false) =>
-  unwrap(await client.rpc('save_planned_session_classification_v2', { p_payload: payload, p_use_03c: use03c }));
+export const savePlannedSession = async (client, payload, use03c = false) => {
+  const response = await client.rpc('save_planned_session_classification_v2', { p_payload: payload, p_use_03c: use03c });
+  if (!use03c || response.error?.code !== '0A000' ||
+      !response.error.message?.includes('los archivos subidos requieren copia histórica verificada') ||
+      !payload.p_slots?.some(slot => slot.items.some(item => item.kind === 'library_task' && item.source_task_id)))
+    return unwrap(response);
+  // The rejected 03C transaction has rolled back. Only this specific rejection
+  // needs the Storage preparation path before retrying the same CAS.
+  const result = unwrap(await client.functions.invoke('import-session-photos', { body: { payload } }));
+  if (result?.error) throw Object.assign(new Error(result.error), { code: result.code });
+  if (!Number.isInteger(result?.revision)) throw new Error('No se pudo verificar la revisión tras incorporar las imágenes.');
+  return result.revision;
+};
 
 export const confirmPlannedSession = async (client, sessionId, revision, use03c = false) =>
   unwrap(await client.rpc(use03c ? 'confirm_planned_session_03c' : 'confirm_planned_session', {

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+// Verified import is selected only after the specific rolled-back 03C rejection.
 import {
   confirmPlannedSession,
   createPlannedDraft,
@@ -102,6 +103,15 @@ assert.ok(equalFilters.some(([table, column, value]) => table === 'partidos' &&
   'los rivales se obtienen solo desde partidos visibles del CTS actual');
 assert.equal(await createPlannedDraft(client, 'cts-id', '2026-10-18'), 'session-id');
 assert.equal(await savePlannedSession(client, { p_session_id: 'session-id' }), 2);
+const photoPayload = { p_slots: [{ items: [{ kind: 'library_task', source_task_id: 'task' }] }] };
+const photoClient = { rpc: async () => ({error:{code:'0A000',message:'03C: los archivos subidos requieren copia histórica verificada'}}),
+  functions: { invoke: async (name, {body}) => {
+    assert.equal(name, 'import-session-photos'); assert.deepEqual(body.payload,photoPayload);
+    return {data:{revision:3}};
+  } } };
+assert.equal(await savePlannedSession(photoClient, photoPayload, true),3);
+await assert.rejects(savePlannedSession({...photoClient, rpc: async () => ({error:{code:'42501'}})}, photoPayload, true),
+  error => error.code === '42501');
 assert.equal(await confirmPlannedSession(client, 'session-id', 2), 2);
 const sessionOperationCalls = () => calls.filter((call) =>
   call.name !== 'reconcile_planned_session_numbering_v1');
