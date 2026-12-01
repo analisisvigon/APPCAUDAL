@@ -19,6 +19,10 @@ const client = { async rpc() { return { data: true }; }, from(table) {
   }; return query;
 } };
 const result = await loadGroupTraining(client, 'cts');
+const deniedProbe = await loadGroupTraining({ ...client, rpc: async () => ({ error: { code: '42501' } }) }, 'cts');
+assert.equal(deniedProbe.canClassify, false);
+assert.match(deniedProbe.classificationPermissionError, /Actualizar/);
+assert.equal(deniedProbe.items.length, result.items.length);
 assert.equal(result.sessions.length, 1); assert.equal(result.items.length, 1);
 assert.ok(calls.some(c => c[0] === 'planned_training_sessions' && c[1] === 500));
 assert.ok(calls.some(c => c[1] === 'club_team_season_id' && c[2] === 'cts'));

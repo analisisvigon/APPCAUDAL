@@ -30,8 +30,8 @@ export async function loadGroupTraining(client, ctsId) {
     children(client, 'planned_session_items', 'id,session_id,slot_id,kind,activity_minutes,task_snapshot,free_title,statistical_classification', 'session_id', ids),
   ]);
   const { data: canClassify, error } = await client.rpc('can_classify_free_activities_v2', { p_cts_id: ctsId });
-  if (error) throw error;
-  return { sessions: realized, realizations, slots, items, canClassify: canClassify === true };
+  return { sessions: realized, realizations, slots, items, canClassify: !error && canClassify === true,
+    classificationPermissionError: error ? 'No se pudo verificar el permiso de clasificación. Pulsa Actualizar para reintentar.' : '' };
 }
 
 export async function saveFreeActivityClassification(client, ctsId, item, value) {

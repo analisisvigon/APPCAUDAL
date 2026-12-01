@@ -226,6 +226,12 @@ assert.equal(overlappingZonePairs([{ ...moved, w: 30, h: 30 },
 const distribution = { ...emptyDistribution(), formation_key: '4-4-2',
   player_layout: first442, space_zones: zones };
 assert.equal(validateDistribution(distribution, roster, slots), '');
+// Regression: creating an unmeasured free activity with V12 enabled used to
+// reject its provisional zone, even though the persistence RPC requires it.
+const additional = [...slots, { id: 'new-free-slot', items: [{ kind: 'free' }] }];
+const withFreeActivity = { ...distribution, space_zones: reconcileSpaceZones(distribution.space_zones, additional) };
+assert.equal(validateDistribution(withFreeActivity, roster, additional, {}), '');
+assert.match(validateDistribution(distribution, roster, additional, {}), /zona/);
 assert.match(validateDistribution({ ...distribution, player_layout: first442.slice(1) }, roster, slots),
   /todos los jugadores/);
 assert.match(validateDistribution({ ...distribution, space_zones: [zones[0]] }, roster, slots),

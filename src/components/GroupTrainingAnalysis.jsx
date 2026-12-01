@@ -56,6 +56,7 @@ export default function GroupTrainingAnalysis({ client, context }) {
         <Categories title="Fases del juego" rows={stats.phases} total={stats.activityCount} />
         {stats.phases.map(phase => <Categories key={phase.key} title={`Momentos · ${phase.label}`} rows={stats.moments.filter(moment => moment.key.startsWith(`${phase.key}:`))} total={stats.activityCount} />)}
         <section className={panel}><h3 className="text-lg font-bold">Calidad del registro</h3>
+          {state.data.classificationPermissionError && <p role="alert">{state.data.classificationPermissionError}</p>}
           <button type="button" className="my-3 rounded-xl border border-white/20 px-3 py-2" onClick={() => setClassifying(value => !value)}>Clasificar actividades</button>
           {classifying && <FreeActivityClassificationList activities={stats.freeActivities} client={client} ctsId={context.id} canWrite={state.data.canClassify} onSaved={(id, value) => setState(current => ({ ...current, data: { ...current.data, items: current.data.items.map(item => item.id === id ? { ...item, statistical_classification: value } : item) } }))} />}
           <ul className="mt-3 grid gap-2 text-sm sm:grid-cols-2">{[
