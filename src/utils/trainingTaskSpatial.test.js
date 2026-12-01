@@ -10,6 +10,10 @@ import {
   setTrainingTaskMeasurementDistance,
   updateTrainingTaskMetricPitch,
 } from './trainingTaskSpatial.js';
+import {
+  createTrainingTaskEditorSceneV1,
+  readTrainingTaskEditorPayload,
+} from './trainingTaskEditorPayload.js';
 
 const full = createTrainingTaskMetricCalibration('full');
 assert.deepEqual(
@@ -66,5 +70,17 @@ assert.equal(getTrainingTaskMeasurementDistance(measurement, adjusted), 10, 'aju
 const half = updateTrainingTaskMetricPitch({ ...calibrated, measurements: [measurement] }, 'half');
 assert.deepEqual(getTrainingTaskBoardBounds(half), { width: 52.5, height: 60, metric: true });
 assert.equal(half.elements[0].x / 52.5, calibrated.elements[0].x / 105, 'cambiar a medio campo conserva la composición relativa');
+assert.deepEqual(getTrainingTaskBoardBounds({
+  pitchType: half.pitchType,
+  metricCalibration: half.metricCalibration,
+}), { width: 52.5, height: 60, metric: true }, 'la calibración de medio campo necesita validar el formato activo');
+const halfScene = createTrainingTaskEditorSceneV1({
+  pitchType: 'half',
+  metricCalibration: half.metricCalibration,
+  elements: [{ id: 'goal-side-ball', type: 'ball', x: 49.9, y: 57.5 }],
+});
+const reopenedHalfScene = readTrainingTaskEditorPayload(JSON.parse(JSON.stringify(halfScene)));
+assert.equal(reopenedHalfScene.kind, 'v1', 'el medio campo calibrado sigue siendo legible tras reabrir la tarea');
+assert.deepEqual(reopenedHalfScene.scene.board.elements, halfScene.board.elements, 'las coordenadas de medio campo sobreviven el round-trip');
 
 console.log('training task metric spatial tests passed');

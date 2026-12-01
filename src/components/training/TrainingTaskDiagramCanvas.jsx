@@ -128,8 +128,13 @@ export default function TrainingTaskDiagramCanvas({ elements = [], pitchType = '
   const markerId = `training-arrow-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const rendered = useMemo(() => sortTrainingBoardElements(elements), [elements]);
   const selected = elements.find((element) => element.id === selectedId) || null;
-  const calibration = readTrainingTaskMetricCalibration({ metricCalibration });
-  const bounds = getTrainingTaskBoardBounds({ metricCalibration });
+  const boundsContext = { pitchType, metricCalibration };
+  const calibration = readTrainingTaskMetricCalibration(boundsContext);
+  const bounds = getTrainingTaskBoardBounds(boundsContext);
+  const legacyHalfDisplay = Boolean(calibration && pitchType === 'half');
+  const displayBounds = legacyHalfDisplay ? { width: 100, height: 72 } : bounds;
+  const displayToMetricX = bounds.width / displayBounds.width;
+  const displayToMetricY = bounds.height / displayBounds.height;
   const clamp = (value, axis) => {
     const numeric = Number(value);
     return Number.isFinite(numeric)
@@ -140,10 +145,16 @@ export default function TrainingTaskDiagramCanvas({ elements = [], pitchType = '
     const transform = svgRef.current?.getScreenCTM();
     if (transform) {
       const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(transform.inverse());
-      return { x: clamp(point.x, 'x'), y: clamp(point.y, 'y') };
+      return {
+        x: clamp(point.x * displayToMetricX, 'x'),
+        y: clamp(point.y * displayToMetricY, 'y'),
+      };
     }
     const rect = svgRef.current.getBoundingClientRect();
-    return { x: clamp(((event.clientX - rect.left) / rect.width) * bounds.width, 'x'), y: clamp(((event.clientY - rect.top) / rect.height) * bounds.height, 'y') };
+    return {
+      x: clamp(((event.clientX - rect.left) / rect.width) * displayBounds.width * displayToMetricX, 'x'),
+      y: clamp(((event.clientY - rect.top) / rect.height) * displayBounds.height * displayToMetricY, 'y'),
+    };
   };
   const pointForInteraction = (event) => {
     const point = pointFromEvent(event);
@@ -302,9 +313,10 @@ export default function TrainingTaskDiagramCanvas({ elements = [], pitchType = '
     ...(calibration?.showMeasurements ? measurements.filter((entry) => entry.visible !== false) : []),
     ...(calibration && temporaryMeasurement ? [temporaryMeasurement] : []),
   ];
-  return <svg ref={preview ? null : svgRef} viewBox={`0 0 ${bounds.width} ${bounds.height}`} preserveAspectRatio={fitViewport ? 'xMidYMid meet' : undefined} role={preview ? undefined : 'img'} aria-label={preview ? undefined : readOnly ? 'Pizarra de entrenamiento' : 'Editor de pizarra de entrenamiento'} aria-hidden={preview ? true : undefined} data-interaction-mode={preview ? 'preview' : readOnly ? 'readonly' : activeTool === 'select' ? 'select' : 'insert'} className={`training-task-diagram-canvas block select-none ${fitViewport === 'all' ? 'h-full max-h-full w-full max-w-full' : fitViewport === 'desktop' ? 'h-auto w-full lg:h-full lg:max-h-full lg:max-w-full' : 'h-auto w-full'} ${preview ? 'pointer-events-none' : activeTool !== 'select' ? 'cursor-crosshair' : ''}`} {...interactionProps}>
+  return <svg ref={preview ? null : svgRef} viewBox={`0 0 ${displayBounds.width} ${displayBounds.height}`} preserveAspectRatio={fitViewport ? 'xMidYMid meet' : undefined} role={preview ? undefined : 'img'} aria-label={preview ? undefined : readOnly ? 'Pizarra de entrenamiento' : 'Editor de pizarra de entrenamiento'} aria-hidden={preview ? true : undefined} data-interaction-mode={preview ? 'preview' : readOnly ? 'readonly' : activeTool === 'select' ? 'select' : 'insert'} className={`training-task-diagram-canvas block select-none ${fitViewport === 'all' ? 'h-full max-h-full w-full max-w-full' : fitViewport === 'desktop' ? 'h-auto w-full lg:h-full lg:max-h-full lg:max-w-full' : 'h-auto w-full'} ${preview ? 'pointer-events-none' : activeTool !== 'select' ? 'cursor-crosshair' : ''}`} {...interactionProps}>
     <defs><marker id={markerId} viewBox="0 0 10 10" refX="8" refY="5" markerWidth="2.7" markerHeight="2.7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="context-stroke" /></marker></defs>
-    <TrainingPitch pitchType={pitchType} monochrome={monochrome} width={bounds.width} height={bounds.height} metric={bounds.metric} />
+    <TrainingPitch pitchType={pitchType} monochrome={monochrome} width={displayBounds.width} height={displayBounds.height} metric={bounds.metric && !legacyHalfDisplay} />
+    <g transform={legacyHalfDisplay ? `scale(${displayBounds.width / bounds.width} ${displayBounds.height / bounds.height})` : undefined}>
     {calibration?.showGrid ? <g opacity=".28" pointerEvents="none">
       {Array.from({ length: Math.floor(bounds.width / calibration.gridStepM) + 1 }, (_, index) => index * calibration.gridStepM).map((x) => <line key={`grid-x-${x}`} x1={x} y1="0" x2={x} y2={bounds.height} stroke="#e2e8f0" strokeWidth=".16" />)}
       {Array.from({ length: Math.floor(bounds.height / calibration.gridStepM) + 1 }, (_, index) => index * calibration.gridStepM).map((y) => <line key={`grid-y-${y}`} x1="0" y1={y} x2={bounds.width} y2={y} stroke="#e2e8f0" strokeWidth=".16" />)}
@@ -322,5 +334,6 @@ export default function TrainingTaskDiagramCanvas({ elements = [], pitchType = '
         transform={`rotate(${Number(adaptedSelected.rotation) || 0} ${adaptedSelected.x} ${adaptedSelected.y})`}
         fill="none" stroke="#38bdf8" strokeWidth=".45" pointerEvents="none" /> : <circle cx={adaptedSelected.x} cy={adaptedSelected.y} r={adaptedSelected.type === 'participant' ? '2.65' : '3.2'} fill="none" stroke="#38bdf8" strokeWidth=".45" pointerEvents="none" />}
     </g> : null}
+    </g>
   </svg>;
 }

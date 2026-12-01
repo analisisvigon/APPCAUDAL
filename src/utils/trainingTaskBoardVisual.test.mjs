@@ -35,6 +35,11 @@ assert.match(canvas, /stroke="transparent" strokeWidth="3\.5"/, 'los trazados co
 assert.match(canvas, /function TraceHandle/, 'los handles separan tamano visual y tactil');
 assert.match(canvas, /backLeft.*backRight/, 'la red de porteria tiene frente y fondo asimetricos');
 assert.match(canvas, /data-interaction-mode=\{preview \? 'preview' : readOnly/, 'preview y readonly se declaran explicitamente en el canvas');
+assert.match(canvas, /const boundsContext = \{ pitchType, metricCalibration \}/, 'la calibracion del lienzo se valida con el formato de campo seleccionado');
+assert.match(canvas, /const legacyHalfDisplay = Boolean\(calibration && pitchType === 'half'\)/, 'medio campo conserva su espacio visual legado al usar coordenadas metricas');
+assert.match(canvas, /point\.x \* displayToMetricX[\s\S]*point\.y \* displayToMetricY/, 'los punteros se convierten del espacio visual a metros');
+assert.match(canvas, /viewBox=\{`0 0 \$\{displayBounds\.width\} \$\{displayBounds\.height\}`\}/, 'el viewBox visual se mantiene separado de los limites metricos');
+assert.match(canvas, /scale\(\$\{displayBounds\.width \/ bounds\.width\} \$\{displayBounds\.height \/ bounds\.height\}\)/, 'los elementos metricos ocupan la superficie visual completa');
 assert.doesNotMatch(editor, /SetPieceDiagramCanvas|SetPieceDiagramToolbar/, 'Tareas no usa renderer ni toolbar visual ABP');
 assert.doesNotMatch(canvas, /training_library|ABP|dossier|cronolog/i);
 assert.match(editor, /Propiedades del elemento seleccionado/);
@@ -59,7 +64,7 @@ assert.match(preview, /measurements=\{parsed\.scene\.board\.measurements\}/, 'la
 assert.match(sessionPrint, /TrainingTaskBoardPreview/, 'la sesión imprimible utiliza el preview compartido');
 assert.match(libraryPrint, /TrainingTaskDiagramCanvas/, 'el PDF de biblioteca utiliza el renderer compartido');
 assert.match(libraryPrint, /metricCalibration=\{parsed\.scene\.board\.metricCalibration\}/, 'el PDF de biblioteca conserva la calibración');
-assert.match(canvas, /viewBox=\{`0 0 \$\{bounds\.width\} \$\{bounds\.height\}`\}/, 'el SVG usa dimensiones independientes de píxeles');
+assert.match(canvas, /viewBox=\{`0 0 \$\{displayBounds\.width\} \$\{displayBounds\.height\}`\}/, 'el SVG usa dimensiones de visualización independientes de píxeles');
 assert.match(canvas, /getTrainingTaskMeasurementDistance/, 'el mismo renderer actualiza las distancias al mover objetos');
 assert.match(css, /training-task-diagram-canvas[\s\S]*touch-action: none/, 'Tareas define su interaccion tactil sin depender de estilos ABP');
 assert.match(elements, /label: 'Participantes'/);
