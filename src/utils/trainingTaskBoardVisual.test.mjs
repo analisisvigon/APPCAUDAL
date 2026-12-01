@@ -58,7 +58,12 @@ assert.match(editor, /setShowConditionalProfile\(\(current\) => !current\)/, 'el
 assert.match(editor, /useState\('coach'\)/, 'el perfil inicia en modo Entrenador');
 assert.match(editor, /aria-label="Modo del perfil condicional"/, 'el selector de modo está dentro del panel');
 assert.match(editor, /aria-label="Objetivo de entrenamiento"/, 'el objetivo es opcional y se elige con botones');
+assert.match(editor, /Configuración actual[\s\S]*Características de la tarea[\s\S]*¿Qué quieres favorecer\?[\s\S]*Propuestas de ajuste/, 'el modo Entrenador presenta los cuatro bloques solicitados');
+assert.match(editor, /onClick=\{\(\) => onGoalChange\(goalKey === goal\.key \? '' : goal\.key\)\}/, 'un clic selecciona o deselecciona el objetivo');
+assert.match(editor, /proposal\.alternatives\.map/, 'las alternativas se presentan como opciones estructuradas');
+assert.match(editor, /alternative\.requiresRepositioning/, 'la propuesta informa si requiere recolocar el espacio');
 assert.match(editor, /conditionalProfileMode === 'advanced'/, 'el modo avanzado conserva su panel en el lienzo');
+assert.match(editor, /function ConditionalProfileAdvancedPanel/, 'el panel avanzado conserva su renderizador separado');
 assert.match(editor, /mode === 'coach' \?[\s\S]*?ConditionalProfileExternalLoad/, 'la carga externa estimada se integra en la rama del modo avanzado');
 assert.match(editor, /<summary[^>]*>Carga externa estimada<\/summary>/, 'la carga estimada se muestra en un apartado desplegable');
 assert.match(editor, /getTrainingTaskExternalLoadAssessment/, 'el editor usa el cálculo derivado de carga externa');
@@ -131,7 +136,11 @@ assert.match(conditionalProfile, /Comparación espacial orientativa/, 'el panel 
 assert.match(conditionalProfile, /comparisonValue > comparison\.reference/, 'las barras distinguen valores por encima de la referencia');
 assert.match(conditionalProfile, /% de superficie ref\./, 'las barras inferiores expresan proporción espacial, no carga física');
 assert.match(conditionalProfile, /comparisonValue <= threshold/, 'el umbral de sprint conserva el criterio estrictamente superior a 365 m²/jugador');
-assert.doesNotMatch(conditionalProfile.slice(conditionalProfile.indexOf('getTrainingTaskConditionalProfilePanelLayout')), /EIT:|equipos|porteros|comodines/, 'el panel condicional no repite métricas o composición de jugadores');
+const advancedPanelSource = conditionalProfile.slice(
+  conditionalProfile.indexOf('export const getTrainingTaskConditionalProfilePanelLayout'),
+  conditionalProfile.indexOf('const isReferenceReached'),
+);
+assert.doesNotMatch(advancedPanelSource, /EIT:|equipos|porteros|comodines/, 'el panel avanzado no repite métricas o composición de jugadores');
 assert.match(elements, /getInteractionLabelWidth/, 'las etiquetas y el panel ajustan su anchura al texto');
 assert.match(elements, /options\.scan/, 'el posicionador busca ubicaciones externas libres alrededor de cada zona');
 assert.match(canvas, /participantCountLabel\(interactionIndicators\.playerCount\)/, 'el panel global evita el plural incorrecto para un jugador');

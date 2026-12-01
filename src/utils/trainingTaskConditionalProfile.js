@@ -45,9 +45,12 @@ export const TRAINING_TASK_CONDITIONAL_REFERENCES = Object.freeze({
 
 export const TRAINING_TASK_CONDITIONAL_GOALS = Object.freeze([
   Object.freeze({ key: 'short-play', label: 'Juego en espacios cortos' }),
-  Object.freeze({ key: 'mobility', label: 'Movilidad y desplazamientos' }),
+  Object.freeze({ key: 'acceleration-braking', label: 'Arrancadas y frenadas' }),
+  Object.freeze({ key: 'mobility', label: 'Movilidad y apoyos' }),
+  Object.freeze({ key: 'width', label: 'Amplitud' }),
+  Object.freeze({ key: 'depth', label: 'Profundidad' }),
   Object.freeze({ key: 'high-speed', label: 'Carreras a alta velocidad' }),
-  Object.freeze({ key: 'sprint', label: 'Exposición al sprint' }),
+  Object.freeze({ key: 'sprint', label: 'Sprint' }),
 ]);
 
 const SENIOR_STAGE = 'senior';
@@ -352,10 +355,26 @@ export const getTrainingTaskConditionalCoachView = ({
   const validDimensions = Number.isFinite(widthM) && widthM > 0 &&
     Number.isFinite(heightM) && heightM > 0;
   const spacePerPlayerM2 = profile.geometricEiiM2;
+  const formattedArea = Number.isFinite(profile.spaceAreaM2)
+    ? formatTrainingTaskMetricValue(profile.spaceAreaM2, 1, locale)
+    : null;
   const interpretation = profile.playerCount === 0
-    ? 'No hay jugadores dentro del espacio para calcular la superficie disponible por jugador.'
-    : 'Una cifra menor concentra más jugadores por superficie; una mayor deja más espacio relativo. Es una descripción geométrica, no una predicción de la tarea.';
+    ? 'No hay jugadores dentro del espacio para describir la densidad ni la superficie relativa.'
+    : spacePerPlayerM2 === null
+      ? 'No se puede calcular el espacio relativo con los datos actuales.'
+      : `Hay ${profile.playerCount} participantes en ${formattedArea || 'el espacio seleccionado'}: ${formatTrainingTaskMetricValue(spacePerPlayerM2, 1, locale)} m² por participante. Menos espacio por persona describe mayor densidad y puede favorecer interacciones cercanas; más espacio ofrece mayor margen geométrico para recorridos amplios. Son posibilidades, no resultados: influyen las reglas, la oposición y las decisiones.`;
   const goal = TRAINING_TASK_CONDITIONAL_GOALS.find(({ key }) => key === goalKey) || null;
+  const teamCounts = Array.isArray(profile.fieldTeamCounts) ? profile.fieldTeamCounts : [];
+  const balancedTeams = profile.teamCount === 2 &&
+    teamCounts.length === 2 &&
+    teamCounts[0] === teamCounts[1] &&
+    profile.neutralCount === 0;
+  const teamFormat = balancedTeams ? `${teamCounts[0]} contra ${teamCounts[1]}` : '';
+  const referenceGoal = goal?.key === 'high-speed' || goal?.key === 'sprint';
+  const targetKey = goal?.key === 'high-speed' ? 'hsr' : 'sprint';
+  const reference = referenceGoal && profile.referencesApplicable
+    ? profile.spatialComparisons?.find(({ key }) => key === targetKey)
+    : null;
   const view = {
     dimensions: validDimensions
       ? `${formatTrainingTaskMetricValue(widthM, 1, locale)} × ${formatTrainingTaskMetricValue(heightM, 1, locale)} m`
@@ -373,8 +392,8 @@ export const getTrainingTaskConditionalCoachView = ({
   if (profile.playerCount === 0) {
     return {
       ...view,
-      recommendation: 'Coloca jugadores en el espacio para orientar cambios relacionados con la densidad.',
-      proposal: ['high-speed', 'sprint'].includes(goal.key)
+      recommendation: 'Coloca jugadores dentro del espacio para valorar su configuración y orientar posibles ajustes.',
+      proposal: referenceGoal
         ? { type: 'unavailable', text: 'No se puede calcular una propuesta sin jugadores.' }
         : null,
     };
@@ -382,51 +401,68 @@ export const getTrainingTaskConditionalCoachView = ({
   if (goal.key === 'short-play') {
     return {
       ...view,
-      recommendation: 'Si buscas más juego en espacios cortos, reduce dimensiones o aumenta jugadores. Las reglas y consignas también influyen.',
+      recommendation: 'Para concentrar la interacción, puedes reducir las dimensiones o aumentar jugadores manteniendo equipos equilibrados. Las reglas y la dinámica determinan cómo se juega; una superficie menor no lo garantiza.',
+    };
+  }
+  if (goal.key === 'acceleration-braking') {
+    return {
+      ...view,
+      recommendation: 'Propón situaciones con oposición, cambios de ritmo y dirección, y transiciones. Reducir la superficie relativa no garantiza más arrancadas ni frenadas: influyen las acciones y las reglas.',
     };
   }
   if (goal.key === 'mobility') {
     return {
       ...view,
-      recommendation: 'Si buscas más movilidad, puedes ampliar el espacio o reducir jugadores y facilitar recorridos con la orientación y las reglas.',
+      recommendation: 'Comprueba que haya espacio para ofrecer apoyos y desmarques; puedes facilitar la movilidad y los desplazamientos sin balón mediante las reglas. La superficie por sí sola no asegura que ocurran.',
+    };
+  }
+  if (goal.key === 'width' || goal.key === 'depth') {
+    return {
+      ...view,
+      recommendation: goal.key === 'width'
+        ? 'Define primero el sentido del ataque. Después, puedes ampliar la dimensión perpendicular y proponer referencias exteriores u ocupación de carriles.'
+        : 'Define primero el sentido del ataque. Después, puedes ampliar la dimensión paralela y proponer avances y desmarques en profundidad.',
     };
   }
 
-  const targetKey = goal.key === 'high-speed' ? 'hsr' : 'sprint';
-  const reference = profile.referencesApplicable
-    ? profile.spatialComparisons?.find(({ key }) => key === targetKey)
-    : null;
   if (!reference) {
     return {
       ...view,
-      recommendation: 'No se confirma una referencia aplicable a esta tarea. Si buscas carreras rápidas, muy rápidas o sprint, facilita recorridos largos con dimensiones, orientación y reglas.',
-      proposal: { type: 'unavailable', text: 'No se calcula una propuesta numérica para este formato.' },
+      recommendation: 'No se confirma una referencia espacial aplicable a esta tarea. Si buscas carreras rápidas o sprint, facilita recorridos largos mediante la orientación y las reglas.',
+      proposal: { type: 'unavailable', text: 'No se calculan alternativas numéricas para este formato.' },
     };
   }
-  if (!validDimensions || profile.fieldPlayerCount <= 0 || profile.areaPerFieldPlayer === null) {
+  if (!validDimensions || profile.fieldPlayerCount <= 0 || profile.areaPerFieldPlayer === null ||
+      !balancedTeams) {
     return {
       ...view,
-      recommendation: 'No hay suficientes datos espaciales o jugadores de campo para proponer dimensiones.',
-      proposal: { type: 'unavailable', text: 'No se puede calcular una propuesta para esta configuración.' },
+      recommendation: 'No hay suficientes datos espaciales o una composición equilibrada para comparar alternativas.',
+      proposal: { type: 'unavailable', text: 'No se pueden calcular alternativas para esta configuración.' },
     };
   }
   if (isReferenceReached(profile.areaPerFieldPlayer, reference)) {
     return {
       ...view,
       recommendation: goal.key === 'high-speed'
-        ? 'La superficie actual alcanza la referencia espacial para alta velocidad; las referencias de velocidad muy elevada son mayores. Ninguna garantiza exposición real.'
-        : 'La superficie actual alcanza la referencia espacial seleccionada; esto no garantiza exposición real al sprint.',
+        ? 'La superficie por jugador de campo alcanza la referencia espacial aproximada de 200 m². No garantiza carreras a alta velocidad ni exposición real.'
+        : 'La superficie por jugador de campo supera la referencia espacial de más de 365 m². Comprueba también si las reglas y el recorrido permiten carreras largas; no garantiza exposición al sprint.',
       proposal: { type: 'already-reached', text: 'No se propone ampliar más el espacio.' },
     };
   }
 
+  const totalParticipants = profile.playerCount;
+  const goalkeeperFormat = profile.goalkeeperCount === 2
+    ? ' + 1 portero por equipo'
+    : profile.goalkeeperCount ? ` + ${profile.goalkeeperCount} porteros` : '';
+  const currentFormat = `${teamFormat}${goalkeeperFormat}`;
   const minimumWidthM = reference.reference * profile.fieldPlayerCount / heightM;
   const maximumWidthM = getMaximumWidthForTerrain(space, bounds, heightM, coordinateScale);
   const proposedWidthM = maximumWidthM === null
     ? null : getRoundedProposalWidth(minimumWidthM, maximumWidthM, reference.comparator);
+  const alternatives = [];
   if (proposedWidthM !== null) {
-    const proposedWidthCoordinates = proposedWidthM / scaleX;
     const proposedHeightCoordinates = heightM / scaleY;
+    const proposedWidthCoordinates = proposedWidthM / scaleX;
     const radians = (Number(space.rotation) || 0) * Math.PI / 180;
     const cosine = Math.abs(Math.cos(radians));
     const sine = Math.abs(Math.sin(radians));
@@ -434,51 +470,106 @@ export const getTrainingTaskConditionalCoachView = ({
     const rotatedHeight = sine * proposedWidthCoordinates + cosine * proposedHeightCoordinates;
     const presetSpace = space.type === 'preset_space';
     const centerX = presetSpace
-      ? Number(space.x) + Number(space.width) / 2 : Number(space.x) + rotatedWidth / 2;
+      ? Number(space.x) + Number(space.width) / 2
+      : Number(space.x) + rotatedWidth / 2;
     const centerY = presetSpace
-      ? Number(space.y) + Number(space.height) / 2 : Number(space.y) + rotatedHeight / 2;
+      ? Number(space.y) + Number(space.height) / 2
+      : Number(space.y) + rotatedHeight / 2;
     const fitsAtCurrentPosition = centerX - rotatedWidth / 2 >= 0 &&
       centerY - rotatedHeight / 2 >= 0 &&
       centerX + rotatedWidth / 2 <= Number(bounds.width) &&
       centerY + rotatedHeight / 2 <= Number(bounds.height);
-    const dimensions = `${formatTrainingTaskMetricValue(proposedWidthM, 1, locale)} × ${formatTrainingTaskMetricValue(heightM, 1, locale)} m`;
-    return {
-      ...view,
-      recommendation: goal.key === 'high-speed'
-        ? 'Si buscas velocidad alta o muy alta, más espacio o menos jugadores puede favorecer recorridos largos; la orientación y las reglas también influyen. No garantiza exposición real.'
-        : 'Si buscas sprint, más espacio o menos jugadores puede ayudar; la orientación y las reglas también influyen. No garantiza exposición real.',
-      proposal: {
-        type: 'dimensions',
-        dimensions,
-        text: `Dimensiones orientativas: ${dimensions}. Se mantienen ${profile.fieldPlayerCount} jugadores de campo y la segunda dimensión.`,
-        placementNote: fitsAtCurrentPosition ? '' : 'El tamaño cabe en el terreno, pero puede requerir recolocar el espacio.',
-      },
-    };
+    const proposalAreaM2 = proposedWidthM * heightM;
+    alternatives.push({
+      key: 'dimensions',
+      type: 'dimensions',
+      available: true,
+      label: 'A · Mantener jugadores',
+      dimensionsM: { widthM: proposedWidthM, heightM },
+      fieldPlayerCount: profile.fieldPlayerCount,
+      goalkeeperCount: profile.goalkeeperCount,
+      participantCount: totalParticipants,
+      areaPerFieldPlayerM2: proposalAreaM2 / profile.fieldPlayerCount,
+      format: currentFormat,
+      requiresRepositioning: !fitsAtCurrentPosition,
+    });
+  } else {
+    alternatives.push({
+      key: 'dimensions',
+      type: 'dimensions',
+      available: false,
+      label: 'A · Mantener jugadores',
+      reason: 'Las dimensiones necesarias no caben dentro de los límites del terreno con esta orientación.',
+    });
   }
 
-  const viableWidthM = maximumWidthM === null
-    ? 0 : Math.floor(maximumWidthM * 10 + 1e-8) / 10;
-  const maximumAreaM2 = viableWidthM * heightM;
   const maximumFieldPlayers = reference.comparator === 'more-than'
-    ? Math.ceil(maximumAreaM2 / reference.reference) - 1
-    : Math.floor(maximumAreaM2 / reference.reference);
-  const viableDimensions = viableWidthM > 0
-    ? `${formatTrainingTaskMetricValue(viableWidthM, 1, locale)} × ${formatTrainingTaskMetricValue(heightM, 1, locale)} m`
-    : '';
+    ? Math.ceil(profile.spaceAreaM2 / reference.reference) - 1
+    : Math.floor(profile.spaceAreaM2 / reference.reference);
+  const minimumPlayersPerTeam = profile.goalkeeperCount ? 4 : 3;
+  const maximumPlayersPerTeam = profile.goalkeeperCount ? 9 : 10;
+  const boundedFieldPlayers = Math.min(
+    maximumFieldPlayers,
+    profile.fieldPlayerCount,
+    maximumPlayersPerTeam * 2,
+  );
+  const proposedFieldPlayers = Math.floor(boundedFieldPlayers / 2) * 2;
+  if (proposedFieldPlayers >= minimumPlayersPerTeam * 2 &&
+      proposedFieldPlayers < profile.fieldPlayerCount) {
+    const playersPerTeam = proposedFieldPlayers / 2;
+    alternatives.push({
+      key: 'players',
+      type: 'players',
+      available: true,
+      label: 'B · Mantener dimensiones',
+      dimensionsM: { widthM, heightM },
+      fieldPlayerCount: proposedFieldPlayers,
+      fieldPlayersPerTeam: [playersPerTeam, playersPerTeam],
+      goalkeeperCount: profile.goalkeeperCount,
+      participantCount: proposedFieldPlayers + profile.goalkeeperCount,
+      areaPerFieldPlayerM2: profile.spaceAreaM2 / proposedFieldPlayers,
+      format: `${playersPerTeam} contra ${playersPerTeam}${goalkeeperFormat}`,
+    });
+  } else {
+    alternatives.push({
+      key: 'players',
+      type: 'players',
+      available: false,
+      label: 'B · Mantener dimensiones',
+      reason: profile.goalkeeperCount
+        ? 'Para alcanzar la referencia habría que salir del número equilibrado de jugadores de campo admitido para este formato con porteros.'
+        : 'Para alcanzar la referencia habría que salir del número equilibrado de jugadores de campo admitido para este formato.',
+    });
+  }
+
+  const recommendation = goal.key === 'high-speed'
+    ? 'Para favorecer posibles recorridos a alta velocidad, puedes ampliar el espacio o reducir jugadores. La orientación y las reglas también influyen; la referencia espacial no garantiza esa exposición.'
+    : 'Para favorecer posibles carreras de sprint, considera recorridos largos y reglas que permitan acelerarlos. La superficie no garantiza exposición real.';
+  const proposalMessage = alternatives.some(({ available }) => available)
+    ? `Comparación espacial orientativa con la referencia de ${reference.comparator === 'more-than' ? 'más de ' : 'aprox. '}${formatTrainingTaskMetricValue(reference.reference, 0, locale)} m² por jugador de campo.`
+    : goal.key === 'sprint'
+      ? 'No hay una alternativa equilibrada viable en este terreno para alcanzar la referencia; considera tareas complementarias específicas de sprint.'
+      : 'No hay una alternativa equilibrada viable en este terreno para alcanzar la referencia espacial.';
   return {
     ...view,
-    recommendation: 'La dimensión objetivo no cabe en este terreno manteniendo la segunda dimensión.',
-    proposal: maximumFieldPlayers > 0 && maximumFieldPlayers < profile.fieldPlayerCount
-      ? {
-        type: 'player-count',
-        dimensions: viableDimensions,
-        text: `Alternativa geométricamente viable: hasta ${viableDimensions}. Para alcanzar la referencia con ese máximo serían necesarios ${maximumFieldPlayers} o menos jugadores de campo.`,
-        placementNote: 'No se modifica la tarea automáticamente.',
-      }
-      : {
-        type: 'complementary-task',
-        text: 'La referencia no cabe en este terreno con estas dimensiones. Considera una tarea complementaria de carreras lineales con recorridos amplios.',
+    recommendation,
+    proposal: {
+      type: 'spatial-alternatives',
+      reference: {
+        valueM2PerFieldPlayer: reference.reference,
+        comparator: reference.comparator,
       },
+      current: {
+        dimensionsM: { widthM, heightM },
+        fieldPlayerCount: profile.fieldPlayerCount,
+        goalkeeperCount: profile.goalkeeperCount,
+        participantCount: totalParticipants,
+        areaPerFieldPlayerM2: profile.areaPerFieldPlayer,
+        format: currentFormat,
+      },
+      alternatives,
+      message: proposalMessage,
+    },
   };
 };
 

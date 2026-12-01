@@ -118,28 +118,38 @@ function ConditionalProfileReservedPanel({
       </div>
     </div>
     {mode === 'coach' ? <>
-      <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px]">
-        <dt className="text-slate-400">Dimensiones</dt><dd className="text-right font-bold text-white">{coachView.dimensions}</dd>
-        <dt className="text-slate-400">Jugadores</dt><dd className="text-right font-bold text-white">{coachView.playerCount}</dd>
-        <dt className="text-slate-400">Espacio por jugador</dt><dd className="text-right font-bold text-white">{coachView.spacePerPlayer}</dd>
-      </dl>
-      <p className="mt-2 text-[11px] leading-4 text-slate-300">{coachView.interpretation}</p>
-      <p className="mt-1 text-[10px] leading-4 text-slate-400">Orientación espacial; no predice la demanda de la tarea.</p>
-      <div role="group" aria-label="Objetivo de entrenamiento" className="mt-3 flex flex-wrap gap-1.5">
-        {TRAINING_TASK_CONDITIONAL_GOALS.map((goal) => <button key={goal.key} type="button"
-          aria-pressed={goalKey === goal.key}
-          onClick={() => onGoalChange(goalKey === goal.key ? '' : goal.key)}
-          className={`rounded-lg border px-2 py-1.5 text-[10px] font-bold ${goalKey === goal.key ? 'border-amber-200 bg-amber-200 text-slate-950' : 'border-white/10 bg-white/[0.05] text-slate-200'}`}>
-          {goal.label}
-        </button>)}
+      <div className="mt-2">
+        <p className="text-[10px] font-black uppercase tracking-wide text-amber-200">Configuración actual</p>
+        <dl className="mt-1 grid grid-cols-2 gap-x-3 gap-y-1 text-[11px]">
+          <dt className="text-slate-400">Dimensiones</dt><dd className="text-right font-bold text-white">{coachView.dimensions}</dd>
+          <dt className="text-slate-400">Jugadores</dt><dd className="text-right font-bold text-white">{coachView.playerCount}</dd>
+          <dt className="text-slate-400">Espacio por jugador</dt><dd className="text-right font-bold text-white">{coachView.spacePerPlayer}</dd>
+        </dl>
+      </div>
+      <div className="mt-2">
+        <p className="text-[10px] font-black uppercase tracking-wide text-amber-200">Características de la tarea</p>
+        <p className="mt-1 text-[11px] leading-4 text-slate-300">{coachView.interpretation}</p>
+        <p className="mt-1 text-[10px] leading-4 text-slate-400">Descripción espacial orientativa; no predice efectos físicos, técnicos ni tácticos.</p>
+      </div>
+      <div className="mt-3">
+        <p className="text-[10px] font-black uppercase tracking-wide text-amber-200">¿Qué quieres favorecer?</p>
+        <div role="group" aria-label="Objetivo de entrenamiento" className="mt-1.5 grid grid-cols-2 gap-1.5">
+          {TRAINING_TASK_CONDITIONAL_GOALS.map((goal) => <button key={goal.key} type="button"
+            aria-pressed={goalKey === goal.key}
+            onClick={() => onGoalChange(goalKey === goal.key ? '' : goal.key)}
+            className={`min-h-8 rounded-lg border px-1.5 py-1 text-[10px] leading-3 font-bold ${goalKey === goal.key ? 'border-amber-200 bg-amber-200 text-slate-950' : 'border-white/10 bg-white/[0.05] text-slate-200'}`}>
+            {goal.label}
+          </button>)}
+        </div>
       </div>
       {coachView.goal ? <>
-        {coachView.recommendation ? <p className="mt-2 text-[11px] leading-4 text-amber-100">{coachView.recommendation}</p> : null}
-        {coachView.proposal ? <div className="mt-2 rounded-lg border border-white/10 bg-black/20 p-2">
-          <p className="text-[11px] font-bold leading-4 text-white">{coachView.proposal.text}</p>
-          {coachView.proposal.placementNote ? <p className="mt-1 text-[10px] leading-4 text-slate-400">{coachView.proposal.placementNote}</p> : null}
-        </div> : null}
+        <div className="mt-3">
+          <p className="text-[10px] font-black uppercase tracking-wide text-amber-200">Propuestas de ajuste</p>
+          {coachView.recommendation ? <p className="mt-1 text-[11px] leading-4 text-amber-100">{coachView.recommendation}</p> : null}
+          <ConditionalProfileCoachProposals proposal={coachView.proposal} />
+        </div>
       </> : null}
+      <p className="mt-2 text-[10px] leading-4 text-slate-400">Las propuestas son orientativas: no modifican el espacio ni la plantilla y no garantizan la respuesta del juego.</p>
     </> : <>
       {advancedLayout ? <ConditionalProfileAdvancedPanel layout={advancedLayout} /> : null}
       <ConditionalProfileExternalLoad
@@ -148,6 +158,51 @@ function ConditionalProfileReservedPanel({
       />
     </>}
   </section>;
+}
+
+function ConditionalProfileCoachProposals({ proposal }) {
+  if (!proposal) return null;
+  const formatMetric = (value) => Number.isFinite(value)
+    ? formatTrainingTaskMetricValue(value, 1, getTrainingTaskMetricLocale()) : '—';
+  if (proposal.type === 'spatial-alternatives') {
+    const current = proposal.current;
+    const currentDimensions = current.dimensionsM
+      ? `${formatMetric(current.dimensionsM.widthM)} × ${formatMetric(current.dimensionsM.heightM)} m`
+      : '—';
+    const currentFormat = current.format ? ` · ${current.format}` : '';
+    return <div className="mt-2 grid gap-1.5">
+      <p className="text-[10px] font-bold text-slate-300">
+        Actual: {currentDimensions} · {current.fieldPlayerCount} jugadores de campo · {formatMetric(current.areaPerFieldPlayerM2)} m²/jugador de campo{currentFormat}
+      </p>
+      <div className="grid gap-1.5 sm:grid-cols-2">
+        {proposal.alternatives.map((alternative) => <div key={alternative.key}
+          className={`rounded-lg border p-2 ${alternative.available ? 'border-white/10 bg-black/20' : 'border-white/[0.06] bg-white/[0.02]'}`}>
+          <p className="text-[9px] font-black uppercase text-amber-100">{alternative.label}</p>
+          {alternative.available ? <>
+            <p className="mt-1 text-[11px] font-black text-white">
+              {alternative.type === 'dimensions'
+                ? `${formatMetric(alternative.dimensionsM.widthM)} × ${formatMetric(alternative.dimensionsM.heightM)} m`
+                : `${alternative.fieldPlayerCount} jugadores de campo · ${alternative.format}`}
+            </p>
+            <p className="mt-0.5 text-[10px] leading-4 text-slate-300">
+              {alternative.type === 'dimensions'
+                ? `Manteniendo ${alternative.fieldPlayerCount} jugadores de campo${alternative.format ? ` (${alternative.format})` : ''}.`
+                : `Manteniendo ${formatMetric(alternative.dimensionsM.widthM)} × ${formatMetric(alternative.dimensionsM.heightM)} m.`}
+            </p>
+            <p className="text-[10px] font-bold text-slate-200">
+              {formatMetric(alternative.areaPerFieldPlayerM2)} m²/jugador de campo
+            </p>
+            {alternative.requiresRepositioning ? <p className="mt-1 text-[9px] leading-3 text-amber-100">Requiere recolocar el espacio para respetar los límites del terreno.</p> : null}
+          </> : <p className="mt-1 text-[10px] leading-4 text-slate-400">{alternative.reason}</p>}
+        </div>)}
+      </div>
+      <p className="text-[10px] leading-4 text-slate-400">{proposal.message} No se modifica la tarea automáticamente.</p>
+    </div>;
+  }
+  if (proposal.type === 'already-reached') {
+    return <p className="mt-1 text-[10px] leading-4 text-slate-300">{proposal.text}</p>;
+  }
+  return <p className="mt-1 text-[10px] leading-4 text-slate-300">{proposal.text}</p>;
 }
 
 function ConditionalProfileAdvancedPanel({ layout }) {
