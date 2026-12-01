@@ -171,7 +171,7 @@ export default function TrainingTaskDiagramCanvas({ elements = [], pitchType = '
       ? getTrainingTaskExternalBoxPlacement(element, bounds, { width: 30, height: 9.8 }, obstacles)
       : null;
     const subzoneLayout = subzones.length
-      ? getTrainingTaskInteractionSubzoneLabelPlacements(element, subzones, bounds, obstacles, globalPlacement)
+      ? getTrainingTaskInteractionSubzoneLabelPlacements(element, subzones, bounds, obstacles, globalPlacement, metricLocale)
       : null;
     const formatEii = (value) => value === null
       ? '—' : `${formatTrainingTaskInteractionValue(value, metricLocale)} m²/jug.`;
@@ -192,7 +192,7 @@ export default function TrainingTaskDiagramCanvas({ elements = [], pitchType = '
           {`Jugadores: ${interactionIndicators.playerCount}`}
         </text>
       </g> : null}
-      {subzoneLayout?.mode === 'individual' ? subzoneLayout.placements.map(({ zoneId, placement }) => {
+      {subzoneLayout?.mode === 'individual' ? subzoneLayout.placements.map(({ zoneId, placement, lines }) => {
         const zone = subzones.find((entry) => entry.id === zoneId);
         if (!zone) return null;
         const eiiText = formatEii(zone.eii);
@@ -200,12 +200,13 @@ export default function TrainingTaskDiagramCanvas({ elements = [], pitchType = '
           aria-label={`Zona ${zone.index}. ${zone.playerCount} jugadores. EIT: ${formatTrainingTaskInteractionValue(zone.eit, metricLocale)} metros cuadrados. EII: ${eiiText}`}>
           <rect x={placement.x} y={placement.y} width={placement.width} height={placement.height}
             rx=".8" fill="#071526" fillOpacity=".97" stroke="#a78bfa" strokeWidth=".28" />
-          <text x={placement.x + 1} y={placement.y + 2.3} fontSize="1.38" fontWeight="900" fill="#c4b5fd">
-            {`Zona ${zone.index} · ${zone.playerCount} jugadores`}
-          </text>
-          <text x={placement.x + 1} y={placement.y + 4.8} fontSize="1.34" fontWeight="750" fill="#fff">
-            {`EIT: ${formatTrainingTaskInteractionValue(zone.eit, metricLocale)} m² · EII: ${eiiText}`}
-          </text>
+          {lines.map((line, index) => <text key={line} x={placement.x + 1}
+            y={placement.y + 2.25 + index * 2.2}
+            fontSize={index === 0 ? '1.38' : '1.34'}
+            fontWeight={index === 0 ? '900' : '750'}
+            fill={index === 0 ? '#c4b5fd' : '#fff'}>
+            {line}
+          </text>)}
         </g>;
       }) : null}
       {subzoneLayout?.mode === 'panel' && subzoneLayout.panelPlacement ? <g key={`subzones-panel-${element.id}`} pointerEvents="none"
@@ -214,12 +215,12 @@ export default function TrainingTaskDiagramCanvas({ elements = [], pitchType = '
           width={subzoneLayout.panelPlacement.width} height={subzoneLayout.panelPlacement.height}
           rx=".8" fill="#071526" fillOpacity=".97" stroke="#a78bfa" strokeWidth=".28" />
         <text x={subzoneLayout.panelPlacement.x + 1} y={subzoneLayout.panelPlacement.y + 2.1}
-          fontSize="1.32" fontWeight="900" letterSpacing=".1" fill="#c4b5fd">EII POR ZONAS</text>
-        {subzones.map((zone) => <text key={zone.id}
+          fontSize="1.38" fontWeight="900" letterSpacing=".1" fill="#c4b5fd">EII POR ZONAS</text>
+        {subzoneLayout.rows.map((row, index) => <text key={subzones[index]?.id || index}
           x={subzoneLayout.panelPlacement.x + 1}
-          y={subzoneLayout.panelPlacement.y + 4 + (zone.index - 1) * 2.15}
-          fontSize="1.12" fontWeight="700" fill="#f8fafc">
-          {`Zona ${zone.index} · ${zone.playerCount} jug. | EIT ${formatTrainingTaskInteractionValue(zone.eit, metricLocale)} m² | EII ${formatEii(zone.eii)}`}
+          y={subzoneLayout.panelPlacement.y + 4 + index * 2.35}
+          fontSize="1.32" fontWeight="700" fill="#f8fafc">
+          {row}
         </text>)}
       </g> : null}
     </>;

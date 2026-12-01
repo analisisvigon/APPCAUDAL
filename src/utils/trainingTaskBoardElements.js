@@ -680,21 +680,35 @@ const overlapArea = (left, right) => (
   Math.max(0, Math.min(left.bottom, right.bottom) - Math.max(left.top, right.top))
 );
 
-export const getTrainingTaskExternalBoxPlacement = (element, bounds = null, size = {}, obstacles = []) => {
+export const getTrainingTaskExternalBoxPlacement = (element, bounds = null, size = {}, obstacles = [], options = {}) => {
   const limit = boardBounds(bounds);
   const width = Math.min(limit.width, Math.max(8, finiteNumber(size.width, 28)));
   const height = Math.min(limit.height, Math.max(3, finiteNumber(size.height, 3.2)));
   const gap = 1.5;
   const objectBox = getTrainingBoardElementAabb(element);
   if (!objectBox) return null;
-  const centerX = (objectBox.left + objectBox.right) / 2;
-  const centerY = (objectBox.top + objectBox.bottom) / 2;
-  const candidates = [
-    { placement: 'below', x: centerX - width / 2, y: objectBox.bottom + gap },
-    { placement: 'above', x: centerX - width / 2, y: objectBox.top - gap - height },
-    { placement: 'right', x: objectBox.right + gap, y: centerY - height / 2 },
-    { placement: 'left', x: objectBox.left - gap - width, y: centerY - height / 2 },
-  ].map((candidate) => ({
+  const centerX = finiteNumber(options.anchor?.x, (objectBox.left + objectBox.right) / 2);
+  const centerY = finiteNumber(options.anchor?.y, (objectBox.top + objectBox.bottom) / 2);
+  const baseCandidates = [
+    { placement: 'below', x: centerX - width / 2, y: objectBox.bottom + gap, axis: 'x' },
+    { placement: 'above', x: centerX - width / 2, y: objectBox.top - gap - height, axis: 'x' },
+    { placement: 'right', x: objectBox.right + gap, y: centerY - height / 2, axis: 'y' },
+    { placement: 'left', x: objectBox.left - gap - width, y: centerY - height / 2, axis: 'y' },
+  ];
+  const candidates = baseCandidates.flatMap((candidate) => {
+    if (!options.scan) return [candidate];
+    const axisLength = candidate.axis === 'x' ? limit.width : limit.height;
+    const boxLength = candidate.axis === 'x' ? width : height;
+    const step = Math.max(1.5, Math.min(4, boxLength / 4));
+    const offsets = [0];
+    for (let distance = step; distance <= axisLength; distance += step) {
+      offsets.push(-distance, distance);
+    }
+    return offsets.map((offset) => ({
+      ...candidate,
+      ...(candidate.axis === 'x' ? { x: candidate.x + offset } : { y: candidate.y + offset }),
+    }));
+  }).map((candidate) => ({
     ...candidate,
     width,
     height,
@@ -714,9 +728,19 @@ export const getTrainingTaskExternalBoxPlacement = (element, bounds = null, size
   }));
   const fits = (candidate) => candidate.x >= 0 && candidate.y >= 0 &&
     candidate.right <= limit.width && candidate.bottom <= limit.height;
-  const clear = candidates.find((candidate) => (
+  const clearCandidates = candidates.filter((candidate) => (
     fits(candidate) && !obstacleBoxes.some((obstacle) => rectanglesOverlap(candidate, obstacle))
   ));
+  const clear = options.scan
+    ? clearCandidates.reduce((best, candidate) => {
+      if (!best) return candidate;
+      const distanceFromAnchor = (placement) => Math.hypot(
+        placement.x + width / 2 - centerX,
+        placement.y + height / 2 - centerY,
+      );
+      return distanceFromAnchor(candidate) < distanceFromAnchor(best) ? candidate : best;
+    }, null)
+    : clearCandidates[0];
   const inBounds = candidates.filter(fits);
   const chosen = clear || (inBounds.length
     ? inBounds.reduce((best, candidate) => {
@@ -750,37 +774,67 @@ const placementBox = (placement) => ({
   bottom: placement.y + placement.height,
 });
 
+const getInteractionSubzoneEiiText = (zone, locale) => (
+  zone.eii === null ? '—' : `${formatTrainingTaskInteractionValue(zone.eii, locale)} m²/jug.`
+);
+
+const getInteractionSubzoneLabelLines = (zone, locale) => [
+  `Zona ${zone.index} · ${zone.playerCount} jugadores`,
+  `EIT: ${formatTrainingTaskInteractionValue(zone.eit, locale)} m²`,
+  `EII: ${getInteractionSubzoneEiiText(zone, locale)}`,
+];
+
+const getInteractionSubzonePanelRow = (zone, locale) => (
+  `Zona ${zone.index} · ${zone.playerCount} jugadores | EIT: ${formatTrainingTaskInteractionValue(zone.eit, locale)} m² | EII: ${getInteractionSubzoneEiiText(zone, locale)}`
+);
+
+const getInteractionLabelWidth = (lines, fontSize) => Math.max(
+  16,
+  ...lines.map((line) => String(line).length * fontSize * .6 + 2.8),
+);
+
 export const getTrainingTaskInteractionSubzoneLabelPlacements = (
   space,
   subzones = [],
   bounds = null,
   obstacles = [],
   globalPanelPlacement = null,
+  locale = getTrainingTaskMetricLocale(),
 ) => {
   if (!space || !subzones.length) return { mode: 'none', placements: [], panelPlacement: null };
   const blockers = [
+    space,
     ...obstacles,
     ...(globalPanelPlacement ? [placementBox(globalPanelPlacement)] : []),
   ];
   const placements = [];
   for (const zone of subzones) {
+    const anchor = zone.polygon?.length
+      ? zone.polygon.reduce((center, point) => ({ x: center.x + point.x / zone.polygon.length, y: center.y + point.y / zone.polygon.length }), { x: 0, y: 0 })
+      : { x: zone.x + zone.width / 2, y: zone.y + zone.height / 2 };
+    const lines = getInteractionSubzoneLabelLines(zone, locale);
     const placement = getTrainingTaskExternalBoxPlacement(
       space,
       bounds,
-      { width: 34, height: 6.4 },
+      { width: getInteractionLabelWidth(lines, 1.36), height: 8.2 },
       [...blockers, ...placements.map(({ placement: placed }) => placementBox(placed))],
+      { anchor, scan: true },
     );
     if (!placement?.clear) {
       const limit = boardBounds(bounds);
+      const rows = subzones.map((entry) => getInteractionSubzonePanelRow(entry, locale));
       const panelPlacement = getTrainingTaskExternalBoxPlacement(
         space,
         bounds,
-        { width: Math.min(limit.width, 72), height: Math.min(limit.height, 4.4 + subzones.length * 2.15) },
+        {
+          width: Math.min(limit.width, getInteractionLabelWidth(['EII POR ZONAS', ...rows], 1.32)),
+          height: Math.min(limit.height, 4.2 + subzones.length * 2.35),
+        },
         blockers,
       );
-      return { mode: 'panel', placements: [], panelPlacement };
+      return { mode: 'panel', placements: [], panelPlacement, rows };
     }
-    placements.push({ zoneId: zone.id, placement });
+    placements.push({ zoneId: zone.id, placement, lines });
   }
   return { mode: 'individual', placements, panelPlacement: null };
 };

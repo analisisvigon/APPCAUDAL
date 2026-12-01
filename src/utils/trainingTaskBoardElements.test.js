@@ -412,37 +412,55 @@ const tripartiteLayout = getTrainingTaskInteractionSubzoneLabelPlacements(
 );
 assert.equal(tripartiteLayout.mode, 'individual', 'las tres zonas usan etiquetas externas individuales si hay espacio');
 assert.equal(tripartiteLayout.placements.length, 3);
+assert.deepEqual(tripartiteLayout.placements[0].lines, [
+  'Zona 1 · 2 jugadores',
+  'EIT: 200 m²',
+  'EII: 100 m²/jug.',
+], 'cada etiqueta muestra zona, jugadores, EIT y EII sin decimales innecesarios');
 assert.ok(tripartiteLayout.placements.every(({ placement }) => placement.clear &&
   placement.x >= 0 && placement.y >= 0 && placement.x + placement.width <= tripartiteLayoutBounds.width && placement.y + placement.height <= tripartiteLayoutBounds.height),
 'las etiquetas individuales caben dentro de los límites del lienzo');
+assert.equal(tripartiteLayout.placements.some((item, index) => tripartiteLayout.placements.slice(index + 1).some((other) => (
+  item.placement.x < other.placement.x + other.placement.width &&
+  item.placement.x + item.placement.width > other.placement.x &&
+  item.placement.y < other.placement.y + other.placement.height &&
+  item.placement.y + item.placement.height > other.placement.y
+))), false, 'las etiquetas individuales no se superponen entre sí');
 const dimensionBlockedLayout = getTrainingTaskInteractionSubzoneLabelPlacements(
   tripartiteSpace,
   tripartiteMetrics,
   tripartiteLayoutBounds,
   [{ left: tripartiteDimensionLabel.x, top: tripartiteDimensionLabel.y, right: tripartiteDimensionLabel.x + tripartiteDimensionLabel.width, bottom: tripartiteDimensionLabel.y + tripartiteDimensionLabel.height }],
 );
-assert.equal(dimensionBlockedLayout.mode, 'panel', 'si las etiquetas individuales colisionan con las dimensiones se agrupan en un panel');
+assert.equal(dimensionBlockedLayout.mode, 'individual', 'las etiquetas se recolocan individualmente para evitar las dimensiones');
+assert.ok(dimensionBlockedLayout.placements.every(({ placement }) => placement.clear));
 assert.equal(
-  dimensionBlockedLayout.panelPlacement.x < tripartiteDimensionLabel.x + tripartiteDimensionLabel.width &&
-  dimensionBlockedLayout.panelPlacement.x + dimensionBlockedLayout.panelPlacement.width > tripartiteDimensionLabel.x &&
-  dimensionBlockedLayout.panelPlacement.y < tripartiteDimensionLabel.y + tripartiteDimensionLabel.height &&
-  dimensionBlockedLayout.panelPlacement.y + dimensionBlockedLayout.panelPlacement.height > tripartiteDimensionLabel.y,
+  dimensionBlockedLayout.placements.some(({ placement }) => (
+    placement.x < tripartiteDimensionLabel.x + tripartiteDimensionLabel.width &&
+    placement.x + placement.width > tripartiteDimensionLabel.x &&
+    placement.y < tripartiteDimensionLabel.y + tripartiteDimensionLabel.height &&
+    placement.y + placement.height > tripartiteDimensionLabel.y
+  )),
   false,
-  'el panel compacto evita la etiqueta de dimensiones',
+  'las etiquetas individuales no se superponen con las dimensiones',
 );
-const globalPanelBox = getTrainingTaskExternalBoxPlacement(tripartiteSpace, tripartiteLayoutBounds, { width: 30, height: 9.8 }, []);
-const crowdedTripartiteLayout = getTrainingTaskInteractionSubzoneLabelPlacements(
-  tripartiteSpace, tripartiteMetrics, tripartiteLayoutBounds, [], globalPanelBox,
-);
-assert.equal(crowdedTripartiteLayout.mode, 'panel', 'si el panel global ocupa el espacio disponible, se usa la alternativa compacta');
-assert.ok(Math.abs(crowdedTripartiteLayout.panelPlacement.height - 10.85) < 1e-8, 'el panel compacto asigna una fila por subzona');
 const perimeterLayout = getTrainingTaskInteractionSubzoneLabelPlacements(
   perimeterInteractionSpace, perimeterIndicators, { width: 52.5, height: 60 }, [],
 );
 assert.equal(perimeterLayout.mode, 'panel', 'las plantillas con muchas subdivisiones se agrupan en un panel');
+assert.equal(perimeterLayout.panelPlacement.clear, true, 'el panel agrupado queda fuera del espacio cuando existe sitio');
 assert.ok(perimeterLayout.panelPlacement.x >= 0 && perimeterLayout.panelPlacement.y >= 0);
 assert.ok(perimeterLayout.panelPlacement.x + perimeterLayout.panelPlacement.width <= 52.5);
 assert.ok(perimeterLayout.panelPlacement.y + perimeterLayout.panelPlacement.height <= 60);
+assert.ok(perimeterLayout.panelPlacement.width < 72, 'la anchura del panel agrupado se ajusta al contenido');
+assert.equal(perimeterLayout.rows.length, perimeterIndicators.length, 'el panel compacto muestra una fila por subzona');
+const longerPerimeterMetrics = perimeterIndicators.map((zone) => ({
+  ...zone, playerCount: 1000, eit: 999999, eii: 1234.5,
+}));
+const widerPerimeterLayout = getTrainingTaskInteractionSubzoneLabelPlacements(
+  perimeterInteractionSpace, longerPerimeterMetrics, { width: 52.5, height: 60 }, [],
+);
+assert.ok(widerPerimeterLayout.panelPlacement.width > perimeterLayout.panelPlacement.width, 'la anchura del panel responde a los valores mostrados');
 assert.equal(getTrainingTaskInteractionSubzoneLabelPlacements(tripartiteSpace, [], { width: 100, height: 72 }).mode, 'none');
 const movedInteractionSpace = moveTrainingBoardElement(interactionSpace, 40, 0, { width: 100, height: 72 });
 assert.equal(calculateTrainingTaskInteractionIndicators(movedInteractionSpace, interactionPlayers).playerCount, 0, 'mover el espacio recalcula sus miembros');

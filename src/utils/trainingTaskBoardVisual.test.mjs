@@ -88,7 +88,11 @@ assert.match(canvas, /renderInteractionPanels\(element\)/, 'los paneles de inter
 assert.match(canvas, /pointerEvents="none"/, 'el panel no bloquea la interacción del puntero');
 assert.match(canvas, /value === null[\s\S]*?'—'/, 'las zonas sin jugadores muestran EII como guion');
 assert.match(canvas, /getTrainingTaskInteractionSubzoneLabelPlacements/, 'las etiquetas por subzona usan el posicionador externo compartido');
+assert.match(canvas, /fontSize=\{index === 0 \? '1\.38' : '1\.34'\}/, 'las etiquetas individuales mantienen tipografía legible y coherente con el panel global');
+assert.match(canvas, /subzoneLayout\.rows\.map/, 'el panel agrupado utiliza filas medidas sobre el contenido real');
 assert.match(canvas, /subzoneLayout\?\.mode === 'panel'/, 'las subdivisiones numerosas pueden usar el panel compacto');
+assert.match(elements, /getInteractionLabelWidth/, 'las etiquetas y el panel ajustan su anchura al texto');
+assert.match(elements, /options\.scan/, 'el posicionador busca ubicaciones externas libres alrededor de cada zona');
 assert.match(canvas, /Jugadores: \$\{interactionIndicators\.playerCount\}/, 'el panel global identifica jugadores');
 assert.match(elements, /placement: 'below'/, 'la posición exterior preferida es debajo del espacio');
 assert.match(editor, /Dimensiones reales/, 'el inspector presenta las dimensiones métricas del espacio');
