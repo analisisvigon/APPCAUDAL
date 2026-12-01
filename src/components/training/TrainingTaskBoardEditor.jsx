@@ -68,6 +68,10 @@ import {
   setTrainingTaskMeasurementDistance,
   updateTrainingTaskMetricPitch,
 } from '../../utils/trainingTaskSpatial';
+import {
+  calculateTrainingTaskConditionalProfile,
+  TRAINING_TASK_CONDITIONAL_SOURCES,
+} from '../../utils/trainingTaskConditionalProfile';
 
 const buttonClass = 'min-h-10 rounded-xl bg-white/[0.07] px-3 text-[11px] font-black text-slate-200 outline-none hover:bg-white/[0.12] focus-visible:ring-2 focus-visible:ring-caudal-electric disabled:opacity-35';
 const inputClass = 'min-h-10 rounded-xl border border-white/10 bg-white px-3 text-xs font-bold text-slate-950 outline-none focus:ring-2 focus:ring-caudal-electric';
@@ -149,7 +153,7 @@ const initialEditorState = (payload) => {
   return { parsed, scene: null };
 };
 
-export default function TrainingTaskBoardEditor({ payload = {}, onPayloadChange = null, readOnly = false, showEmpty = true, players = [], spaceWidthM = null, spaceLengthM = null, compact = false, viewportFit = false }) {
+export default function TrainingTaskBoardEditor({ payload = {}, onPayloadChange = null, readOnly = false, showEmpty = true, players = [], spaceWidthM = null, spaceLengthM = null, compact = false, viewportFit = false, conditionalProfileEnabled = false, taskType = '', stageKeys = [] }) {
   const [{ parsed, scene: initialScene }] = useState(() => initialEditorState(payload));
   const [scene, setScene] = useState(initialScene);
   const [hasPayload, setHasPayload] = useState(parsed.kind === 'v1');
@@ -157,6 +161,7 @@ export default function TrainingTaskBoardEditor({ payload = {}, onPayloadChange 
   const [snap, setSnap] = useState(false);
   const [showInteractionIndicators, setShowInteractionIndicators] = useState(false);
   const [showSubzoneInteractionIndicators, setShowSubzoneInteractionIndicators] = useState(false);
+  const [showConditionalProfile, setShowConditionalProfile] = useState(false);
   const [activeTool, setActiveTool] = useState('select');
   const [measurementStart, setMeasurementStart] = useState(null);
   const [temporaryMeasurement, setTemporaryMeasurement] = useState(null);
@@ -175,7 +180,7 @@ export default function TrainingTaskBoardEditor({ payload = {}, onPayloadChange 
   const space = metricCalibration ? null : readTrainingTaskSpace(spaceWidthM, spaceLengthM);
   const interactionMetricScale = metricCalibration ? { x: 1, y: 1 } : space
     ? { x: space.widthM / 100, y: space.lengthM / 72 } : null;
-  const interactionSummary = (showInteractionIndicators || showSubzoneInteractionIndicators) &&
+  const interactionSummary = (showInteractionIndicators || showSubzoneInteractionIndicators || showConditionalProfile) &&
     selectedView && interactionMetricScale && ['zone', 'preset_space'].includes(selectedView.type)
     ? calculateTrainingTaskInteractionSummary(selectedView, elements, interactionMetricScale)
     : null;
@@ -184,6 +189,19 @@ export default function TrainingTaskBoardEditor({ payload = {}, onPayloadChange 
   const selectedSubzoneInteractionIndicators = showSubzoneInteractionIndicators &&
     selectedView?.type === 'preset_space' && interactionSummary?.subzones.length
     ? { spaceId: selectedView.id, subzones: interactionSummary.subzones } : null;
+  const conditionalProfileSummary = conditionalProfileEnabled && showConditionalProfile &&
+    interactionSummary?.global
+    ? calculateTrainingTaskConditionalProfile({
+      taskType,
+      stageKeys,
+      space: selectedView,
+      elements,
+      interactionSummary,
+    })
+    : null;
+  const selectedConditionalProfile = conditionalProfileSummary
+    ? { spaceId: selectedView.id, ...conditionalProfileSummary }
+    : null;
   const interactionToggle = (
     <button type="button" className={`${buttonClass} ${showInteractionIndicators ? 'bg-caudal-electric text-slate-950 hover:bg-caudal-electric/90' : ''}`}
       aria-pressed={showInteractionIndicators}
@@ -202,6 +220,46 @@ export default function TrainingTaskBoardEditor({ payload = {}, onPayloadChange 
       EII por zonas
     </button>
   );
+  const conditionalProfileToggle = (
+    <button type="button" className={`${buttonClass} ${showConditionalProfile ? 'bg-caudal-electric text-slate-950 hover:bg-caudal-electric/90' : ''}`}
+      aria-pressed={showConditionalProfile}
+      disabled={!interactionMetricScale}
+      title={interactionMetricScale ? 'Mostrar u ocultar el perfil condicional del espacio seleccionado' : 'Activa la calibración métrica o define las dimensiones de la tarea'}
+      onClick={() => setShowConditionalProfile((current) => !current)}>
+      Perfil condicional
+    </button>
+  );
+  const conditionalSourcesInfo = conditionalProfileEnabled ? (
+    <details className="relative">
+      <summary aria-label="Fuentes y condiciones científicas del perfil condicional"
+        title="Fuentes y condiciones científicas"
+        className={`${buttonClass} flex w-10 list-none items-center justify-center [&::-webkit-details-marker]:hidden`}>
+        <svg viewBox="0 0 20 20" aria-hidden="true" className="h-4 w-4 fill-none stroke-current stroke-[1.7]">
+          <circle cx="10" cy="10" r="8" />
+          <path d="M10 9v5M10 6h.01" strokeLinecap="round" />
+        </svg>
+      </summary>
+      <div role="dialog" aria-label="Referencias y condiciones del perfil condicional"
+        className="absolute right-0 top-full z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-white/15 bg-[#071327] p-3 text-left shadow-2xl">
+        <p className="text-[11px] font-black uppercase tracking-wide text-caudal-electric">
+          Orientativo · No medido por GPS
+        </p>
+        <p className="mt-1 text-[10px] leading-4 text-slate-300">
+          Las referencias numéricas se limitan a tareas sénior compatibles. Las barras comparan m² por jugador de campo, no porcentajes de carga física.
+        </p>
+        <ul className="mt-2 grid gap-2">
+          {TRAINING_TASK_CONDITIONAL_SOURCES.map((source) => (
+            <li key={source.id} className="text-[10px] leading-4 text-slate-400">
+              <a href={source.url} target="_blank" rel="noreferrer" className="font-bold text-white underline decoration-white/30 underline-offset-2">
+                {source.citation}
+              </a>
+              <span className="block">{source.summary}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </details>
+  ) : null;
 
   const commitScene = (nextScene, { recordHistory = true } = {}) => {
     const nextMetricCalibration = readTrainingTaskMetricCalibration(nextScene?.board);
@@ -422,6 +480,7 @@ export default function TrainingTaskBoardEditor({ payload = {}, onPayloadChange 
           <button type="button" className={buttonClass} aria-pressed={metricCalibration.showZoneDimensions} onClick={() => updateMetricSettings({ showZoneDimensions: !metricCalibration.showZoneDimensions })}>Medidas de zonas</button>
           {interactionToggle}
           {subzoneInteractionToggle}
+          {conditionalProfileEnabled ? <>{conditionalSourcesInfo}{conditionalProfileToggle}</> : null}
           <button type="button" className={buttonClass} aria-pressed={metricCalibration.showMeasurements} onClick={() => updateMetricSettings({ showMeasurements: !metricCalibration.showMeasurements })}>Líneas medidas</button>
           <label className="flex items-center gap-1.5 text-[9px] font-black uppercase tracking-wider text-slate-500">Paso<select value={metricCalibration.gridStepM} onChange={(event) => updateMetricSettings({ gridStepM: Number(event.target.value) })} className="min-h-10 rounded-xl border border-white/10 bg-white px-2 text-xs font-bold text-slate-950"><option value="1">1 m</option><option value="2">2 m</option><option value="5">5 m</option><option value="10">10 m</option></select></label>
           <button type="button" className={`${buttonClass} ${activeTool === 'measure' ? 'bg-caudal-electric text-slate-950' : ''}`} aria-pressed={activeTool === 'measure'} onClick={() => { setActiveTool('measure'); setSelectedId(''); setMeasurementStart(null); }}>Medir distancia</button>
@@ -429,7 +488,7 @@ export default function TrainingTaskBoardEditor({ payload = {}, onPayloadChange 
         </> : <><button type="button" className={buttonClass} onClick={() => {
           if (elements.length && !window.confirm('La pizarra conservará exactamente la composición visual actual y pasará a usar coordenadas reales del campo 105 × 60 m. Esta acción se guardará en la tarea. ¿Continuar?')) return;
           commitScene({ ...scene, board: activateTrainingTaskMetricCalibration(scene.board) });
-        }}>Activar campo 105 × 60 m</button>{interactionToggle}{subzoneInteractionToggle}</>}
+        }}>Activar campo 105 × 60 m</button>{interactionToggle}{subzoneInteractionToggle}{conditionalProfileEnabled ? <>{conditionalSourcesInfo}{conditionalProfileToggle}</> : null}</>}
       </div> : null}
 
       {view === 'board' && metricCalibration && !readOnly && (scene.board.measurements?.length || temporaryMeasurement) ? <div className="mt-2 grid gap-1.5 rounded-xl border border-white/10 bg-black/15 p-2 sm:grid-cols-2 xl:grid-cols-3">
@@ -454,6 +513,7 @@ export default function TrainingTaskBoardEditor({ payload = {}, onPayloadChange 
             metricCalibration={metricCalibration}
             interactionIndicators={selectedInteractionIndicators}
             subzoneInteractionIndicators={selectedSubzoneInteractionIndicators}
+            conditionalProfileIndicators={selectedConditionalProfile}
             measurements={scene.board.measurements || []}
             temporaryMeasurement={temporaryMeasurement}
             onMeasurePoint={measurePoint}

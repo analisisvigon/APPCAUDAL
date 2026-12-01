@@ -31,6 +31,80 @@ import {
 const TRACE_TYPES = new Set(['arrow', 'curved_arrow', 'dashed_arrow', 'double_arrow', 'line', 'dashed_line']);
 const DRAW_TOOLS = new Set(['arrow', 'curved_arrow', 'dashed_arrow', 'line', 'dashed_line', 'zone']);
 const MEASURABLE_ELEMENT_TYPES = new Set(['participant', 'player', 'opponent', 'ball', 'cone', 'pole', 'mannequin', 'hoop', 'goal', 'mini_goal', 'block', 'conditional_material']);
+const participantCountLabel = (count) => `${count} ${count === 1 ? 'jugador' : 'jugadores'}`;
+const wrapProfileText = (text, maxCharacters) => {
+  const words = String(text).split(/\s+/);
+  const lines = [];
+  let line = '';
+  words.forEach((word) => {
+    if (line && `${line} ${word}`.length > maxCharacters) {
+      lines.push(line);
+      line = word;
+    } else line = line ? `${line} ${word}` : word;
+  });
+  if (line) lines.push(line);
+  return lines;
+};
+
+const getConditionalProfilePanelLayout = (profile, bounds, locale) => {
+  const area = formatTrainingTaskInteractionValue(profile.spaceAreaM2, locale);
+  const eii = profile.geometricEiiM2 === null
+    ? '—' : `${formatTrainingTaskInteractionValue(profile.geometricEiiM2, locale)} m²/jug.`;
+  const apf = profile.areaPerFieldPlayer === null
+    ? '—' : `${formatTrainingTaskInteractionValue(profile.areaPerFieldPlayer, locale)} m²/jug. campo`;
+  const teams = profile.teamCount ? `${profile.teamCount}` : '—';
+  const fixedRows = [
+    `EIT: ${area} m² · EII: ${eii}`,
+    `${participantCountLabel(profile.playerCount)} · ${profile.fieldPlayerCount} de campo · ${profile.goalkeeperCount} porteros · ${profile.neutralCount} comodines · ${teams} equipos`,
+    `Área por jugador de campo: ${apf}`,
+  ];
+  const comparisons = profile.spatialComparisons || [];
+  const guidanceRows = [
+    profile.accelerationsGuidance,
+    `Velocidad máxima: ${profile.maximumSpeed}`,
+    ...(profile.recommendations || []),
+  ].filter(Boolean);
+  const limitation = comparisons.length ? '' : profile.limitation;
+  const longestText = [
+    ...fixedRows,
+    ...guidanceRows,
+    limitation,
+    ...comparisons.map((comparison) => `${comparison.label} · ${comparison.comparator === 'more-than' ? '>' : ''}${comparison.reference} m²/jug.`),
+  ].filter(Boolean).reduce((longest, text) => Math.max(longest, text.length), 0);
+  const width = Math.min(bounds.width, Math.max(35, Math.min(58, longestText * .66 + 3.2)));
+  const maxCharacters = Math.max(24, Math.floor((width - 3.2) / .72));
+  const wrappedRows = fixedRows.flatMap((text) => wrapProfileText(text, maxCharacters));
+  const wrappedLimitation = limitation ? wrapProfileText(limitation, maxCharacters) : [];
+  const wrappedGuidance = guidanceRows.flatMap((text) => wrapProfileText(text, maxCharacters));
+  const comparisonRows = comparisons.map((comparison) => {
+    const target = `${comparison.comparator === 'more-than' ? '>' : ''}${formatTrainingTaskInteractionValue(comparison.reference, locale)}`;
+    const current = formatTrainingTaskInteractionValue(profile.areaPerFieldPlayer, locale);
+    return {
+      ...comparison,
+      label: `${comparison.label} · ${current} / ${target} m²/jug.`,
+      progress: Math.max(0, Math.min(1, profile.areaPerFieldPlayer / comparison.reference)),
+    };
+  });
+  const headerHeight = 5.2;
+  const textRowHeight = 1.95;
+  const comparisonRowHeight = 3.5;
+  const height = headerHeight +
+    wrappedRows.length * textRowHeight +
+    wrappedLimitation.length * textRowHeight +
+    comparisonRows.length * comparisonRowHeight +
+    wrappedGuidance.length * textRowHeight +
+    (comparisonRows.length ? 1.6 : 0) +
+    1.4;
+  return {
+    width,
+    height: Math.min(bounds.height, height),
+    fixedRows: wrappedRows,
+    limitationRows: wrappedLimitation,
+    guidanceRows: wrappedGuidance,
+    comparisons: comparisonRows,
+    title: `Perfil condicional. Orientativo, no medido por GPS. EIT ${area} metros cuadrados. EII ${eii}. ${participantCountLabel(profile.playerCount)}.`,
+  };
+};
 const snapValue = (value, snap, calibration) => snap
   ? calibration ? snapTrainingTaskMetricValue(value, calibration) : Math.round(value / 4) * 4
   : value;
@@ -128,7 +202,7 @@ function Material({ element, color }) {
   return null;
 }
 
-export default function TrainingTaskDiagramCanvas({ elements = [], pitchType = 'full', selectedId = '', activeTool = 'select', onSelect, onChange, onInsert, readOnly = false, snap = false, players = [], renderMode = 'editor', fitViewport = false, pitchAppearance = 'green', metricCalibration = null, measurements = [], temporaryMeasurement = null, onMeasurePoint = null, interactionIndicators = null, subzoneInteractionIndicators = null }) {
+export default function TrainingTaskDiagramCanvas({ elements = [], pitchType = 'full', selectedId = '', activeTool = 'select', onSelect, onChange, onInsert, readOnly = false, snap = false, players = [], renderMode = 'editor', fitViewport = false, pitchAppearance = 'green', metricCalibration = null, measurements = [], temporaryMeasurement = null, onMeasurePoint = null, interactionIndicators = null, subzoneInteractionIndicators = null, conditionalProfileIndicators = null }) {
   const monochrome = pitchAppearance === 'bw';
   const preview = renderMode === 'preview';
   const svgRef = useRef(null);
@@ -148,15 +222,19 @@ export default function TrainingTaskDiagramCanvas({ elements = [], pitchType = '
   const displayToMetricY = bounds.height / displayBounds.height;
   const metricLabelPlacements = useMemo(
     () => calibration?.showZoneDimensions
-      ? getTrainingTaskMetricLabelPlacements(elements, bounds, metricLocale)
+      ? getTrainingTaskMetricLabelPlacements(elements, bounds, metricLocale, {
+        minimumFractionDigits: preview ? 1 : 0,
+      })
       : new Map(),
-    [elements, bounds.width, bounds.height, calibration?.showZoneDimensions, metricLocale],
+    [elements, bounds.width, bounds.height, calibration?.showZoneDimensions, metricLocale, preview],
   );
   const renderInteractionPanels = (element) => {
     const showGlobal = interactionIndicators?.spaceId === element.id;
     const subzones = subzoneInteractionIndicators?.spaceId === element.id
       ? subzoneInteractionIndicators.subzones : [];
-    if (!showGlobal && !subzones.length) return null;
+    const profile = conditionalProfileIndicators?.spaceId === element.id
+      ? conditionalProfileIndicators : null;
+    if (!showGlobal && !subzones.length && !profile) return null;
     const metricLabels = [...metricLabelPlacements.values()].map((label) => ({
       left: label.x,
       top: label.y,
@@ -170,14 +248,43 @@ export default function TrainingTaskDiagramCanvas({ elements = [], pitchType = '
     const globalPlacement = showGlobal
       ? getTrainingTaskExternalBoxPlacement(element, bounds, { width: 30, height: 9.8 }, obstacles)
       : null;
+    const profileLayout = profile
+      ? getConditionalProfilePanelLayout(profile, bounds, metricLocale)
+      : null;
+    const profilePlacement = profileLayout
+      ? getTrainingTaskExternalBoxPlacement(element, bounds, profileLayout, [
+        ...obstacles,
+        ...(globalPlacement ? [{
+          left: globalPlacement.x,
+          top: globalPlacement.y,
+          right: globalPlacement.x + globalPlacement.width,
+          bottom: globalPlacement.y + globalPlacement.height,
+        }] : []),
+      ])
+      : null;
+    const panelObstacles = [
+      ...obstacles,
+      ...(globalPlacement ? [{
+        left: globalPlacement.x,
+        top: globalPlacement.y,
+        right: globalPlacement.x + globalPlacement.width,
+        bottom: globalPlacement.y + globalPlacement.height,
+      }] : []),
+      ...(profilePlacement ? [{
+        left: profilePlacement.x,
+        top: profilePlacement.y,
+        right: profilePlacement.x + profilePlacement.width,
+        bottom: profilePlacement.y + profilePlacement.height,
+      }] : []),
+    ];
     const subzoneLayout = subzones.length
-      ? getTrainingTaskInteractionSubzoneLabelPlacements(element, subzones, bounds, obstacles, globalPlacement, metricLocale)
+      ? getTrainingTaskInteractionSubzoneLabelPlacements(element, subzones, bounds, panelObstacles, globalPlacement, metricLocale)
       : null;
     const formatEii = (value) => value === null
       ? '—' : `${formatTrainingTaskInteractionValue(value, metricLocale)} m²/jug.`;
     return <>
       {globalPlacement ? <g key={`interaction-${element.id}`} pointerEvents="none"
-        aria-label={`Espacio de interacción. EIT: ${formatTrainingTaskInteractionValue(interactionIndicators.eit, metricLocale)} metros cuadrados. EII: ${formatEii(interactionIndicators.eii)}. Jugadores: ${interactionIndicators.playerCount}`}>
+        aria-label={`Espacio de interacción. EIT: ${formatTrainingTaskInteractionValue(interactionIndicators.eit, metricLocale)} metros cuadrados. EII: ${formatEii(interactionIndicators.eii)}. ${participantCountLabel(interactionIndicators.playerCount)}`}>
         <rect x={globalPlacement.x} y={globalPlacement.y} width={globalPlacement.width} height={globalPlacement.height}
           rx=".8" fill="#071526" fillOpacity=".97" stroke="#38bdf8" strokeWidth=".28" />
         <text x={globalPlacement.x + 1} y={globalPlacement.y + 2.15} fontSize="1.35"
@@ -189,15 +296,75 @@ export default function TrainingTaskDiagramCanvas({ elements = [], pitchType = '
           {`EII: ${formatEii(interactionIndicators.eii)}`}
         </text>
         <text x={globalPlacement.x + 1} y={globalPlacement.y + 8} fontSize="1.42" fontWeight="700" fill="#cbd5e1">
-          {`Jugadores: ${interactionIndicators.playerCount}`}
+          {participantCountLabel(interactionIndicators.playerCount)}
         </text>
+      </g> : null}
+      {profilePlacement && profileLayout ? <g key={`conditional-profile-${element.id}`}
+        pointerEvents="none" aria-label={profileLayout.title}>
+        <rect x={profilePlacement.x} y={profilePlacement.y}
+          width={profilePlacement.width} height={profilePlacement.height}
+          rx=".9" fill="#071526" fillOpacity=".98" stroke="#f59e0b" strokeWidth=".32" />
+        <text x={profilePlacement.x + 1.1} y={profilePlacement.y + 1.9}
+          fontSize="1.32" fontWeight="900" letterSpacing=".1" fill="#fde68a">
+          PERFIL CONDICIONAL
+        </text>
+        <text x={profilePlacement.x + 1.1} y={profilePlacement.y + 3.65}
+          fontSize="1.05" fontWeight="800" fill="#fbbf24">
+          Orientativo · No medido por GPS
+        </text>
+        {profileLayout.fixedRows.map((line, index) => <text key={`profile-summary-${index}`}
+          x={profilePlacement.x + 1.1}
+          y={profilePlacement.y + 5.85 + (index + 1) * 1.85}
+          fontSize="1.08" fontWeight={index === 0 ? '800' : '650'} fill="#f8fafc">
+          {line}
+        </text>)}
+        {profileLayout.comparisons.map((comparison, index) => {
+          const rowTop = profilePlacement.y + 5.85 +
+            profileLayout.fixedRows.length * 1.85 + index * 3.4;
+          const trackWidth = Math.max(1, profilePlacement.width - 2.2);
+          return <g key={`profile-reference-${comparison.key}`}>
+            <text x={profilePlacement.x + 1.1} y={rowTop + 1.1}
+              fontSize="1.04" fontWeight="750" fill="#d1fae5">
+              {comparison.label}
+            </text>
+            <rect x={profilePlacement.x + 1.1} y={rowTop + 1.55}
+              width={trackWidth} height=".55" rx=".28" fill="#334155" />
+            <rect x={profilePlacement.x + 1.1} y={rowTop + 1.55}
+              width={Math.max(.25, trackWidth * comparison.progress)} height=".55"
+              rx=".28" fill="#34d399" />
+          </g>;
+        })}
+        {profileLayout.comparisons.length ? <text x={profilePlacement.x + 1.1}
+          y={profilePlacement.y + 5.85 + profileLayout.fixedRows.length * 1.85 +
+            profileLayout.comparisons.length * 3.4 + .25}
+          fontSize=".92" fontWeight="650" fill="#94a3b8">
+          Barra: comparación de superficie, no porcentaje de carga
+        </text> : null}
+        {profileLayout.limitationRows.map((line, index) => <text key={`profile-limitation-${index}`}
+          x={profilePlacement.x + 1.1}
+          y={profilePlacement.y + 5.85 + profileLayout.fixedRows.length * 1.85 +
+            profileLayout.comparisons.length * 3.4 + index * 1.8}
+          fontSize="1.02" fontWeight="650" fill="#fcd34d">
+          {line}
+        </text>)}
+        {profileLayout.guidanceRows.map((line, index) => <text key={`profile-guidance-${index}`}
+          x={profilePlacement.x + 1.1}
+          y={profilePlacement.y + 5.85 + profileLayout.fixedRows.length * 1.85 +
+            profileLayout.comparisons.length * 3.4 +
+            profileLayout.limitationRows.length * 1.8 +
+            (profileLayout.comparisons.length ? 1.7 : 0) +
+            (index + 1) * 1.8}
+          fontSize="1.02" fontWeight={index === 0 ? '700' : '600'}
+          fill={index === 0 ? '#e2e8f0' : '#cbd5e1'}>
+          {line}
+        </text>)}
       </g> : null}
       {subzoneLayout?.mode === 'individual' ? subzoneLayout.placements.map(({ zoneId, placement, lines }) => {
         const zone = subzones.find((entry) => entry.id === zoneId);
         if (!zone) return null;
         const eiiText = formatEii(zone.eii);
         return <g key={`subzone-${zoneId}`} pointerEvents="none"
-          aria-label={`Zona ${zone.index}. ${zone.playerCount} jugadores. EIT: ${formatTrainingTaskInteractionValue(zone.eit, metricLocale)} metros cuadrados. EII: ${eiiText}`}>
+          aria-label={`Z${zone.index}. ${participantCountLabel(zone.playerCount)}. EIT: ${formatTrainingTaskInteractionValue(zone.eit, metricLocale)} metros cuadrados. EII: ${eiiText}`}>
           <rect x={placement.x} y={placement.y} width={placement.width} height={placement.height}
             rx=".8" fill="#071526" fillOpacity=".97" stroke="#a78bfa" strokeWidth=".28" />
           {lines.map((line, index) => <text key={line} x={placement.x + 1}

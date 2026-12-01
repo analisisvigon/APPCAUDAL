@@ -272,7 +272,7 @@ export const getTrainingTaskSpaceMembership = (space, point) => {
   return { inside, zoneId: inside ? space.id || null : null };
 };
 
-const getTrainingTaskInteractionPlayers = (elements = []) => elements.filter((element) => (
+export const getTrainingTaskInteractionPlayers = (elements = []) => elements.filter((element) => (
   element.type === 'participant' && element.role !== 'coach' ||
   ['player', 'opponent'].includes(element.type)
 ));
@@ -621,11 +621,11 @@ const boardBounds = (bounds) => ({
   height: Number.isFinite(Number(bounds?.height)) ? Number(bounds.height) : 72,
 });
 
-const metricLabelForElement = (element, locale) => {
+const metricLabelForElement = (element, locale, minimumFractionDigits = 1) => {
   if (!['zone', 'preset_space'].includes(element?.type)) return null;
   const width = Number(element.width) || (element.type === 'zone' ? 22 : 30);
   const height = Number(element.height) || (element.type === 'zone' ? 12 : 18);
-  return `${formatTrainingTaskMetricValue(width, 1, locale, 1)} × ${formatTrainingTaskMetricValue(height, 1, locale, 1)} m · ${formatTrainingTaskMetricValue(width * height, 1, locale, 1)} m²`;
+  return `${formatTrainingTaskMetricValue(width, 1, locale, minimumFractionDigits)} × ${formatTrainingTaskMetricValue(height, 1, locale, minimumFractionDigits)} m · ${formatTrainingTaskMetricValue(width * height, 1, locale, minimumFractionDigits)} m²`;
 };
 
 const getTrainingBoardElementAabb = (element) => {
@@ -779,13 +779,13 @@ const getInteractionSubzoneEiiText = (zone, locale) => (
 );
 
 const getInteractionSubzoneLabelLines = (zone, locale) => [
-  `Zona ${zone.index} · ${zone.playerCount} jugadores`,
+  `Z${zone.index} · ${zone.playerCount} ${zone.playerCount === 1 ? 'jugador' : 'jugadores'}`,
   `EIT: ${formatTrainingTaskInteractionValue(zone.eit, locale)} m²`,
   `EII: ${getInteractionSubzoneEiiText(zone, locale)}`,
 ];
 
 const getInteractionSubzonePanelRow = (zone, locale) => (
-  `Zona ${zone.index} · ${zone.playerCount} jugadores | EIT: ${formatTrainingTaskInteractionValue(zone.eit, locale)} m² | EII: ${getInteractionSubzoneEiiText(zone, locale)}`
+  `Z${zone.index} · ${zone.playerCount} ${zone.playerCount === 1 ? 'jugador' : 'jugadores'} | EIT: ${formatTrainingTaskInteractionValue(zone.eit, locale)} m² | EII: ${getInteractionSubzoneEiiText(zone, locale)}`
 );
 
 const getInteractionLabelWidth = (lines, fontSize) => Math.max(
@@ -843,9 +843,13 @@ export const getTrainingTaskMetricLabelPlacements = (
   elements = [],
   bounds = null,
   locale = getTrainingTaskMetricLocale(),
+  options = {},
 ) => {
   const labels = elements
-    .map((element) => ({ element, text: metricLabelForElement(element, locale) }))
+    .map((element) => ({
+      element,
+      text: metricLabelForElement(element, locale, options.minimumFractionDigits ?? 1),
+    }))
     .filter(({ text }) => text);
   const occupiedLabels = [];
   const placements = new Map();

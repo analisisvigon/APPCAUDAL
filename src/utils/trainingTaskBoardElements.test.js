@@ -218,6 +218,11 @@ assert.equal(
   '25,0 × 20,0 m · 500,0 m²',
   'las etiquetas externas conservan un decimal y lo localizan',
 );
+assert.equal(
+  getTrainingTaskMetricLabelPlacements([integerMetricZone], { width: 100, height: 72 }, 'es-ES', { minimumFractionDigits: 0 }).get(integerMetricZone.id).text,
+  '25 × 20 m · 500 m²',
+  'la pizarra puede ocultar decimales enteros sin alterar el formato de exportación por defecto',
+);
 const movedLabelZone = { ...metricLabelZone, x: metricLabelZone.x + 5, y: metricLabelZone.y + 4 };
 const movedLabel = getTrainingTaskMetricLabelPlacements([movedLabelZone], { width: 100, height: 72 }).get(movedLabelZone.id);
 assert.equal(movedLabel.x, belowLabel.x + 5, 'la etiqueta se mantiene anclada al mover el rectángulo');
@@ -413,10 +418,16 @@ const tripartiteLayout = getTrainingTaskInteractionSubzoneLabelPlacements(
 assert.equal(tripartiteLayout.mode, 'individual', 'las tres zonas usan etiquetas externas individuales si hay espacio');
 assert.equal(tripartiteLayout.placements.length, 3);
 assert.deepEqual(tripartiteLayout.placements[0].lines, [
-  'Zona 1 · 2 jugadores',
+  'Z1 · 2 jugadores',
   'EIT: 200 m²',
   'EII: 100 m²/jug.',
 ], 'cada etiqueta muestra zona, jugadores, EIT y EII sin decimales innecesarios');
+const onePlayerSubzoneLayout = getTrainingTaskInteractionSubzoneLabelPlacements(
+  tripartiteSpace,
+  [{ ...tripartiteMetrics[0], playerCount: 1 }],
+  tripartiteLayoutBounds,
+);
+assert.equal(onePlayerSubzoneLayout.placements[0].lines[0], 'Z1 · 1 jugador', 'la etiqueta individual usa el singular correcto');
 assert.ok(tripartiteLayout.placements.every(({ placement }) => placement.clear &&
   placement.x >= 0 && placement.y >= 0 && placement.x + placement.width <= tripartiteLayoutBounds.width && placement.y + placement.height <= tripartiteLayoutBounds.height),
 'las etiquetas individuales caben dentro de los límites del lienzo');
