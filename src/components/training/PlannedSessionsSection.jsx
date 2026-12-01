@@ -231,8 +231,21 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
   const realizationStats = currentRealization
     ? summarizeSessionRealizedPlayers(currentRealization.players)
     : null;
-  const isManager = membership?.is_active === true && ['owner', 'admin'].includes(membership?.role);
-  const canWriteContext = canWritePlannedContext(membership, selected);
+  const [authorizedStaffScope, setAuthorizedStaffScope] = useState('');
+  const staffScope = selected?.status === 'open' && membership?.is_active && membership.role === 'staff'
+    ? `${userId}:${selected.id}` : '';
+  useEffect(() => {
+    let active = true;
+    setAuthorizedStaffScope('');
+    if (staffScope) {
+      client.rpc('can_write_club_team_season', { target_club_team_season_id: contextId })
+        .then(({ data, error }) => { if (active && !error && data === true) setAuthorizedStaffScope(staffScope); },
+          () => { /* Keep read-only access. */ });
+    }
+    return () => { active = false; };
+  }, [client, contextId, staffScope]);
+  const canWriteContext = canWritePlannedContext(membership, selected) ||
+    Boolean(staffScope && authorizedStaffScope === staffScope);
   const canEdit = canWriteContext && !unsupportedItems && !playersError &&
     !(editor?.id && editor.planning_state === 'confirmed' && editor.session_number == null);
   const editorDirty = Boolean(editor && (!baseline || JSON.stringify(editor) !== JSON.stringify(baseline)));
@@ -1879,7 +1892,7 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
         {selected ? <p className="mt-3 text-sm text-slate-400">
           {formatDate(selected.starts_on)} — {formatDate(selected.ends_on)} ·
           {selected.status === 'closed' ? ' Temporada cerrada: solo consulta' :
-            isManager ? ' Temporada abierta' : ' Consulta; escritura reservada al propietario/administrador de pruebas'}
+            canWriteContext ? ' Temporada abierta' : ' Consulta'}
         </p> : null}
       </header>
 

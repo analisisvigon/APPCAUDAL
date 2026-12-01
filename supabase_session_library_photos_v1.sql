@@ -254,7 +254,9 @@ begin
       'game_moment',v_task.game_moment,'observations',v_task.observations,
       'stage_keys',v_task.stage_keys,'variants',v_task.variants,
       'editor_payload',v_task.editor_payload),
-    'historic_images',true,'working','{}'::jsonb,'media',v_media);
+    'historic_images',true,'historic_image_count',(select jsonb_array_length(p.files)
+      from public.planned_photo_import_v1 p where p.task=p_task_id and p.active_tx=txid_current() limit 1),
+    'working','{}'::jsonb,'media',v_media);
   if octet_length(v_result::text)>262144 then
     raise exception '03C: snapshot completo supera el límite de 256 KiB'
       using errcode='22001';
@@ -303,6 +305,11 @@ begin
     and (select count(*) from public.planned_photo_import_v1 where active_tx=txid_current() and task::text=i->>'source_task_id' and item::text=i->>'id')<>1)
     then raise exception 'Falta la preparación individual'; end if;
   rev:=public.save_planned_session_classification_v2(p_payload,true);
+  if exists(select from public.planned_photo_import_v1 q where q.active_tx=txid_current() and not exists(
+    select from public.planned_session_items i where i.id=q.item and i.session_id=q.session_id and i.kind='library_task'
+    and i.source_task_uuid_snapshot=q.task and i.task_snapshot->'historic_images'='true'::jsonb)) then
+    raise exception 'El guardado instalado no generó el snapshot histórico esperado';
+  end if;
   insert into public.planned_session_activity_images(id,session_id,item_id,club_team_season_id,club_id,uploader_user_id,
     storage_path,original_name,mime_type,size_bytes,sort_order,library_historic)
     select (x.file->>'id')::uuid,q.session_id,q.item,q.cts,q.club,q.actor,x.file->>'dest',x.file->>'name',

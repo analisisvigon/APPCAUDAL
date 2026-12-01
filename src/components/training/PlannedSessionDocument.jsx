@@ -16,6 +16,7 @@ import PlannedSessionPrint from './PlannedSessionPrint';
 import SessionPitchAppearance from './SessionPitchAppearance';
 import PlannedSessionRoster from './PlannedSessionRoster';
 import PlannedSessionActivityImageGrid from './PlannedSessionActivityImageGrid';
+import { assertHistoricalImagesReady } from '../../utils/plannedSessionActivityImages.js';
 import { SessionPlayerDistribution, SessionSpaceDistribution } from './PlannedSessionDistributionBoards';
 import { sessionPlayerCounts } from '../../utils/plannedSessionPlayers';
 import { OWN_CLUB_IDENTITY, getOwnClubDisplayName } from '../../constants/clubIdentity';
@@ -145,6 +146,7 @@ function ExerciseBlock({ slot, number, phase, canEdit, busy, issue, updateSlot, 
     <div className={`planned-sheet-task-columns ${dual ? 'planned-sheet-task-columns-dual' : ''}`}>
       {slot.items.map((task, index) => {
         const taskActivityImages = activityImages[task.id] || [];
+        const hasFreeImages = task.kind === 'free' && taskActivityImages.length > 0;
         const boardPayload = task.kind === 'library_task'
           ? getPlannedLibraryValue(task, 'editor_payload') || {} : {};
         const parsedBoard = readTrainingTaskEditorPayload(boardPayload);
@@ -170,8 +172,8 @@ function ExerciseBlock({ slot, number, phase, canEdit, busy, issue, updateSlot, 
         return <div className={`planned-sheet-task ${task.kind === 'library_task' ? 'planned-sheet-library-task' : ''}`} key={task.id}>
         <div className="planned-sheet-task-head">Tarea {String.fromCharCode(65 + index)}{index === 0 ? ' · principal' : ' · simultánea'}</div>
         <LibraryTaskPicker task={task} slotId={slot.id} tasks={libraryTasks} loading={libraryLoading}
-          error={libraryError} disabled={!canEdit || busy || taskActivityImages.length > 0} onSelect={selectLibraryTask} onFree={switchToFreeTask} />
-        {taskActivityImages.length ? <small className="planned-activity-image-lock-note">Quita las imágenes antes de sustituir o retirar esta actividad.</small> : null}
+          error={libraryError} disabled={!canEdit || busy || hasFreeImages} onSelect={selectLibraryTask} onFree={switchToFreeTask} />
+        {hasFreeImages ? <small className="planned-activity-image-lock-note">Quita las imágenes antes de sustituir o retirar esta actividad.</small> : null}
         {task.kind === 'library_task' ? <>
           {!task.snapshot ? <p className="planned-sheet-copy-note">Vista previa. Guarda para crear el snapshot en el servidor; después podrás editar la copia.</p> : null}
           <SheetField label="Nombre" value={getPlannedLibraryValue(task, 'name')} className="planned-sheet-objective"
@@ -276,8 +278,8 @@ function ExerciseBlock({ slot, number, phase, canEdit, busy, issue, updateSlot, 
         </>}
         {canEdit && slot.items.length > 1 ? <div className="planned-sheet-task-tools">
           {index > 0 ? <button type="button" disabled={busy} onClick={() => swapTasks(slot.id, task.id, -1)}>Pasar a Tarea A</button> : null}
-          {index > 0 ? <button type="button" disabled={busy || taskActivityImages.length > 0}
-            title={taskActivityImages.length ? 'Quita primero las imágenes adjuntas' : undefined}
+          {index > 0 ? <button type="button" disabled={busy || hasFreeImages}
+            title={hasFreeImages ? 'Quita primero las imágenes adjuntas' : undefined}
             onClick={() => removeTask(slot.id, task.id)}>Retirar segunda tarea</button> : null}
           {targets.length ? <label>Mover tarea a ejercicio
             <select value={slot.id} disabled={busy} onChange={(event) => moveTaskToSlot(slot.id, task.id, event.target.value)}>
@@ -316,8 +318,8 @@ function ExerciseBlock({ slot, number, phase, canEdit, busy, issue, updateSlot, 
       </select></label>
       {slot.items.length < 2 ? <button type="button" disabled={busy} onClick={() => addTask(slot.id)}>
         {slot.items.length ? '+ Añadir segunda tarea' : '+ Añadir Tarea A'}</button> : null}
-      <button type="button" disabled={busy || slot.items.some((item) => (activityImages[item.id] || []).length)}
-        title={slot.items.some((item) => (activityImages[item.id] || []).length) ? 'Quita primero las imágenes adjuntas' : undefined}
+      <button type="button" disabled={busy || slot.items.some((item) => item.kind === 'free' && (activityImages[item.id] || []).length)}
+        title={slot.items.some((item) => item.kind === 'free' && (activityImages[item.id] || []).length) ? 'Quita primero las imágenes adjuntas' : undefined}
         onClick={() => removeSlot(slot.id, number)}>Retirar ejercicio</button>
     </div> : null}
   </section>;
@@ -383,6 +385,7 @@ export default function PlannedSessionDocument({ editor, selected, canEdit, busy
   const printDocument = () => {
     if (boardsError) return;
     try {
+      assertHistoricalImagesReady(editor.slots, activityImages);
       assertPlannedSessionPrintFits(printRef.current);
       printPlannedSessionDocument();
     } catch (cause) {

@@ -55,6 +55,8 @@ Deno.serve(async req => {
   } catch (error) {
     // A transport failure during the last RPC may have happened after commit.
     // Never delete files here: the database owns reservation expiry and cleanup.
-    return reply({error: error?.message || 'Error al incorporar imágenes.', code: error?.code || (finalizing ? 'UNKNOWN' : 'PHOTO_PREP')});
+    const message = error && typeof error === 'object' && 'message' in error ? String(error.message) : 'Error al incorporar imágenes.';
+    const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : (finalizing ? 'UNKNOWN' : 'PHOTO_PREP');
+    return reply({error:message, code});
   }
 });

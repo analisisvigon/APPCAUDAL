@@ -1,6 +1,16 @@
 export const SESSION_ACTIVITY_IMAGE_BUCKET = 'planned-session-activity-images';
 export const SESSION_ACTIVITY_IMAGE_MAX_SIZE = 10 * 1024 * 1024;
 export const SESSION_ACTIVITY_IMAGE_MAX_COUNT = 7;
+export function assertHistoricalImagesReady(slots, imagesByItem) {
+  for (const slot of slots) for (const item of slot.items) {
+    if (!item.snapshot?.historic_images) continue;
+    const images = imagesByItem[item.id] || [];
+    if (!images.length || images.length !== item.snapshot.historic_image_count ||
+        images.some(image => !image.signedUrl || !image.library_historic)) {
+      throw new Error('Todavía no se han cargado todas las fotografías históricas de la sesión.');
+    }
+  }
+}
 export const SESSION_ACTIVITY_IMAGE_TYPES = Object.freeze(['image/jpeg', 'image/png', 'image/webp']);
 
 const allowedTypes = new Set(SESSION_ACTIVITY_IMAGE_TYPES);

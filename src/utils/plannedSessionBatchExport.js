@@ -12,7 +12,7 @@ import { hydratePlannedEditor } from './plannedSessions.js';
 import { BOARD_V11_ENABLED, normalizeExerciseDimensions } from './plannedSessionFieldScale.js';
 import { emptyDistribution, normalizeDistribution, specificPositionMap, rosterSnapshotPositions } from './plannedSessionDistributions.js';
 import { readPlannedSessionValue } from './plannedSessionValue.js';
-import { loadSessionActivityImages } from './plannedSessionActivityImages.js';
+import { assertHistoricalImagesReady, loadSessionActivityImages } from './plannedSessionActivityImages.js';
 
 export const plannedSessionExportFileName = (fromDate, toDate) =>
   `Sesiones_${fromDate}_a_${toDate}.pdf`;
@@ -41,6 +41,7 @@ export const loadPlannedSessionPrintData = async (client, row, clubTeamSeasonId,
       data.items.some((item) => item.session_id !== row.id))
     throw new Error('Los datos de la sesión no coinciden con el equipo, temporada o fecha consultados.');
   const editor = hydratePlannedEditor(data.session, data.slots, data.items);
+  assertHistoricalImagesReady(editor.slots, activityImages);
   const libraryTaskImages = await loadPlannedLibraryTaskImages(client,
     editor.slots.flatMap((slot) => slot.items)
       .filter((item) => item.kind === 'library_task' && !item.snapshot?.historic_images)
