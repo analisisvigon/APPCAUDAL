@@ -9,6 +9,8 @@ import {
   getTrainingConditionalMaterial,
   calculateTrainingTaskInteractionIndicators,
   formatTrainingTaskInteractionValue,
+  formatTrainingTaskMetricInputValue,
+  formatTrainingTaskMetricValue,
   getTrainingTaskExternalBoxPlacement,
   getTrainingTaskMetricLabelPlacements,
   getTrainingTaskPresetSpaceMembership,
@@ -240,6 +242,12 @@ assert.equal(interactionMetrics.playerCount, 12, 'cuenta jugadores, comodines y 
 assert.equal(interactionMetrics.eii, 45, '540 m² entre 12 jugadores produce 45 m² por jugador');
 assert.equal(formatTrainingTaskInteractionValue(interactionMetrics.eit), '540');
 assert.equal(formatTrainingTaskInteractionValue(45.46), '45,5', 'la presentación tiene como máximo un decimal');
+const preciseInspectorWidth = 35.51403972779346;
+assert.equal(formatTrainingTaskMetricInputValue(preciseInspectorWidth), '35.51', 'los campos métricos limitan la presentación a dos decimales');
+assert.equal(formatTrainingTaskMetricValue(preciseInspectorWidth, 2), '35,51');
+assert.equal(formatTrainingTaskMetricValue(16.837, 2), '16,84');
+assert.equal(formatTrainingTaskMetricValue(598.249, 1), '598,2', 'las superficies muestran como máximo un decimal');
+assert.equal(preciseInspectorWidth, 35.51403972779346, 'formatear la presentación no cambia la precisión interna');
 const emptyMetrics = calculateTrainingTaskInteractionIndicators(interactionSpace, []);
 assert.equal(emptyMetrics.eit, 540);
 assert.equal(emptyMetrics.playerCount, 0);

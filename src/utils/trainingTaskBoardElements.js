@@ -288,8 +288,21 @@ export const calculateTrainingTaskInteractionIndicators = (space, elements = [],
   return { eit, eii: playerCount ? eit / playerCount : null, playerCount };
 };
 
+export const formatTrainingTaskMetricValue = (value, maximumFractionDigits = 1) => {
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) return '—';
+  return new Intl.NumberFormat('es-ES', { maximumFractionDigits }).format(numeric);
+};
+
+export const formatTrainingTaskMetricInputValue = (value, maximumFractionDigits = 2) => {
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) return '';
+  const digits = Math.max(0, Math.min(20, Math.trunc(Number(maximumFractionDigits) || 0)));
+  return String(Number(numeric.toFixed(digits)));
+};
+
 export const formatTrainingTaskInteractionValue = (value) => (
-  new Intl.NumberFormat('es-ES', { maximumFractionDigits: 1 }).format(value)
+  formatTrainingTaskMetricValue(value, 1)
 );
 
 const materialLine = (x1, y1, x2, y2, stroke = 'primary', strokeWidth = 1.6) => ({

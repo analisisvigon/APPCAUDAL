@@ -165,7 +165,7 @@ export default function TrainingTaskDiagramCanvas({ elements = [], pitchType = '
     const eiiText = interactionIndicators.eii === null
       ? '—' : `${formatTrainingTaskInteractionValue(interactionIndicators.eii)} m²/jug.`;
     return <g key={`interaction-${element.id}`} pointerEvents="none"
-      aria-label={`Espacio de interacción. EIT: ${formatTrainingTaskInteractionValue(interactionIndicators.eit)} metros cuadrados. EII: ${eiiText}. Jugadores: ${interactionIndicators.playerCount}`}>
+      aria-label={`Espacio de interacción. EIT: ${formatTrainingTaskInteractionValue(interactionIndicators.eit)} metros cuadrados. EII: ${eiiText}. Participantes: ${interactionIndicators.playerCount}`}>
       <rect x={placement.x} y={placement.y} width={placement.width} height={placement.height}
         rx=".8" fill="#071526" fillOpacity=".97" stroke="#38bdf8" strokeWidth=".28" />
       <text x={placement.x + 1} y={placement.y + 2.15} fontSize="1.35"
@@ -177,7 +177,7 @@ export default function TrainingTaskDiagramCanvas({ elements = [], pitchType = '
         {`EII: ${eiiText}`}
       </text>
       <text x={placement.x + 1} y={placement.y + 8} fontSize="1.42" fontWeight="700" fill="#cbd5e1">
-        {`Jugadores: ${interactionIndicators.playerCount}`}
+        {`Participantes: ${interactionIndicators.playerCount}`}
       </text>
     </g>;
   };

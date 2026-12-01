@@ -43,7 +43,15 @@ assert.match(canvas, /scale\(\$\{displayBounds\.width \/ bounds\.width\} \$\{dis
 assert.doesNotMatch(editor, /SetPieceDiagramCanvas|SetPieceDiagramToolbar/, 'Tareas no usa renderer ni toolbar visual ABP');
 assert.doesNotMatch(canvas, /training_library|ABP|dossier|cronolog/i);
 assert.match(editor, /Propiedades del elemento seleccionado/);
+assert.match(editor, /Medidas de zonas<\/button>\s*\{interactionToggle\}/, 'el interruptor EIT/EII queda junto a las medidas de zona');
+assert.match(editor, /aria-pressed=\{showInteractionIndicators\}[\s\S]*?EIT\/EII/, 'el control refleja y conmuta el estado de los indicadores');
+assert.match(editor, /setShowInteractionIndicators\(\(current\) => !current\)/, 'el control activa y desactiva los indicadores');
+assert.match(editor, /showInteractionIndicators \? 'bg-caudal-electric text-slate-950/, 'el estado activado del control queda visible');
+assert.match(editor, /showInteractionIndicators && selectedView && interactionMetricScale/, 'los indicadores dependen de la activación y del espacio seleccionado');
 assert.match(editor, /resizeTrainingBoardMaterial/, 'el inspector permite cambiar el tamaño de los objetos del catálogo');
+assert.match(editor, /formatTrainingTaskMetricInputValue\(element\.width\)/, 'el ancho del preset se presenta con precisión limitada');
+assert.match(editor, /formatTrainingTaskMetricInputValue\(element\.height\)/, 'el alto del preset se presenta con precisión limitada');
+assert.match(editor, /formatTrainingTaskMetricValue\(element\.width, 2\)[\s\S]*?formatTrainingTaskMetricValue\(element\.height, 2\)[\s\S]*?formatTrainingTaskMetricValue\(element\.width \* element\.height, 1\)/, 'dimensiones y superficie usan precisiones de presentación distintas');
 assert.match(editor, /conditional_material/, 'el inspector habilita las propiedades de material condicional');
 assert.match(toolbar, /TRAINING_BOARD_TOOL_GROUPS/);
 assert.match(toolbar, /function ToolIcon/, 'la toolbar usa iconografia SVG propia');
@@ -72,6 +80,9 @@ assert.match(canvas, /getTrainingTaskMeasurementDistance/, 'el mismo renderer ac
 assert.match(canvas, /element\.type === 'preset_space'/, 'el objeto compuesto se representa en la pizarra');
 assert.match(canvas, /spaceDivisionX|resizeSpace/, 'las divisiones y el tamaño se editan directamente sobre el lienzo');
 assert.match(canvas, /getTrainingTaskMetricLabelPlacements/, 'las etiquetas métricas se posicionan fuera de los espacios');
+assert.match(canvas, /renderInteractionPanel\(element\)/, 'el panel de interacción se renderiza junto al espacio seleccionado');
+assert.match(canvas, /pointerEvents="none"/, 'el panel no bloquea la interacción del puntero');
+assert.match(canvas, /interactionIndicators\.eii === null[\s\S]*?'—'/, 'un espacio sin participantes muestra EII como guion');
 assert.match(elements, /placement: 'below'/, 'la posición exterior preferida es debajo del espacio');
 assert.match(editor, /Dimensiones reales/, 'el inspector presenta las dimensiones métricas del espacio');
 assert.match(css, /training-task-diagram-canvas[\s\S]*touch-action: none/, 'Tareas define su interaccion tactil sin depender de estilos ABP');

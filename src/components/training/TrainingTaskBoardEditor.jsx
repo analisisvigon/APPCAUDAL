@@ -34,6 +34,8 @@ import {
   getTrainingTaskPresetSpaceDivisions,
   getTrainingTaskPresetSpaceSubzones,
   calculateTrainingTaskInteractionIndicators,
+  formatTrainingTaskMetricInputValue,
+  formatTrainingTaskMetricValue,
   getTrainingTaskSpacePreset,
   setTrainingTaskPresetSpaceDivision,
   PARTICIPANT_ROLES,
@@ -103,21 +105,21 @@ function ElementProperties({ element, players = [], space = null, board = null, 
       {['goal', 'mini_goal'].includes(element.type) ? <button type="button" onClick={() => onChange(rotateTrainingBoardElement(element))} className={buttonClass}>Rotar 90°</button> : null}
       {element.type === 'conditional_material' ? <><button type="button" onClick={() => onChange({ rotation: rotateTrainingBoardElement(element).rotation })} className={buttonClass}>Rotar 90°</button><label className="grid gap-1 text-[9px] font-black uppercase tracking-wider text-slate-500">Tamaño · ancho<input type="number" min="3" max="28" value={element.width || conditionalMaterial?.geometry.width || 10} onChange={(event) => onChange(resizeTrainingBoardMaterial(element, { width: event.target.value }))} className={inputClass} /></label><label className="grid gap-1 text-[9px] font-black uppercase tracking-wider text-slate-500">Tamaño · alto<input type="number" min="3" max="24" value={element.height || conditionalMaterial?.geometry.height || 8} onChange={(event) => onChange(resizeTrainingBoardMaterial(element, { height: event.target.value }))} className={inputClass} /></label></> : null}
       {element.type === 'preset_space' ? <>
-        <label className="grid gap-1 text-[9px] font-black uppercase tracking-wider text-slate-500">Ancho del espacio{metricSpace ? ' · m' : ''}<input type="number" min="4" max={getTrainingTaskBoardBounds(board).width} step=".5" value={element.width} onChange={(event) => onChange(resizeTrainingTaskPresetSpace(element, { width: event.target.value }, getTrainingTaskBoardBounds(board)))} className={inputClass} /></label>
-        <label className="grid gap-1 text-[9px] font-black uppercase tracking-wider text-slate-500">Alto del espacio{metricSpace ? ' · m' : ''}<input type="number" min="4" max={getTrainingTaskBoardBounds(board).height} step=".5" value={element.height} onChange={(event) => onChange(resizeTrainingTaskPresetSpace(element, { height: event.target.value }, getTrainingTaskBoardBounds(board)))} className={inputClass} /></label>
+        <label className="grid gap-1 text-[9px] font-black uppercase tracking-wider text-slate-500">Ancho del espacio{metricSpace ? ' · m' : ''}<input type="number" min="4" max={getTrainingTaskBoardBounds(board).width} step=".5" value={formatTrainingTaskMetricInputValue(element.width)} onChange={(event) => onChange(resizeTrainingTaskPresetSpace(element, { width: event.target.value }, getTrainingTaskBoardBounds(board)))} className={inputClass} /></label>
+        <label className="grid gap-1 text-[9px] font-black uppercase tracking-wider text-slate-500">Alto del espacio{metricSpace ? ' · m' : ''}<input type="number" min="4" max={getTrainingTaskBoardBounds(board).height} step=".5" value={formatTrainingTaskMetricInputValue(element.height)} onChange={(event) => onChange(resizeTrainingTaskPresetSpace(element, { height: event.target.value }, getTrainingTaskBoardBounds(board)))} className={inputClass} /></label>
       </> : null}
       {['goal', 'mini_goal'].includes(element.type) ? <><label className="grid gap-1 text-[9px] font-black uppercase tracking-wider text-slate-500">Ancho<input type="number" min="4" max="30" value={element.width || (element.type === 'goal' ? 10 : 6)} onChange={(event) => onChange({ width: Math.max(4, Math.min(30, Number(event.target.value))) })} className={inputClass} /></label><label className="grid gap-1 text-[9px] font-black uppercase tracking-wider text-slate-500">Fondo<input type="number" min="2" max="14" value={element.height || (element.type === 'goal' ? 4.5 : 3)} onChange={(event) => onChange({ height: Math.max(2, Math.min(14, Number(event.target.value))) })} className={inputClass} /></label></> : null}
     </div>
     {element.type === 'zone' && metricZone ? <div className="mt-3 rounded-xl border border-caudal-electric/20 bg-caudal-electric/[0.06] p-2.5">
       <p className="text-[9px] font-black uppercase tracking-wider text-caudal-electric">Dimensiones métricas</p>
       <p className="mt-0.5 text-[10px] text-slate-400">Se actualizan al redimensionar la zona.</p>
-      <div className="mt-2 grid grid-cols-2 gap-2"><label className="grid gap-1 text-[9px] font-black uppercase tracking-wider text-slate-500">Largo · m<input type="number" min="0.1" step="0.1" value={metricZone.lengthM} onChange={(event) => onChange(applyTrainingTaskMetricZoneDimensions(element, board, { lengthM: event.target.value, widthM: metricZone.widthM }))} className={inputClass} /></label><label className="grid gap-1 text-[9px] font-black uppercase tracking-wider text-slate-500">Ancho · m<input type="number" min="0.1" step="0.1" value={metricZone.widthM} onChange={(event) => onChange(applyTrainingTaskMetricZoneDimensions(element, board, { lengthM: metricZone.lengthM, widthM: event.target.value }))} className={inputClass} /></label></div>
+      <div className="mt-2 grid grid-cols-2 gap-2"><label className="grid gap-1 text-[9px] font-black uppercase tracking-wider text-slate-500">Largo · m<input type="number" min="0.1" step="0.1" value={formatTrainingTaskMetricInputValue(metricZone.lengthM)} onChange={(event) => onChange(applyTrainingTaskMetricZoneDimensions(element, board, { lengthM: event.target.value, widthM: metricZone.widthM }))} className={inputClass} /></label><label className="grid gap-1 text-[9px] font-black uppercase tracking-wider text-slate-500">Ancho · m<input type="number" min="0.1" step="0.1" value={formatTrainingTaskMetricInputValue(metricZone.widthM)} onChange={(event) => onChange(applyTrainingTaskMetricZoneDimensions(element, board, { lengthM: metricZone.lengthM, widthM: event.target.value }))} className={inputClass} /></label></div>
     </div> : element.type === 'zone' ? <div className="mt-3 rounded-xl border border-caudal-electric/20 bg-caudal-electric/[0.06] p-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-[9px] font-black uppercase tracking-wider text-caudal-electric">Escala espacial</p><p className="mt-0.5 text-[10px] text-slate-400">{space ? element.spatialMode === 'measured' ? 'Medidas acreditadas para esta tarea.' : 'Zona visual/provisional.' : 'Añade ancho y largo en Organización para acreditar medidas.'}</p></div>{space ? <button type="button" onClick={() => onChange(accreditTrainingTaskZone(element, space))} className={buttonClass}>{element.spatialMode === 'measured' ? 'Recalcular' : 'Acreditar medidas'}</button> : null}</div>
-      {space && zoneMetres ? <div className="mt-2 grid grid-cols-2 gap-2"><label className="grid gap-1 text-[9px] font-black uppercase tracking-wider text-slate-500">Ancho · m<input type="number" min="0.1" step="0.1" value={element.spatialMode === 'measured' ? element.zoneWidthM ?? zoneMetres.widthM : zoneMetres.widthM} onChange={(event) => onChange(applyTrainingTaskZoneMetres(element, space, { widthM: event.target.value, lengthM: element.zoneLengthM ?? zoneMetres.lengthM }))} className={inputClass} /></label><label className="grid gap-1 text-[9px] font-black uppercase tracking-wider text-slate-500">Largo · m<input type="number" min="0.1" step="0.1" value={element.spatialMode === 'measured' ? element.zoneLengthM ?? zoneMetres.lengthM : zoneMetres.lengthM} onChange={(event) => onChange(applyTrainingTaskZoneMetres(element, space, { widthM: element.zoneWidthM ?? zoneMetres.widthM, lengthM: event.target.value }))} className={inputClass} /></label></div> : null}
+      {space && zoneMetres ? <div className="mt-2 grid grid-cols-2 gap-2"><label className="grid gap-1 text-[9px] font-black uppercase tracking-wider text-slate-500">Ancho · m<input type="number" min="0.1" step="0.1" value={formatTrainingTaskMetricInputValue(element.spatialMode === 'measured' ? element.zoneWidthM ?? zoneMetres.widthM : zoneMetres.widthM)} onChange={(event) => onChange(applyTrainingTaskZoneMetres(element, space, { widthM: event.target.value, lengthM: element.zoneLengthM ?? zoneMetres.lengthM }))} className={inputClass} /></label><label className="grid gap-1 text-[9px] font-black uppercase tracking-wider text-slate-500">Largo · m<input type="number" min="0.1" step="0.1" value={formatTrainingTaskMetricInputValue(element.spatialMode === 'measured' ? element.zoneLengthM ?? zoneMetres.lengthM : zoneMetres.lengthM)} onChange={(event) => onChange(applyTrainingTaskZoneMetres(element, space, { widthM: element.zoneWidthM ?? zoneMetres.widthM, lengthM: event.target.value }))} className={inputClass} /></label></div> : null}
     </div> : null}
     {element.type === 'preset_space' ? <div className="mt-3 rounded-xl border border-caudal-electric/20 bg-caudal-electric/[0.06] p-2.5">
-      {metricSpace ? <><p className="text-[9px] font-black uppercase tracking-wider text-caudal-electric">Dimensiones reales</p><p className="mt-1 text-[10px] text-slate-300">{Number(element.width).toFixed(1)} × {Number(element.height).toFixed(1)} m · {Number(element.width * element.height).toFixed(1)} m² · {spaceSubzones.length} subzonas</p><div className="mt-1 grid grid-cols-2 gap-x-2 gap-y-0.5 text-[9px] text-slate-400">{spaceSubzones.map((zone, index) => <span key={zone.id}>Zona {index + 1} · {zone.area.toFixed(1)} m²</span>)}</div></> : <p className="text-[10px] text-slate-400">{spaceSubzones.length} subzonas · activa la calibración métrica para ver áreas reales.</p>}
+      {metricSpace ? <><p className="text-[9px] font-black uppercase tracking-wider text-caudal-electric">Dimensiones reales</p><p className="mt-1 text-[10px] text-slate-300">{formatTrainingTaskMetricValue(element.width, 2)} × {formatTrainingTaskMetricValue(element.height, 2)} m · {formatTrainingTaskMetricValue(element.width * element.height, 1)} m² · {spaceSubzones.length} subzonas</p><div className="mt-1 grid grid-cols-2 gap-x-2 gap-y-0.5 text-[9px] text-slate-400">{spaceSubzones.map((zone, index) => <span key={zone.id}>Zona {index + 1} · {formatTrainingTaskMetricValue(zone.area, 1)} m²</span>)}</div></> : <p className="text-[10px] text-slate-400">{spaceSubzones.length} subzonas · activa la calibración métrica para ver áreas reales.</p>}
       {spaceDivisions.divisionsX.map((position, index) => {
         const values = spaceDivisions.divisionsX;
         const min = index === 0 ? .05 : values[index - 1] + .05;
@@ -176,6 +178,15 @@ export default function TrainingTaskBoardEditor({ payload = {}, onPayloadChange 
     : null;
   const selectedInteractionIndicators = interactionValues
     ? { spaceId: selectedView.id, ...interactionValues } : null;
+  const interactionToggle = (
+    <button type="button" className={`${buttonClass} ${showInteractionIndicators ? 'bg-caudal-electric text-slate-950 hover:bg-caudal-electric/90' : ''}`}
+      aria-pressed={showInteractionIndicators}
+      disabled={!interactionMetricScale}
+      title={interactionMetricScale ? 'Mostrar u ocultar EIT, EII y jugadores del espacio seleccionado' : 'Activa la calibración métrica o define las dimensiones de la tarea'}
+      onClick={() => setShowInteractionIndicators((current) => !current)}>
+      EIT/EII
+    </button>
+  );
 
   const commitScene = (nextScene, { recordHistory = true } = {}) => {
     const nextMetricCalibration = readTrainingTaskMetricCalibration(nextScene?.board);
@@ -394,21 +405,15 @@ export default function TrainingTaskBoardEditor({ payload = {}, onPayloadChange 
           <button type="button" className={buttonClass} aria-pressed={metricCalibration.showGrid} onClick={() => updateMetricSettings({ showGrid: !metricCalibration.showGrid })}>Cuadrícula</button>
           <button type="button" className={buttonClass} aria-pressed={metricCalibration.snapToGrid} onClick={() => updateMetricSettings({ snapToGrid: !metricCalibration.snapToGrid })}>Ajustar</button>
           <button type="button" className={buttonClass} aria-pressed={metricCalibration.showZoneDimensions} onClick={() => updateMetricSettings({ showZoneDimensions: !metricCalibration.showZoneDimensions })}>Medidas de zonas</button>
+          {interactionToggle}
           <button type="button" className={buttonClass} aria-pressed={metricCalibration.showMeasurements} onClick={() => updateMetricSettings({ showMeasurements: !metricCalibration.showMeasurements })}>Líneas medidas</button>
           <label className="flex items-center gap-1.5 text-[9px] font-black uppercase tracking-wider text-slate-500">Paso<select value={metricCalibration.gridStepM} onChange={(event) => updateMetricSettings({ gridStepM: Number(event.target.value) })} className="min-h-10 rounded-xl border border-white/10 bg-white px-2 text-xs font-bold text-slate-950"><option value="1">1 m</option><option value="2">2 m</option><option value="5">5 m</option><option value="10">10 m</option></select></label>
           <button type="button" className={`${buttonClass} ${activeTool === 'measure' ? 'bg-caudal-electric text-slate-950' : ''}`} aria-pressed={activeTool === 'measure'} onClick={() => { setActiveTool('measure'); setSelectedId(''); setMeasurementStart(null); }}>Medir distancia</button>
           <label className="flex min-h-10 items-center gap-2 rounded-xl bg-white/[0.05] px-3 text-[10px] font-bold text-slate-300"><input type="checkbox" checked={persistMeasurements} onChange={(event) => setPersistMeasurements(event.target.checked)} />Conservar medida</label>
-        </> : <button type="button" className={buttonClass} onClick={() => {
+        </> : <><button type="button" className={buttonClass} onClick={() => {
           if (elements.length && !window.confirm('La pizarra conservará exactamente la composición visual actual y pasará a usar coordenadas reales del campo 105 × 60 m. Esta acción se guardará en la tarea. ¿Continuar?')) return;
           commitScene({ ...scene, board: activateTrainingTaskMetricCalibration(scene.board) });
-        }}>Activar campo 105 × 60 m</button>}
-        <button type="button" className={buttonClass}
-          aria-pressed={showInteractionIndicators}
-          disabled={!interactionMetricScale}
-          title={interactionMetricScale ? 'Mostrar u ocultar EIT, EII y jugadores del espacio seleccionado' : 'Activa la calibración métrica o define las dimensiones de la tarea'}
-          onClick={() => setShowInteractionIndicators((current) => !current)}>
-          Indicadores EIT/EII
-        </button>
+        }}>Activar campo 105 × 60 m</button>{interactionToggle}</>}
       </div> : null}
 
       {view === 'board' && metricCalibration && !readOnly && (scene.board.measurements?.length || temporaryMeasurement) ? <div className="mt-2 grid gap-1.5 rounded-xl border border-white/10 bg-black/15 p-2 sm:grid-cols-2 xl:grid-cols-3">
