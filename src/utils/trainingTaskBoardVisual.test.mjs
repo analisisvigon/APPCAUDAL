@@ -10,6 +10,7 @@ const preview = await readFile(new URL('../components/training/TrainingTaskBoard
 const sessionPrint = await readFile(new URL('../components/training/PlannedSessionPrint.jsx', import.meta.url), 'utf8');
 const libraryPrint = await readFile(new URL('../components/training/TrainingTaskBatchPrint.jsx', import.meta.url), 'utf8');
 const elements = await readFile(new URL('./trainingTaskBoardElements.js', import.meta.url), 'utf8');
+const conditionalProfile = await readFile(new URL('./trainingTaskConditionalProfile.js', import.meta.url), 'utf8');
 const css = await readFile(new URL('../index.css', import.meta.url), 'utf8');
 
 assert.match(canvas, /fill=\{monochrome \? '#ffffff' : '#176b3a'\}/, 'terreno con cesped propio o blanco para impresion');
@@ -57,9 +58,10 @@ assert.match(editor, /TRAINING_TASK_CONDITIONAL_SOURCES\.map/, 'el icono informa
 assert.match(editor, /\(showInteractionIndicators \|\| showSubzoneInteractionIndicators \|\| showConditionalProfile\)/, 'los indicadores comparten el cálculo derivado sin acoplar los controles');
 assert.match(editor, /calculateTrainingTaskInteractionSummary/, 'el editor deriva los indicadores con el cálculo común existente');
 assert.match(editor, /calculateTrainingTaskConditionalProfile/, 'el perfil usa el cálculo científico derivado');
+assert.match(editor, /conditionalProfileSummary\.limitation/, 'la ayuda contextual expone la limitación actual');
 assert.match(editor, /subzoneInteractionIndicators=\{selectedSubzoneInteractionIndicators\}/, 'el lienzo recibe indicadores por subzona solo desde la selección');
 assert.match(editor, /conditionalProfileIndicators=\{selectedConditionalProfile\}/, 'el lienzo recibe el perfil solo desde la selección');
-assert.match(taskSection, /conditionalProfileEnabled taskType=\{draft\.taskType\} stageKeys=\{draft\.stageKeys\}/, 'el perfil recibe tipo y etapa existentes sin añadir datos al payload');
+assert.match(taskSection, /conditionalProfileEnabled taskType=\{draft\.taskType\} stageKeys=\{draft\.stageKeys\} exerciseRules=\{draft\.exerciseRules\}/, 'el perfil reutiliza tipo, etapa y reglas existentes sin añadir datos al payload');
 assert.match(editor, /resizeTrainingBoardMaterial/, 'el inspector permite cambiar el tamaño de los objetos del catálogo');
 assert.match(editor, /formatTrainingTaskMetricInputValue\(element\.width\)/, 'el ancho del preset se presenta con precisión limitada');
 assert.match(editor, /formatTrainingTaskMetricInputValue\(element\.height\)/, 'el alto del preset se presenta con precisión limitada');
@@ -101,9 +103,11 @@ assert.match(canvas, /fontSize=\{index === 0 \? '1\.38' : '1\.34'\}/, 'las etiqu
 assert.match(canvas, /subzoneLayout\.rows\.map/, 'el panel agrupado utiliza filas medidas sobre el contenido real');
 assert.match(canvas, /subzoneLayout\?\.mode === 'panel'/, 'las subdivisiones numerosas pueden usar el panel compacto');
 assert.match(canvas, /conditional-profile-\$\{element\.id\}/, 'el perfil se asocia al espacio seleccionado');
-assert.match(canvas, /getConditionalProfilePanelLayout/, 'el perfil calcula tamaño y texto para la ubicación externa');
-assert.match(canvas, /Barra: comparación de superficie, no porcentaje de carga/, 'las barras no se presentan como porcentajes de carga física');
-assert.match(canvas, /No medido por GPS/, 'el panel identifica que la orientación no proviene de GPS');
+assert.match(canvas, /getTrainingTaskConditionalProfilePanelLayout/, 'el perfil usa el layout compacto calculado');
+assert.match(canvas, /getTrainingTaskConditionalProfilePanelPlacement/, 'el panel reutiliza el posicionador externo del lienzo');
+assert.match(conditionalProfile, /Referencia espacial orientativa/, 'el modo alternativo muestra una referencia espacial');
+assert.match(conditionalProfile, /EII \$\{comparisonText\}/, 'la orientación espacial compara las referencias con el EII geométrico');
+assert.doesNotMatch(conditionalProfile.slice(conditionalProfile.indexOf('getTrainingTaskConditionalProfilePanelLayout')), /EIT:|equipos|porteros|comodines/, 'el panel condicional no repite métricas o composición de jugadores');
 assert.match(elements, /getInteractionLabelWidth/, 'las etiquetas y el panel ajustan su anchura al texto');
 assert.match(elements, /options\.scan/, 'el posicionador busca ubicaciones externas libres alrededor de cada zona');
 assert.match(canvas, /participantCountLabel\(interactionIndicators\.playerCount\)/, 'el panel global evita el plural incorrecto para un jugador');

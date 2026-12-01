@@ -153,7 +153,7 @@ const initialEditorState = (payload) => {
   return { parsed, scene: null };
 };
 
-export default function TrainingTaskBoardEditor({ payload = {}, onPayloadChange = null, readOnly = false, showEmpty = true, players = [], spaceWidthM = null, spaceLengthM = null, compact = false, viewportFit = false, conditionalProfileEnabled = false, taskType = '', stageKeys = [] }) {
+export default function TrainingTaskBoardEditor({ payload = {}, onPayloadChange = null, readOnly = false, showEmpty = true, players = [], spaceWidthM = null, spaceLengthM = null, compact = false, viewportFit = false, conditionalProfileEnabled = false, taskType = '', stageKeys = [], exerciseRules = '' }) {
   const [{ parsed, scene: initialScene }] = useState(() => initialEditorState(payload));
   const [scene, setScene] = useState(initialScene);
   const [hasPayload, setHasPayload] = useState(parsed.kind === 'v1');
@@ -194,6 +194,7 @@ export default function TrainingTaskBoardEditor({ payload = {}, onPayloadChange 
     ? calculateTrainingTaskConditionalProfile({
       taskType,
       stageKeys,
+      exerciseRules,
       space: selectedView,
       elements,
       interactionSummary,
@@ -242,10 +243,16 @@ export default function TrainingTaskBoardEditor({ payload = {}, onPayloadChange 
       <div role="dialog" aria-label="Referencias y condiciones del perfil condicional"
         className="absolute right-0 top-full z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-white/15 bg-[#071327] p-3 text-left shadow-2xl">
         <p className="text-[11px] font-black uppercase tracking-wide text-caudal-electric">
-          Orientativo · No medido por GPS
+          Referencias espaciales · No medido por GPS
         </p>
         <p className="mt-1 text-[10px] leading-4 text-slate-300">
-          Las referencias numéricas se limitan a tareas sénior compatibles. Las barras comparan m² por jugador de campo, no porcentajes de carga física.
+          En el modo compatible, las barras usan m² por jugador de campo y respetan las condiciones de cada referencia. Si tipo, categoría, formato o reglas no se confirman, comparan solo el EII geométrico con las superficies publicadas; no estiman demanda aplicable a la tarea ni porcentajes de carga.
+        </p>
+        {conditionalProfileSummary?.limitation ? <p className="mt-1 text-[10px] leading-4 text-amber-200">
+          Situación actual: {conditionalProfileSummary.limitation}
+        </p> : null}
+        <p className="mt-1 text-[10px] leading-4 text-slate-400">
+          Aceleraciones, frenadas y velocidad máxima no se calculan aquí.
         </p>
         <ul className="mt-2 grid gap-2">
           {TRAINING_TASK_CONDITIONAL_SOURCES.map((source) => (

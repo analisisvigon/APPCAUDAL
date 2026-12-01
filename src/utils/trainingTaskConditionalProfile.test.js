@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import {
   calculateTrainingTaskConditionalProfile,
+  getTrainingTaskConditionalProfilePanelLayout,
+  getTrainingTaskConditionalProfilePanelPlacement,
   TRAINING_TASK_CONDITIONAL_REFERENCES,
   TRAINING_TASK_CONDITIONAL_SOURCES,
 } from './trainingTaskConditionalProfile.js';
@@ -15,10 +17,16 @@ const summarize = (players, selectedSpace = space) => calculateTrainingTaskInter
   players,
   { x: 1, y: 1 },
 );
-const profile = (players, { taskType = 'possession_games', stageKeys = ['senior'], selectedSpace = space } = {}) => (
+const profile = (players, {
+  taskType = 'possession_games',
+  stageKeys = ['senior'],
+  exerciseRules = 'Juego libre sin restricciones adicionales.',
+  selectedSpace = space,
+} = {}) => (
   calculateTrainingTaskConditionalProfile({
     taskType,
     stageKeys,
+    exerciseRules,
     space: selectedSpace,
     elements: players,
     interactionSummary: summarize(players, selectedSpace),
@@ -85,13 +93,27 @@ assert.deepEqual(
 
 const unknownAge = profile(possessionPlayers, { stageKeys: [] });
 assert.equal(unknownAge.referencesApplicable, false, 'no aplica referencias de estudios adultos si la categoría es desconocida');
-assert.equal(unknownAge.spatialComparisons.length, 0);
+assert.equal(unknownAge.mode, 'spatial-orientation');
+assert.equal(unknownAge.spatialComparisons.length, 5, 'el modo espacial mantiene comparaciones sin atribuirles demanda física');
 assert.match(unknownAge.limitation, /adultos/);
 
 const unknownType = profile(possessionPlayers, { taskType: '' });
 assert.equal(unknownType.referencesApplicable, false, 'no infiere el formato a partir de los jugadores');
-assert.equal(unknownType.spatialComparisons.length, 0);
+assert.equal(unknownType.mode, 'spatial-orientation');
+assert.deepEqual(
+  unknownType.spatialComparisons.map(({ reference }) => reference),
+  [115, 187, 200, 325, 365],
+  'el formato desconocido compara el EII geométrico con cada referencia publicada',
+);
 assert.match(unknownType.limitation, /no se aplican referencias/);
+
+const unknownRules = profile(possessionPlayers, { exerciseRules: '' });
+assert.equal(unknownRules.referencesApplicable, false, 'sin reglas confirmadas no se extiende la evidencia');
+assert.equal(unknownRules.mode, 'spatial-orientation');
+assert.match(unknownRules.limitation, /reglas no están descritas/);
+
+const modifiedRules = profile(possessionPlayers, { exerciseRules: 'Se añade un comodín ofensivo y una regla de dos toques.' });
+assert.equal(modifiedRules.referencesApplicable, false, 'las reglas con comodines o restricciones no se clasifican como compatibles');
 
 const jokerPlayers = [
   ...possessionPlayers,
@@ -105,12 +127,13 @@ assert.equal(withJoker.playerCount, 7, 'el comodín se incluye y el entrenador s
 assert.equal(withJoker.fieldPlayerCount, 7);
 assert.equal(withJoker.neutralCount, 1);
 assert.equal(withJoker.referencesApplicable, false, 'la referencia no se extiende a formatos con comodines');
+assert.equal(withJoker.spatialComparisons.length, 5, 'los comodines conservan la comparación espacial sin aplicar evidencia');
 
 const noPlayers = profile([]);
 assert.equal(noPlayers.playerCount, 0);
 assert.equal(noPlayers.areaPerFieldPlayer, null);
 assert.equal(noPlayers.geometricEiiM2, null);
-assert.equal(noPlayers.spatialComparisons.length, 0);
+assert.equal(noPlayers.spatialComparisons.length, 5);
 assert.equal(noPlayers.maximumSpeed, 'No estimable');
 
 const rotatedSpace = {
@@ -141,11 +164,59 @@ const movedSummary = summarize([movedPlayer, ...possessionPlayers.slice(1)]);
 const movedProfile = calculateTrainingTaskConditionalProfile({
   taskType: 'possession_games',
   stageKeys: ['senior'],
+  exerciseRules: 'Juego libre sin restricciones adicionales.',
   space,
   elements: [movedPlayer, ...possessionPlayers.slice(1)],
   interactionSummary: movedSummary,
 });
 assert.equal(movedProfile.playerCount, 5, 'el perfil se recalcula al mover una ficha fuera del espacio');
+
+const compatibleLayout = getTrainingTaskConditionalProfilePanelLayout(possession, { width: 105, height: 60 }, 'es-ES');
+assert.equal(compatibleLayout.title.text, 'PERFIL CONDICIONAL');
+assert.equal(compatibleLayout.status.text, 'Referencia espacial orientativa');
+assert.match(compatibleLayout.eii.text, /100 m²\/jug\./);
+assert.equal(compatibleLayout.comparisons.length, 4);
+assert.ok(compatibleLayout.width <= 44 && compatibleLayout.height < 32, 'el panel compatible mantiene dimensiones compactas');
+assert.ok(compatibleLayout.comparisons.every((row, index, rows) => (
+  index === 0 || row.y + 1e-8 >= rows[index - 1].y + rows[index - 1].rowHeight
+)), 'las filas de referencias tienen espacios verticales no solapados');
+
+const orientationLayout = getTrainingTaskConditionalProfilePanelLayout(unknownType, { width: 105, height: 60 }, 'es-ES');
+assert.equal(orientationLayout.status.text, 'Referencia espacial orientativa');
+assert.match(orientationLayout.modeNote.text, /Comparación espacial; no predice demanda de esta tarea/);
+assert.match(orientationLayout.comparisons[0].text, /EII 100 \/ 115/);
+assert.equal(orientationLayout.comparisons.length, 5);
+assert.ok(orientationLayout.height < 34, 'el modo espacial mantiene un panel compacto');
+assert.ok(orientationLayout.modeNote.y < orientationLayout.eii.y);
+assert.ok(orientationLayout.comparisons[0].y > orientationLayout.eii.y);
+const noPlayerLayout = getTrainingTaskConditionalProfilePanelLayout(noPlayers, { width: 105, height: 60 }, 'es-ES');
+assert.equal(noPlayerLayout.eii.text, 'EII actual · —');
+assert.ok(noPlayerLayout.comparisons.every(({ progress }) => progress === 0), 'sin EII disponible, las barras no inventan una posición');
+
+const panelSpace = { ...space, x: 30, y: 20 };
+const panelBounds = { width: 105, height: 72 };
+const panelBlocker = { left: 24, top: 41.5, right: 60, bottom: 72 };
+const panelPlacement = getTrainingTaskConditionalProfilePanelPlacement(
+  panelSpace,
+  panelBounds,
+  compatibleLayout,
+  [panelBlocker],
+);
+assert.ok(panelPlacement?.clear, 'el panel encuentra una ubicación externa libre entre las alternativas');
+assert.equal(panelPlacement.placement, 'right', 'si debajo está ocupado, el panel se recoloca fuera del espacio');
+assert.ok(panelPlacement.x >= panelSpace.x + panelSpace.width);
+assert.ok(panelPlacement.x + panelPlacement.width <= panelBounds.width);
+assert.ok(panelPlacement.y + panelPlacement.height <= panelBounds.height);
+const orientationPlacement = getTrainingTaskConditionalProfilePanelPlacement(
+  panelSpace,
+  panelBounds,
+  orientationLayout,
+  [panelBlocker],
+);
+assert.ok(orientationPlacement?.clear, 'el panel orientativo también se recoloca en un espacio libre');
+assert.ok(orientationPlacement.x >= panelSpace.x + panelSpace.width);
+assert.ok(orientationPlacement.x + orientationPlacement.width <= panelBounds.width);
+assert.ok(orientationPlacement.y + orientationPlacement.height <= panelBounds.height);
 
 assert.deepEqual(
   TRAINING_TASK_CONDITIONAL_REFERENCES.speedExposureM2PerFieldPlayer.map(({ threshold }) => threshold),

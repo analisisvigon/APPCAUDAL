@@ -21,6 +21,10 @@ import {
 import { resolveTrainingTaskPlayerRef } from '../../utils/trainingTaskRoster';
 import TrainingTaskConditionalMaterialGraphic from './TrainingTaskConditionalMaterialGraphic';
 import {
+  getTrainingTaskConditionalProfilePanelLayout,
+  getTrainingTaskConditionalProfilePanelPlacement,
+} from '../../utils/trainingTaskConditionalProfile';
+import {
   getTrainingTaskBoardBounds,
   getTrainingTaskMeasurementDistance,
   readTrainingTaskMetricCalibration,
@@ -32,79 +36,6 @@ const TRACE_TYPES = new Set(['arrow', 'curved_arrow', 'dashed_arrow', 'double_ar
 const DRAW_TOOLS = new Set(['arrow', 'curved_arrow', 'dashed_arrow', 'line', 'dashed_line', 'zone']);
 const MEASURABLE_ELEMENT_TYPES = new Set(['participant', 'player', 'opponent', 'ball', 'cone', 'pole', 'mannequin', 'hoop', 'goal', 'mini_goal', 'block', 'conditional_material']);
 const participantCountLabel = (count) => `${count} ${count === 1 ? 'jugador' : 'jugadores'}`;
-const wrapProfileText = (text, maxCharacters) => {
-  const words = String(text).split(/\s+/);
-  const lines = [];
-  let line = '';
-  words.forEach((word) => {
-    if (line && `${line} ${word}`.length > maxCharacters) {
-      lines.push(line);
-      line = word;
-    } else line = line ? `${line} ${word}` : word;
-  });
-  if (line) lines.push(line);
-  return lines;
-};
-
-const getConditionalProfilePanelLayout = (profile, bounds, locale) => {
-  const area = formatTrainingTaskInteractionValue(profile.spaceAreaM2, locale);
-  const eii = profile.geometricEiiM2 === null
-    ? '—' : `${formatTrainingTaskInteractionValue(profile.geometricEiiM2, locale)} m²/jug.`;
-  const apf = profile.areaPerFieldPlayer === null
-    ? '—' : `${formatTrainingTaskInteractionValue(profile.areaPerFieldPlayer, locale)} m²/jug. campo`;
-  const teams = profile.teamCount ? `${profile.teamCount}` : '—';
-  const fixedRows = [
-    `EIT: ${area} m² · EII: ${eii}`,
-    `${participantCountLabel(profile.playerCount)} · ${profile.fieldPlayerCount} de campo · ${profile.goalkeeperCount} porteros · ${profile.neutralCount} comodines · ${teams} equipos`,
-    `Área por jugador de campo: ${apf}`,
-  ];
-  const comparisons = profile.spatialComparisons || [];
-  const guidanceRows = [
-    profile.accelerationsGuidance,
-    `Velocidad máxima: ${profile.maximumSpeed}`,
-    ...(profile.recommendations || []),
-  ].filter(Boolean);
-  const limitation = comparisons.length ? '' : profile.limitation;
-  const longestText = [
-    ...fixedRows,
-    ...guidanceRows,
-    limitation,
-    ...comparisons.map((comparison) => `${comparison.label} · ${comparison.comparator === 'more-than' ? '>' : ''}${comparison.reference} m²/jug.`),
-  ].filter(Boolean).reduce((longest, text) => Math.max(longest, text.length), 0);
-  const width = Math.min(bounds.width, Math.max(35, Math.min(58, longestText * .66 + 3.2)));
-  const maxCharacters = Math.max(24, Math.floor((width - 3.2) / .72));
-  const wrappedRows = fixedRows.flatMap((text) => wrapProfileText(text, maxCharacters));
-  const wrappedLimitation = limitation ? wrapProfileText(limitation, maxCharacters) : [];
-  const wrappedGuidance = guidanceRows.flatMap((text) => wrapProfileText(text, maxCharacters));
-  const comparisonRows = comparisons.map((comparison) => {
-    const target = `${comparison.comparator === 'more-than' ? '>' : ''}${formatTrainingTaskInteractionValue(comparison.reference, locale)}`;
-    const current = formatTrainingTaskInteractionValue(profile.areaPerFieldPlayer, locale);
-    return {
-      ...comparison,
-      label: `${comparison.label} · ${current} / ${target} m²/jug.`,
-      progress: Math.max(0, Math.min(1, profile.areaPerFieldPlayer / comparison.reference)),
-    };
-  });
-  const headerHeight = 5.2;
-  const textRowHeight = 1.95;
-  const comparisonRowHeight = 3.5;
-  const height = headerHeight +
-    wrappedRows.length * textRowHeight +
-    wrappedLimitation.length * textRowHeight +
-    comparisonRows.length * comparisonRowHeight +
-    wrappedGuidance.length * textRowHeight +
-    (comparisonRows.length ? 1.6 : 0) +
-    1.4;
-  return {
-    width,
-    height: Math.min(bounds.height, height),
-    fixedRows: wrappedRows,
-    limitationRows: wrappedLimitation,
-    guidanceRows: wrappedGuidance,
-    comparisons: comparisonRows,
-    title: `Perfil condicional. Orientativo, no medido por GPS. EIT ${area} metros cuadrados. EII ${eii}. ${participantCountLabel(profile.playerCount)}.`,
-  };
-};
 const snapValue = (value, snap, calibration) => snap
   ? calibration ? snapTrainingTaskMetricValue(value, calibration) : Math.round(value / 4) * 4
   : value;
@@ -249,10 +180,10 @@ export default function TrainingTaskDiagramCanvas({ elements = [], pitchType = '
       ? getTrainingTaskExternalBoxPlacement(element, bounds, { width: 30, height: 9.8 }, obstacles)
       : null;
     const profileLayout = profile
-      ? getConditionalProfilePanelLayout(profile, bounds, metricLocale)
+      ? getTrainingTaskConditionalProfilePanelLayout(profile, bounds, metricLocale)
       : null;
     const profilePlacement = profileLayout
-      ? getTrainingTaskExternalBoxPlacement(element, bounds, profileLayout, [
+      ? getTrainingTaskConditionalProfilePanelPlacement(element, bounds, profileLayout, [
         ...obstacles,
         ...(globalPlacement ? [{
           left: globalPlacement.x,
@@ -300,63 +231,55 @@ export default function TrainingTaskDiagramCanvas({ elements = [], pitchType = '
         </text>
       </g> : null}
       {profilePlacement && profileLayout ? <g key={`conditional-profile-${element.id}`}
-        pointerEvents="none" aria-label={profileLayout.title}>
+        pointerEvents="none" aria-label={`${profileLayout.title.text}. EII ${profileLayout.eii.text}.`}>
         <rect x={profilePlacement.x} y={profilePlacement.y}
           width={profilePlacement.width} height={profilePlacement.height}
           rx=".9" fill="#071526" fillOpacity=".98" stroke="#f59e0b" strokeWidth=".32" />
-        <text x={profilePlacement.x + 1.1} y={profilePlacement.y + 1.9}
-          fontSize="1.32" fontWeight="900" letterSpacing=".1" fill="#fde68a">
-          PERFIL CONDICIONAL
+        <text x={profilePlacement.x + 1} y={profilePlacement.y + profileLayout.title.y}
+          fontSize="1.3" fontWeight="900" letterSpacing=".1" fill="#fde68a">
+          {profileLayout.title.text}
         </text>
-        <text x={profilePlacement.x + 1.1} y={profilePlacement.y + 3.65}
-          fontSize="1.05" fontWeight="800" fill="#fbbf24">
-          Orientativo · No medido por GPS
+        <text x={profilePlacement.x + 1} y={profilePlacement.y + profileLayout.status.y}
+          fontSize=".98" fontWeight="750" fill="#fbbf24">
+          {profileLayout.status.text}
         </text>
-        {profileLayout.fixedRows.map((line, index) => <text key={`profile-summary-${index}`}
-          x={profilePlacement.x + 1.1}
-          y={profilePlacement.y + 5.85 + (index + 1) * 1.85}
-          fontSize="1.08" fontWeight={index === 0 ? '800' : '650'} fill="#f8fafc">
-          {line}
-        </text>)}
+        {profileLayout.modeNote ? <text x={profilePlacement.x + 1}
+          y={profilePlacement.y + profileLayout.modeNote.y}
+          fontSize=".92" fontWeight="650" fill="#fcd34d">
+          {profileLayout.modeNote.text}
+        </text> : null}
         {profileLayout.comparisons.map((comparison, index) => {
-          const rowTop = profilePlacement.y + 5.85 +
-            profileLayout.fixedRows.length * 1.85 + index * 3.4;
-          const trackWidth = Math.max(1, profilePlacement.width - 2.2);
+          const rowTop = profilePlacement.y + comparison.y;
+          const trackWidth = Math.max(1, profilePlacement.width - 2);
           return <g key={`profile-reference-${comparison.key}`}>
-            <text x={profilePlacement.x + 1.1} y={rowTop + 1.1}
-              fontSize="1.04" fontWeight="750" fill="#d1fae5">
-              {comparison.label}
+            <text x={profilePlacement.x + 1} y={rowTop + 1.03}
+              fontSize=".98" fontWeight="700" fill="#e2e8f0">
+              {comparison.text}
             </text>
-            <rect x={profilePlacement.x + 1.1} y={rowTop + 1.55}
-              width={trackWidth} height=".55" rx=".28" fill="#334155" />
-            <rect x={profilePlacement.x + 1.1} y={rowTop + 1.55}
-              width={Math.max(.25, trackWidth * comparison.progress)} height=".55"
-              rx=".28" fill="#34d399" />
+            <rect x={profilePlacement.x + 1} y={rowTop + 1.43}
+              width={trackWidth} height=".42" rx=".21" fill="#334155" />
+            {comparison.progress > 0 ? <rect x={profilePlacement.x + 1}
+              y={rowTop + 1.43} width={trackWidth * comparison.progress}
+              height=".42" rx=".21" fill="#34d399" /> : null}
           </g>;
         })}
-        {profileLayout.comparisons.length ? <text x={profilePlacement.x + 1.1}
-          y={profilePlacement.y + 5.85 + profileLayout.fixedRows.length * 1.85 +
-            profileLayout.comparisons.length * 3.4 + .25}
-          fontSize=".92" fontWeight="650" fill="#94a3b8">
-          Barra: comparación de superficie, no porcentaje de carga
-        </text> : null}
-        {profileLayout.limitationRows.map((line, index) => <text key={`profile-limitation-${index}`}
-          x={profilePlacement.x + 1.1}
-          y={profilePlacement.y + 5.85 + profileLayout.fixedRows.length * 1.85 +
-            profileLayout.comparisons.length * 3.4 + index * 1.8}
-          fontSize="1.02" fontWeight="650" fill="#fcd34d">
-          {line}
-        </text>)}
-        {profileLayout.guidanceRows.map((line, index) => <text key={`profile-guidance-${index}`}
-          x={profilePlacement.x + 1.1}
-          y={profilePlacement.y + 5.85 + profileLayout.fixedRows.length * 1.85 +
-            profileLayout.comparisons.length * 3.4 +
-            profileLayout.limitationRows.length * 1.8 +
-            (profileLayout.comparisons.length ? 1.7 : 0) +
-            (index + 1) * 1.8}
-          fontSize="1.02" fontWeight={index === 0 ? '700' : '600'}
-          fill={index === 0 ? '#e2e8f0' : '#cbd5e1'}>
-          {line}
+        <text x={profilePlacement.x + 1} y={profilePlacement.y + profileLayout.eii.y}
+          fontSize="1.1" fontWeight="850" fill="#fff">
+          {profileLayout.eii.text}
+        </text>
+        <text x={profilePlacement.x + 1} y={profilePlacement.y + profileLayout.acceleration.y}
+          fontSize=".96" fontWeight="650" fill="#cbd5e1">
+          {profileLayout.acceleration.text}
+        </text>
+        <text x={profilePlacement.x + 1} y={profilePlacement.y + profileLayout.maximumSpeed.y}
+          fontSize=".96" fontWeight="650" fill="#cbd5e1">
+          {profileLayout.maximumSpeed.text}
+        </text>
+        {profileLayout.recommendations.map((recommendation, index) => <text
+          key={`profile-guidance-${index}`}
+          x={profilePlacement.x + 1} y={profilePlacement.y + recommendation.y}
+          fontSize=".94" fontWeight="700" fill="#fcd34d">
+          {recommendation.text}
         </text>)}
       </g> : null}
       {subzoneLayout?.mode === 'individual' ? subzoneLayout.placements.map(({ zoneId, placement, lines }) => {

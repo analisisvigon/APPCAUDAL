@@ -1,4 +1,6 @@
 import {
+  formatTrainingTaskInteractionValue,
+  getTrainingTaskExternalBoxPlacement,
   getTrainingTaskInteractionPlayers,
   getTrainingTaskSpaceMembership,
 } from './trainingTaskBoardElements.js';
@@ -44,6 +46,7 @@ const SENIOR_STAGE = 'senior';
 const POSSESSION_TASK_TYPE = 'possession_games';
 const REDUCED_GAME_TASK_TYPE = 'small_sided_games';
 const SUPPORTED_TASK_TYPES = new Set([POSSESSION_TASK_TYPE, REDUCED_GAME_TASK_TYPE]);
+const UNSUPPORTED_RULE_TERMS = /\b(?:comodin(?:es)?|joker(?:s)?|superioridad|inferioridad|ventaja|desventaja|toques?|restriccion(?:es)?|limite(?:s)?|zona condicionada|bonus)\b/;
 
 const getParticipantTeam = (player) => (
   typeof player?.teamKey === 'string' ? player.teamKey.trim() : ''
@@ -82,7 +85,17 @@ const isSeniorOnly = (stageKeys) => (
   Array.isArray(stageKeys) && stageKeys.length === 1 && stageKeys[0] === SENIOR_STAGE
 );
 
-const classifyFormat = (taskType, composition) => {
+const normalizeRulesText = (rulesText) => (
+  String(rulesText || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\bsin\s+(?:ningun[oa]?|los|las|un|una)?\s*(?:comodin(?:es)?|joker(?:s)?|restriccion(?:es)?|limite(?:s)?)\b/g, '')
+);
+
+const classifyFormat = (taskType, composition, rulesText) => {
+  const normalizedRules = normalizeRulesText(rulesText);
+  if (!normalizedRules.trim() || UNSUPPORTED_RULE_TERMS.test(normalizedRules)) return null;
   if (composition.neutralCount || composition.teamKeys.length !== 2) return null;
   const [firstTeam, secondTeam] = composition.teamKeys;
   const firstCount = composition.fieldPlayersByTeam.get(firstTeam) || 0;
@@ -111,12 +124,19 @@ const classifyFormat = (taskType, composition) => {
   return null;
 };
 
-const getFormatLimitation = ({ taskType, format, seniorOnly }) => {
+const getFormatLimitation = ({ taskType, format, seniorOnly, rulesText }) => {
   if (!SUPPORTED_TASK_TYPES.has(taskType)) {
     return 'Tipo o formato no identificable como posesión o juego reducido compatible; no se aplican referencias espaciales.';
   }
   if (!seniorOnly) {
     return 'Las referencias numéricas proceden de estudios en adultos; solo se aplican cuando la tarea está marcada exclusivamente como sénior.';
+  }
+  const normalizedRules = normalizeRulesText(rulesText);
+  if (!normalizedRules.trim()) {
+    return 'Las reglas no están descritas; las referencias se muestran solo como comparación espacial.';
+  }
+  if (UNSUPPORTED_RULE_TERMS.test(normalizedRules)) {
+    return 'Las reglas incluyen comodines, restricciones o condiciones que impiden confirmar la compatibilidad; se muestran solo comparaciones espaciales.';
   }
   if (!format) {
     return 'La distribución colocada no coincide con los formatos estudiados; no se aplican referencias numéricas.';
@@ -151,9 +171,123 @@ const getSpatialComparisons = (format, areaPerFieldPlayer) => {
   ];
 };
 
+const getSpatialOrientationComparisons = () => [
+  {
+    key: 'total-distance-possession',
+    label: 'Distancia total · posesión sin porteros',
+    reference: TRAINING_TASK_CONDITIONAL_REFERENCES.totalDistanceM2PerFieldPlayer.possessionWithoutGoalkeepers,
+    comparator: 'around',
+  },
+  {
+    key: 'total-distance-goalkeepers',
+    label: 'Distancia total · juego con porteros',
+    reference: TRAINING_TASK_CONDITIONAL_REFERENCES.totalDistanceM2PerFieldPlayer.reducedGamesWithGoalkeepers,
+    comparator: 'around',
+  },
+  ...TRAINING_TASK_CONDITIONAL_REFERENCES.speedExposureM2PerFieldPlayer.map((reference) => ({
+    ...reference,
+    reference: reference.threshold,
+    comparator: reference.comparator || 'around',
+  })),
+];
+
+export const getTrainingTaskConditionalProfilePanelLayout = (
+  profile,
+  bounds,
+  locale = 'es-ES',
+) => {
+  if (!profile || !bounds) return null;
+  const isCompatible = profile.mode === 'reference-compatible';
+  const comparisonValue = isCompatible
+    ? profile.areaPerFieldPlayer
+    : profile.geometricEiiM2;
+  const comparisonText = comparisonValue === null
+    ? '—' : formatTrainingTaskInteractionValue(comparisonValue, locale);
+  const eiiText = profile.geometricEiiM2 === null
+    ? '—' : `${formatTrainingTaskInteractionValue(profile.geometricEiiM2, locale)} m²/jug.`;
+  const comparisons = (profile.spatialComparisons || []).map((comparison) => {
+    const target = `${comparison.comparator === 'more-than' ? '>' : ''}${formatTrainingTaskInteractionValue(comparison.reference, locale)}`;
+    return {
+      ...comparison,
+      text: isCompatible
+        ? `${comparison.label} · ${comparisonText} / ${target} m²/jug.`
+        : `${comparison.label} · EII ${comparisonText} / ${target} m²/jug.`,
+      progress: comparisonValue === null
+        ? 0
+        : Math.max(0, Math.min(1, comparisonValue / comparison.reference)),
+    };
+  });
+  const status = 'Referencia espacial orientativa';
+  const modeNote = isCompatible
+    ? ''
+    : 'Comparación espacial; no predice demanda de esta tarea';
+  const acceleration = 'Aceleraciones/frenadas · No estimable; reglas/formato influyen';
+  const maximumSpeed = `Velocidad máxima · ${profile.maximumSpeed || 'No estimable'}`;
+  const recommendations = [
+    'Más espacio/jugador: ampliar zona o reducir jugadores',
+    'Más densidad: reducir zona según objetivo',
+  ];
+  const longestText = [
+    status,
+    modeNote,
+    `EII actual · ${eiiText}`,
+    ...comparisons.map(({ text }) => text),
+    acceleration,
+    maximumSpeed,
+    ...recommendations,
+  ].reduce((longest, text) => Math.max(longest, text.length), 0);
+  const width = Math.min(
+    Number(bounds.width) || 44,
+    Math.max(34, Math.min(44, longestText * .62 + 3)),
+  );
+  const titleY = 2;
+  const statusY = 3.8;
+  const modeNoteY = modeNote ? 5.3 : null;
+  const verticalOffset = modeNote ? 1.5 : 0;
+  const eiiY = 6 + verticalOffset;
+  const comparisonsStartY = 7.2 + verticalOffset;
+  const comparisonRowHeight = 2.45;
+  const afterComparisonsY = comparisonsStartY + comparisons.length * comparisonRowHeight;
+  const accelerationY = afterComparisonsY + 1;
+  const maximumSpeedY = accelerationY + 1.55;
+  const recommendationsY = maximumSpeedY + 1.6;
+  const recommendationsLineHeight = 1.5;
+  const height = recommendationsY +
+    recommendations.length * recommendationsLineHeight + .9;
+  return {
+    width,
+    height: Math.min(Number(bounds.height) || height, height),
+    title: { text: 'PERFIL CONDICIONAL', y: titleY },
+    status: { text: status, y: statusY },
+    modeNote: modeNote ? { text: modeNote, y: modeNoteY } : null,
+    eii: { text: `EII actual · ${eiiText}`, y: eiiY },
+    comparisons: comparisons.map((comparison, index) => ({
+      ...comparison,
+      y: comparisonsStartY + index * comparisonRowHeight,
+      rowHeight: comparisonRowHeight,
+    })),
+    acceleration: { text: acceleration, y: accelerationY },
+    maximumSpeed: { text: maximumSpeed, y: maximumSpeedY },
+    recommendations: recommendations.map((text, index) => ({
+      text,
+      y: recommendationsY + index * recommendationsLineHeight,
+    })),
+  };
+};
+
+export const getTrainingTaskConditionalProfilePanelPlacement = (
+  space,
+  bounds,
+  layout,
+  obstacles = [],
+) => layout
+  ? getTrainingTaskExternalBoxPlacement(space, bounds, layout, obstacles)
+  : null;
+
 export const calculateTrainingTaskConditionalProfile = ({
   taskType = '',
   stageKeys = [],
+  exerciseRules = '',
   space = null,
   elements = [],
   interactionSummary = null,
@@ -169,12 +303,14 @@ export const calculateTrainingTaskConditionalProfile = ({
   const areaPerFieldPlayer = composition.fieldPlayerCount > 0
     ? spaceAreaM2 / composition.fieldPlayerCount : null;
   const seniorOnly = isSeniorOnly(stageKeys);
-  const format = classifyFormat(taskType, composition);
-  const referencesApplicable = seniorOnly && format !== null;
+  const normalizedRules = normalizeRulesText(exerciseRules);
+  const rulesConfirmed = Boolean(normalizedRules.trim()) && !UNSUPPORTED_RULE_TERMS.test(normalizedRules);
+  const format = classifyFormat(taskType, composition, exerciseRules);
+  const referencesApplicable = seniorOnly && rulesConfirmed && format !== null;
+  const mode = referencesApplicable ? 'reference-compatible' : 'spatial-orientation';
   const spatialComparisons = referencesApplicable
     ? getSpatialComparisons(format, areaPerFieldPlayer)
-    : [];
-  const supportedTaskType = SUPPORTED_TASK_TYPES.has(taskType);
+    : getSpatialOrientationComparisons();
 
   return {
     spaceAreaM2,
@@ -186,17 +322,11 @@ export const calculateTrainingTaskConditionalProfile = ({
     areaPerFieldPlayer,
     geometricEiiM2: global.eii,
     format,
+    mode,
     referencesApplicable,
-    limitation: getFormatLimitation({ taskType, format, seniorOnly }),
+    rulesConfirmed,
+    limitation: getFormatLimitation({ taskType, format, seniorOnly, rulesText: exerciseRules }),
     spatialComparisons,
-    accelerationsGuidance: supportedTaskType
-      ? 'El tamaño por sí solo no permite inferir el número de aceleraciones o frenadas; las reglas y el formato también influyen.'
-      : '',
-    recommendations: supportedTaskType ? [
-      'Para aumentar el espacio por jugador, amplía la zona o reduce jugadores.',
-      'Para buscar más densidad de interacción, reduce la zona; depende del objetivo.',
-      'Para facilitar carreras largas, habilita recorridos amplios y reglas que las permitan.',
-    ] : [],
     maximumSpeed: 'No estimable',
   };
 };
