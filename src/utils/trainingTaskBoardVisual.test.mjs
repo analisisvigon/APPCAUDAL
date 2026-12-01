@@ -11,6 +11,7 @@ const sessionPrint = await readFile(new URL('../components/training/PlannedSessi
 const libraryPrint = await readFile(new URL('../components/training/TrainingTaskBatchPrint.jsx', import.meta.url), 'utf8');
 const elements = await readFile(new URL('./trainingTaskBoardElements.js', import.meta.url), 'utf8');
 const conditionalProfile = await readFile(new URL('./trainingTaskConditionalProfile.js', import.meta.url), 'utf8');
+const externalLoad = await readFile(new URL('./trainingTaskExternalLoad.js', import.meta.url), 'utf8');
 const css = await readFile(new URL('../index.css', import.meta.url), 'utf8');
 
 assert.match(canvas, /fill=\{monochrome \? '#ffffff' : '#176b3a'\}/, 'terreno con cesped propio o blanco para impresion');
@@ -58,6 +59,9 @@ assert.match(editor, /useState\('coach'\)/, 'el perfil inicia en modo Entrenador
 assert.match(editor, /aria-label="Modo del perfil condicional"/, 'el selector de modo está dentro del panel');
 assert.match(editor, /aria-label="Objetivo de entrenamiento"/, 'el objetivo es opcional y se elige con botones');
 assert.match(editor, /conditionalProfileMode === 'advanced'/, 'el modo avanzado conserva su panel en el lienzo');
+assert.match(editor, /mode === 'coach' \?[\s\S]*?ConditionalProfileExternalLoad/, 'la carga externa estimada se integra en la rama del modo avanzado');
+assert.match(editor, /<summary[^>]*>Carga externa estimada<\/summary>/, 'la carga estimada se muestra en un apartado desplegable');
+assert.match(editor, /getTrainingTaskExternalLoadAssessment/, 'el editor usa el cálculo derivado de carga externa');
 assert.match(editor, /TRAINING_TASK_CONDITIONAL_GOALS\.map/, 'Entrenador muestra objetivos sin añadir otro interruptor de barra');
 assert.match(editor, /TRAINING_TASK_CONDITIONAL_SOURCES\.map/, 'el icono informativo muestra las referencias científicas');
 assert.match(editor, /\(showInteractionIndicators \|\| showSubzoneInteractionIndicators \|\| showConditionalProfile\)/, 'los indicadores comparten el cálculo derivado sin acoplar los controles');
@@ -69,6 +73,12 @@ assert.match(editor, /Superar una referencia tampoco garantiza exposición real/
 assert.match(editor, /subzoneInteractionIndicators=\{selectedSubzoneInteractionIndicators\}/, 'el lienzo recibe indicadores por subzona solo desde la selección');
 assert.match(editor, /conditionalProfileIndicators=\{selectedConditionalProfile\}/, 'el lienzo recibe el perfil solo desde la selección');
 assert.match(taskSection, /conditionalProfileEnabled taskType=\{draft\.taskType\} stageKeys=\{draft\.stageKeys\} exerciseRules=\{draft\.exerciseRules\}/, 'el perfil reutiliza tipo, etapa y reglas existentes sin añadir datos al payload');
+assert.match(taskSection, /seriesCount=\{draft\.seriesCount\} minutesPerSeries=\{draft\.minutesPerSeries\}/, 'el perfil reutiliza los tiempos por serie existentes');
+assert.match(externalLoad, /Modelo PF V1 — adaptación de Sangnier et al\./);
+assert.match(externalLoad, /Math\.log\(x\)/, 'las ecuaciones logarítmicas usan logaritmo natural');
+assert.match(externalLoad, /totalWorkMinutes/, 'la estimación acumulada se basa en tiempo de trabajo en minutos');
+assert.match(externalLoad, /densityRangeM2PerParticipant/);
+assert.match(externalLoad, /rSquared: 0\.347/, 'se conserva el R² de desaceleraciones publicado');
 assert.match(editor, /resizeTrainingBoardMaterial/, 'el inspector permite cambiar el tamaño de los objetos del catálogo');
 assert.match(editor, /formatTrainingTaskMetricInputValue\(element\.width\)/, 'el ancho del preset se presenta con precisión limitada');
 assert.match(editor, /formatTrainingTaskMetricInputValue\(element\.height\)/, 'el alto del preset se presenta con precisión limitada');

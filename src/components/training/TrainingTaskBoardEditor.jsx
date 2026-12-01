@@ -78,6 +78,10 @@ import {
   TRAINING_TASK_CONDITIONAL_GOALS,
   TRAINING_TASK_CONDITIONAL_SOURCES,
 } from '../../utils/trainingTaskConditionalProfile';
+import {
+  getTrainingTaskExternalLoadAssessment,
+  TRAINING_TASK_EXTERNAL_LOAD_MODEL,
+} from '../../utils/trainingTaskExternalLoad';
 
 const buttonClass = 'min-h-10 rounded-xl bg-white/[0.07] px-3 text-[11px] font-black text-slate-200 outline-none hover:bg-white/[0.12] focus-visible:ring-2 focus-visible:ring-caudal-electric disabled:opacity-35';
 const inputClass = 'min-h-10 rounded-xl border border-white/10 bg-white px-3 text-xs font-bold text-slate-950 outline-none focus:ring-2 focus:ring-caudal-electric';
@@ -93,6 +97,7 @@ function ConditionalProfileReservedPanel({
   onGoalChange,
   coachView,
   advancedLayout,
+  externalLoadAssessment,
 }) {
   if (!profile) return null;
   const modes = [
@@ -134,7 +139,10 @@ function ConditionalProfileReservedPanel({
           {coachView.proposal.placementNote ? <p className="mt-1 text-[10px] leading-4 text-slate-400">{coachView.proposal.placementNote}</p> : null}
         </div> : null}
       </> : null}
-    </> : advancedLayout ? <ConditionalProfileAdvancedPanel layout={advancedLayout} /> : null}
+    </> : <>
+      {advancedLayout ? <ConditionalProfileAdvancedPanel layout={advancedLayout} /> : null}
+      <ConditionalProfileExternalLoad assessment={externalLoadAssessment} />
+    </>}
   </section>;
 }
 
@@ -156,6 +164,77 @@ function ConditionalProfileAdvancedPanel({ layout }) {
     {layout.recommendations.map((recommendation) => <p key={recommendation.text}
       className="mt-1 text-[11px] font-bold leading-4 text-amber-100">{recommendation.text}</p>)}
   </>;
+}
+
+function ConditionalProfileExternalLoad({ assessment }) {
+  if (!assessment) return null;
+  const locale = getTrainingTaskMetricLocale();
+  const formatMetric = (value) => Number.isFinite(value)
+    ? formatTrainingTaskMetricValue(value, 2, locale) : '—';
+  const dimensions = assessment.dimensions
+    ? `${formatMetric(assessment.dimensions.widthM)} × ${formatMetric(assessment.dimensions.lengthM)} m`
+    : '—';
+  const workTime = assessment.totalWorkMinutes !== null
+    ? `${assessment.seriesCount} × ${assessment.minutesPerSeries} min = ${assessment.totalWorkMinutes} min`
+    : assessment.hasTemporalInput ? 'Datos incompletos' : 'No indicado';
+  const timeNote = assessment.totalWorkMinutes === null
+    ? 'Sin series y minutos por serie válidos: solo se muestran estimaciones por minuto.'
+    : assessment.temporalBasis === 'eight-minute-series'
+      ? 'Series de 8 min, duración estudiada. La acumulación entre series supone intensidad constante.'
+      : 'Extrapolación temporal respecto a series de 8 min; multiplicar las tasas por T supone intensidad constante.';
+
+  const getMetricValue = (metric) => {
+    if (assessment.status === 'not-applicable') return 'No aplicable';
+    if (assessment.status === 'outside-range') return 'No estimable en este rango';
+    if (assessment.status !== 'estimated') return 'No estimable';
+    if (metric.status === 'not-estimable') return 'No estimable en este rango';
+    if (assessment.totalWorkMinutes === null) {
+      return metric.perMinuteEstimate === null
+        ? 'No estimable en este rango'
+        : `${formatMetric(metric.perMinuteEstimate)} ${metric.rateUnit}`;
+    }
+    return metric.perPlayerEstimate === null
+      ? 'No estimable en este rango'
+      : `${formatMetric(metric.perPlayerEstimate)} ${metric.cumulativeUnit}`;
+  };
+
+  return <details className="mt-3 rounded-xl border border-amber-200/20 bg-black/20">
+    <summary className="cursor-pointer px-3 py-2 text-[11px] font-black text-amber-100">Carga externa estimada</summary>
+    <div className="grid gap-2 px-3 pb-3">
+      <p className="text-[10px] font-bold text-amber-200">{TRAINING_TASK_EXTERNAL_LOAD_MODEL.version}</p>
+      <p className="text-[10px] font-bold text-slate-200">Estimación por jugador · No medida por GPS</p>
+      <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-[10px]">
+        <dt className="text-slate-400">Dimensiones</dt><dd className="text-right font-bold text-white">{dimensions}</dd>
+        <dt className="text-slate-400">Participantes</dt><dd className="text-right font-bold text-white">{assessment.participantCount ?? '—'}</dd>
+        <dt className="text-slate-400">X · m²/participante</dt><dd className="text-right font-bold text-white">{formatMetric(assessment.surfacePerParticipantM2)}</dd>
+        <dt className="text-slate-400">Trabajo (sin pausas)</dt><dd className="text-right font-bold text-white">{workTime}</dd>
+      </dl>
+      <p className="text-[10px] leading-4 text-slate-300">{assessment.message}</p>
+      <p className="text-[10px] leading-4 text-slate-400">{timeNote}</p>
+      <ul className="grid gap-1.5 sm:grid-cols-2">
+        {assessment.metrics.map((metric) => <li key={metric.key} className="rounded-lg border border-white/[0.06] bg-white/[0.03] p-2">
+          <p className="text-[10px] font-bold leading-4 text-slate-200">{metric.label}</p>
+          <p className="mt-0.5 text-[11px] font-black leading-4 text-white">{getMetricValue(metric)}</p>
+        </li>)}
+      </ul>
+      <details className="rounded-lg border border-white/[0.06] px-2 py-1.5">
+        <summary className="cursor-pointer text-[10px] font-bold text-slate-300">Ecuaciones, fuente y límites</summary>
+        <div className="mt-2 grid gap-2 text-[10px] leading-4 text-slate-400">
+          <p><a href={TRAINING_TASK_EXTERNAL_LOAD_MODEL.doi} target="_blank" rel="noreferrer" className="font-bold text-amber-200 underline">{TRAINING_TASK_EXTERNAL_LOAD_MODEL.citation}</a></p>
+          <p>Los coeficientes de V1 proceden del Excel del preparador físico. Algunas transcripciones de la tabla 1 difieren; esta adaptación no se presenta como reproducción exacta de las ecuaciones publicadas.</p>
+          <p>X = superficie métrica del espacio dividida entre {TRAINING_TASK_EXTERNAL_LOAD_MODEL.participantDenominator.toLowerCase()} No se aplica la exclusión de porteros de Riboli. El intervalo estudiado es {TRAINING_TASK_EXTERNAL_LOAD_MODEL.densityRangeM2PerParticipant.minimum}–{TRAINING_TASK_EXTERNAL_LOAD_MODEL.densityRangeM2PerParticipant.maximum} m²/participante.</p>
+          <p>Aplicación automática solo en tareas sénior con formato y reglas compatibles. La categoría sénior no confirma por sí sola el nivel profesional. La referencia de 21 km/h es propia de este modelo y no equivale a HSR, VHSR o sprint de otros estudios.</p>
+          <p>R² publicados en el estudio original, no porcentaje de acierto individual ni validación independiente de esta adaptación:</p>
+          <ul className="grid gap-0.5">
+            {TRAINING_TASK_EXTERNAL_LOAD_MODEL.metrics.map((metric) => <li key={metric.key}>
+              {metric.label}: {metric.equation} · R² = {metric.rSquared.toFixed(3)}
+            </li>)}
+          </ul>
+          <p>Las ecuaciones de aceleraciones y desaceleraciones tienen menor capacidad explicativa en el estudio original. Secuencias de referencia: 8 min; fuera de esa duración, acumular tasas × T supone intensidad constante. Las recuperaciones se excluyen.</p>
+        </div>
+      </details>
+    </div>
+  </details>;
 }
 
 function ElementProperties({ element, players = [], space = null, board = null, conditionalProfile = null, onChange, onDuplicate, onDelete }) {
@@ -233,7 +312,7 @@ const initialEditorState = (payload) => {
   return { parsed, scene: null };
 };
 
-export default function TrainingTaskBoardEditor({ payload = {}, onPayloadChange = null, readOnly = false, showEmpty = true, players = [], spaceWidthM = null, spaceLengthM = null, compact = false, viewportFit = false, conditionalProfileEnabled = false, taskType = '', stageKeys = [], exerciseRules = '' }) {
+export default function TrainingTaskBoardEditor({ payload = {}, onPayloadChange = null, readOnly = false, showEmpty = true, players = [], spaceWidthM = null, spaceLengthM = null, compact = false, viewportFit = false, conditionalProfileEnabled = false, taskType = '', stageKeys = [], exerciseRules = '', seriesCount = null, minutesPerSeries = null }) {
   const [{ parsed, scene: initialScene }] = useState(() => initialEditorState(payload));
   const [scene, setScene] = useState(initialScene);
   const [hasPayload, setHasPayload] = useState(parsed.kind === 'v1');
@@ -326,6 +405,18 @@ export default function TrainingTaskBoardEditor({ payload = {}, onPayloadChange 
       locale: getTrainingTaskMetricLocale(),
     })
     : null;
+  const conditionalProfileExternalLoad = conditionalProfileSummary &&
+    conditionalProfileMode === 'advanced'
+    ? getTrainingTaskExternalLoadAssessment({
+      profile: conditionalProfileSummary,
+      stageKeys,
+      exerciseRules,
+      widthM: Number(selectedView?.width) * Number(interactionMetricScale?.x),
+      lengthM: Number(selectedView?.height) * Number(interactionMetricScale?.y),
+      seriesCount,
+      minutesPerSeries,
+    })
+    : null;
   const selectedConditionalProfile = conditionalProfileSummary && conditionalProfileMode === 'advanced'
     ? { spaceId: selectedView.id, ...conditionalProfileSummary }
     : null;
@@ -338,6 +429,7 @@ export default function TrainingTaskBoardEditor({ payload = {}, onPayloadChange 
       onGoalChange: setConditionalProfileGoal,
       coachView: conditionalProfileCoachView,
       advancedLayout: conditionalProfileFallbackLayout,
+      externalLoadAssessment: conditionalProfileExternalLoad,
     }
     : null;
   const interactionToggle = (

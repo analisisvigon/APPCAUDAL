@@ -9,6 +9,11 @@ import {
   TRAINING_TASK_CONDITIONAL_SOURCES,
 } from './trainingTaskConditionalProfile.js';
 import { calculateTrainingTaskInteractionSummary } from './trainingTaskBoardElements.js';
+import {
+  calculateTrainingTaskExternalLoadMetrics,
+  getTrainingTaskExternalLoadAssessment,
+  TRAINING_TASK_EXTERNAL_LOAD_MODEL,
+} from './trainingTaskExternalLoad.js';
 
 const space = { id: 'space', type: 'zone', x: 0, y: 0, width: 30, height: 20 };
 const player = (id, x, y, teamKey, role = 'player') => ({
@@ -434,4 +439,208 @@ assert.deepEqual(
   [200, 325, 365],
 );
 assert.equal(TRAINING_TASK_CONDITIONAL_SOURCES.length, 3);
+
+const expectedExcelMetrics = [
+  951.532062372354,
+  187.2440371684432,
+  7.151999999999999,
+  0.40800000000000003,
+  61.91588621285035,
+  8.387875758610354,
+  55.824057795812166,
+  4.322027672034613,
+];
+const excelCaseOne = calculateTrainingTaskExternalLoadMetrics({
+  surfacePerParticipantM2: 80,
+  totalWorkMinutes: 12,
+});
+assert.equal(excelCaseOne.status, 'estimated');
+excelCaseOne.metrics.forEach((metric, index) => {
+  assert.ok(Math.abs(metric.perPlayerEstimate - expectedExcelMetrics[index]) < 1e-10, `${metric.key} reproduces Excel case 1`);
+});
+const excelCaseTwo = calculateTrainingTaskExternalLoadMetrics({
+  surfacePerParticipantM2: 1520 / 21,
+  totalWorkMinutes: 15,
+});
+assert.ok(Math.abs(excelCaseTwo.metrics[0].perPlayerEstimate - 1160.5264880702623) < 1e-10);
+const excelCaseThree = calculateTrainingTaskExternalLoadMetrics({
+  surfacePerParticipantM2: 150,
+  totalWorkMinutes: 18,
+});
+assert.ok(Math.abs(excelCaseThree.metrics[0].perPlayerEstimate - 1645.0317893572965) < 1e-10);
+assert.equal(TRAINING_TASK_EXTERNAL_LOAD_MODEL.referenceSequenceMinutes, 8);
+assert.deepEqual(
+  TRAINING_TASK_EXTERNAL_LOAD_MODEL.densityRangeM2PerParticipant,
+  { minimum: 7, maximum: 319 },
+);
+
+const excelCompatibleProfile = {
+  ...possession,
+  spaceAreaM2: 1520,
+  playerCount: 19,
+};
+const externalLoadAssessment = getTrainingTaskExternalLoadAssessment({
+  profile: excelCompatibleProfile,
+  stageKeys: ['senior'],
+  widthM: 40,
+  lengthM: 38,
+  seriesCount: 3,
+  minutesPerSeries: 4,
+});
+assert.equal(externalLoadAssessment.status, 'estimated');
+assert.equal(externalLoadAssessment.surfacePerParticipantM2, 80);
+assert.equal(externalLoadAssessment.totalWorkMinutes, 12);
+assert.equal(externalLoadAssessment.temporalBasis, 'temporal-extrapolation');
+assert.equal(externalLoadAssessment.metrics[0].perPlayerEstimate, expectedExcelMetrics[0]);
+const longerExternalLoadAssessment = getTrainingTaskExternalLoadAssessment({
+  profile: excelCompatibleProfile,
+  stageKeys: ['senior'],
+  widthM: 40,
+  lengthM: 38,
+  seriesCount: 3,
+  minutesPerSeries: 5,
+});
+assert.equal(longerExternalLoadAssessment.totalWorkMinutes, 15, 'series × minutos/serie se interpreta en minutos');
+assert.equal(
+  longerExternalLoadAssessment.metrics[0].perPlayerEstimate,
+  externalLoadAssessment.metrics[0].perPlayerEstimate * 15 / 12,
+  'cambiar el tiempo actualiza la estimación acumulada sin multiplicarla por los jugadores',
+);
+const moreParticipantsAssessment = getTrainingTaskExternalLoadAssessment({
+  profile: { ...excelCompatibleProfile, playerCount: 20 },
+  stageKeys: ['senior'],
+  widthM: 40,
+  lengthM: 38,
+  seriesCount: 3,
+  minutesPerSeries: 4,
+});
+assert.equal(moreParticipantsAssessment.surfacePerParticipantM2, 76);
+assert.notEqual(moreParticipantsAssessment.metrics[0].perPlayerEstimate, externalLoadAssessment.metrics[0].perPlayerEstimate);
+const eightMinuteSeriesAssessment = getTrainingTaskExternalLoadAssessment({
+  profile: excelCompatibleProfile,
+  stageKeys: ['senior'],
+  widthM: 40,
+  lengthM: 38,
+  seriesCount: 2,
+  minutesPerSeries: 8,
+});
+assert.equal(eightMinuteSeriesAssessment.temporalBasis, 'eight-minute-series');
+
+const perMinuteOnlyAssessment = getTrainingTaskExternalLoadAssessment({
+  profile: excelCompatibleProfile,
+  stageKeys: ['senior'],
+  widthM: 40,
+  lengthM: 38,
+  seriesCount: 3,
+  minutesPerSeries: '',
+  durationMinutes: 120,
+});
+assert.equal(perMinuteOnlyAssessment.totalWorkMinutes, null, 'no se deduce T de la duración total, que puede incluir recuperaciones');
+assert.equal(perMinuteOnlyAssessment.hasTemporalInput, true);
+assert.equal(perMinuteOnlyAssessment.metrics[0].perPlayerEstimate, null);
+assert.ok(Number.isFinite(perMinuteOnlyAssessment.metrics[0].perMinuteEstimate));
+const invalidTimeAssessment = getTrainingTaskExternalLoadAssessment({
+  profile: excelCompatibleProfile,
+  stageKeys: ['senior'],
+  widthM: 40,
+  lengthM: 38,
+  seriesCount: 2.5,
+  minutesPerSeries: 8,
+});
+assert.equal(invalidTimeAssessment.totalWorkMinutes, null, 'series fraccionarias no se tratan como tiempos válidos');
+assert.ok(invalidTimeAssessment.metrics.every(({ perPlayerEstimate }) => perPlayerEstimate === null));
+const noTimeAssessment = getTrainingTaskExternalLoadAssessment({
+  profile: excelCompatibleProfile,
+  stageKeys: ['senior'],
+  widthM: 40,
+  lengthM: 38,
+});
+assert.equal(noTimeAssessment.hasTemporalInput, false);
+assert.ok(noTimeAssessment.metrics.every(({ perPlayerEstimate }) => perPlayerEstimate === null));
+
+const outsideRange = calculateTrainingTaskExternalLoadMetrics({ surfacePerParticipantM2: 6.99, totalWorkMinutes: 8 });
+assert.equal(outsideRange.status, 'outside-range');
+assert.ok(outsideRange.metrics.every(({ perMinuteEstimate, perPlayerEstimate }) => (
+  perMinuteEstimate === null && perPlayerEstimate === null
+)));
+assert.equal(calculateTrainingTaskExternalLoadMetrics({ surfacePerParticipantM2: 320 }).status, 'outside-range');
+const negativeEquations = calculateTrainingTaskExternalLoadMetrics({
+  surfacePerParticipantM2: 7,
+  totalWorkMinutes: 8,
+});
+assert.equal(negativeEquations.status, 'estimated');
+assert.equal(negativeEquations.metrics[1].status, 'not-estimable');
+assert.equal(negativeEquations.metrics[2].status, 'not-estimable');
+assert.equal(negativeEquations.metrics[3].status, 'not-estimable');
+assert.ok(negativeEquations.metrics.every(({ perMinuteEstimate, perPlayerEstimate }) => (
+  perMinuteEstimate === null || Number.isFinite(perMinuteEstimate) &&
+  (perPlayerEstimate === null || Number.isFinite(perPlayerEstimate))
+)));
+assert.equal(
+  calculateTrainingTaskExternalLoadMetrics({ surfacePerParticipantM2: 0 }).status,
+  'invalid-input',
+  'la superficie cero no genera divisiones ni logaritmos inválidos',
+);
+
+const incompatibleTask = profile(possessionPlayers, { taskType: 'rondos' });
+assert.equal(getTrainingTaskExternalLoadAssessment({
+  profile: incompatibleTask,
+  stageKeys: ['senior'],
+  widthM: 30,
+  lengthM: 20,
+}).status, 'not-applicable', 'los formatos de rondo no heredan la elegibilidad de un juego reducido');
+assert.equal(getTrainingTaskExternalLoadAssessment({
+  profile: possession,
+  stageKeys: ['senior'],
+  exerciseRules: 'Actividad libre con balón.',
+  widthM: 30,
+  lengthM: 20,
+}).status, 'not-applicable', 'las actividades libres no reciben estimaciones automáticas');
+assert.equal(getTrainingTaskExternalLoadAssessment({
+  profile: possession,
+  stageKeys: ['senior'],
+  exerciseRules: 'Rueda de pase analítica.',
+  widthM: 30,
+  lengthM: 20,
+}).status, 'not-applicable', 'las ruedas de pase y actividades analíticas se excluyen');
+assert.equal(getTrainingTaskExternalLoadAssessment({
+  profile: possession,
+  stageKeys: [],
+  widthM: 30,
+  lengthM: 20,
+}).status, 'not-applicable', 'una categoría desconocida no genera estimaciones');
+assert.equal(getTrainingTaskExternalLoadAssessment({
+  profile: possession,
+  stageKeys: ['juvenil'],
+  widthM: 30,
+  lengthM: 20,
+}).status, 'not-applicable', 'no se estiman cargas automáticamente para cantera');
+assert.equal(getTrainingTaskExternalLoadAssessment({
+  profile: noPlayers,
+  stageKeys: ['senior'],
+  widthM: 30,
+  lengthM: 20,
+}).status, 'insufficient-data', 'cero participantes no produce una división entre cero');
+assert.equal(getTrainingTaskExternalLoadAssessment({
+  profile: possession,
+  stageKeys: ['senior'],
+  widthM: 0,
+  lengthM: 20,
+}).status, 'insufficient-data', 'dimensiones inválidas no generan resultados');
+
+const goalkeepersInPlay = [
+  ...[player('gk-home', 2, 2, 'team-1', 'goalkeeper'), player('gk-away', 28, 18, 'team-2', 'goalkeeper')],
+  ...[4, 8, 12, 16].map((x, index) => player(`home-field-${index}`, x, 5, 'team-1')),
+  ...[4, 8, 12, 16].map((x, index) => player(`away-field-${index}`, x, 15, 'team-2')),
+];
+const goalkeeperProfile = profile(goalkeepersInPlay, { taskType: 'small_sided_games' });
+const goalkeeperAssessment = getTrainingTaskExternalLoadAssessment({
+  profile: goalkeeperProfile,
+  stageKeys: ['senior'],
+  widthM: 30,
+  lengthM: 20,
+});
+assert.equal(goalkeeperAssessment.status, 'estimated');
+assert.equal(goalkeeperAssessment.participantCount, 10);
+assert.equal(goalkeeperAssessment.surfacePerParticipantM2, 60, 'el denominador cuenta a todos los participantes en juego, incluidos los porteros');
 console.log('training task conditional profile tests passed');
