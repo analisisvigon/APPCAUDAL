@@ -33,6 +33,7 @@ import {
   moveTrainingBoardElement,
   getTrainingTaskPresetSpaceDivisions,
   getTrainingTaskPresetSpaceSubzones,
+  calculateTrainingTaskInteractionIndicators,
   getTrainingTaskSpacePreset,
   setTrainingTaskPresetSpaceDivision,
   PARTICIPANT_ROLES,
@@ -150,6 +151,7 @@ export default function TrainingTaskBoardEditor({ payload = {}, onPayloadChange 
   const [hasPayload, setHasPayload] = useState(parsed.kind === 'v1');
   const [selectedId, setSelectedId] = useState('');
   const [snap, setSnap] = useState(false);
+  const [showInteractionIndicators, setShowInteractionIndicators] = useState(false);
   const [activeTool, setActiveTool] = useState('select');
   const [measurementStart, setMeasurementStart] = useState(null);
   const [temporaryMeasurement, setTemporaryMeasurement] = useState(null);
@@ -166,6 +168,14 @@ export default function TrainingTaskBoardEditor({ payload = {}, onPayloadChange 
   const metricCalibration = readTrainingTaskMetricCalibration(scene?.board);
   const bounds = getTrainingTaskBoardBounds(scene?.board);
   const space = metricCalibration ? null : readTrainingTaskSpace(spaceWidthM, spaceLengthM);
+  const interactionMetricScale = metricCalibration ? { x: 1, y: 1 } : space
+    ? { x: space.widthM / 100, y: space.lengthM / 72 } : null;
+  const interactionValues = showInteractionIndicators && selectedView && interactionMetricScale &&
+    ['zone', 'preset_space'].includes(selectedView.type)
+    ? calculateTrainingTaskInteractionIndicators(selectedView, elements, interactionMetricScale)
+    : null;
+  const selectedInteractionIndicators = interactionValues
+    ? { spaceId: selectedView.id, ...interactionValues } : null;
 
   const commitScene = (nextScene, { recordHistory = true } = {}) => {
     const nextMetricCalibration = readTrainingTaskMetricCalibration(nextScene?.board);
@@ -197,7 +207,7 @@ export default function TrainingTaskBoardEditor({ payload = {}, onPayloadChange 
     if (!movement.changed) return;
     setHistory(movement.history);
     updateElements(movement.elements, { recordHistory: false });
-    setSelectedId('');
+    setSelectedId(movement.elements.some((element) => element.id === selectedId) ? selectedId : '');
   };
 
   const deleteSelected = () => {
@@ -392,6 +402,13 @@ export default function TrainingTaskBoardEditor({ payload = {}, onPayloadChange 
           if (elements.length && !window.confirm('La pizarra conservará exactamente la composición visual actual y pasará a usar coordenadas reales del campo 105 × 60 m. Esta acción se guardará en la tarea. ¿Continuar?')) return;
           commitScene({ ...scene, board: activateTrainingTaskMetricCalibration(scene.board) });
         }}>Activar campo 105 × 60 m</button>}
+        <button type="button" className={buttonClass}
+          aria-pressed={showInteractionIndicators}
+          disabled={!interactionMetricScale}
+          title={interactionMetricScale ? 'Mostrar u ocultar EIT, EII y jugadores del espacio seleccionado' : 'Activa la calibración métrica o define las dimensiones de la tarea'}
+          onClick={() => setShowInteractionIndicators((current) => !current)}>
+          Indicadores EIT/EII
+        </button>
       </div> : null}
 
       {view === 'board' && metricCalibration && !readOnly && (scene.board.measurements?.length || temporaryMeasurement) ? <div className="mt-2 grid gap-1.5 rounded-xl border border-white/10 bg-black/15 p-2 sm:grid-cols-2 xl:grid-cols-3">
@@ -414,6 +431,7 @@ export default function TrainingTaskBoardEditor({ payload = {}, onPayloadChange 
             readOnly={!editable}
             snap={metricCalibration ? metricCalibration.snapToGrid : snap}
             metricCalibration={metricCalibration}
+            interactionIndicators={selectedInteractionIndicators}
             measurements={scene.board.measurements || []}
             temporaryMeasurement={temporaryMeasurement}
             onMeasurePoint={measurePoint}

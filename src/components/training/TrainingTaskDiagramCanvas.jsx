@@ -6,9 +6,11 @@ import {
   getTrainingBoardColor,
   moveTrainingBoardElement,
   getTrainingTaskPresetSpaceDivisions,
+  getTrainingTaskExternalBoxPlacement,
   getTrainingTaskSpacePresetLines,
   getTrainingTaskPresetSpaceLocalPoint,
   getTrainingTaskMetricLabelPlacements,
+  formatTrainingTaskInteractionValue,
   resizeTrainingTaskPresetSpace,
   setTrainingTaskPresetSpaceDivision,
   resizeTrainingBoardZone,
@@ -124,7 +126,7 @@ function Material({ element, color }) {
   return null;
 }
 
-export default function TrainingTaskDiagramCanvas({ elements = [], pitchType = 'full', selectedId = '', activeTool = 'select', onSelect, onChange, onInsert, readOnly = false, snap = false, players = [], renderMode = 'editor', fitViewport = false, pitchAppearance = 'green', metricCalibration = null, measurements = [], temporaryMeasurement = null, onMeasurePoint = null }) {
+export default function TrainingTaskDiagramCanvas({ elements = [], pitchType = 'full', selectedId = '', activeTool = 'select', onSelect, onChange, onInsert, readOnly = false, snap = false, players = [], renderMode = 'editor', fitViewport = false, pitchAppearance = 'green', metricCalibration = null, measurements = [], temporaryMeasurement = null, onMeasurePoint = null, interactionIndicators = null }) {
   const monochrome = pitchAppearance === 'bw';
   const preview = renderMode === 'preview';
   const svgRef = useRef(null);
@@ -147,6 +149,38 @@ export default function TrainingTaskDiagramCanvas({ elements = [], pitchType = '
       : new Map(),
     [elements, bounds.width, bounds.height, calibration?.showZoneDimensions],
   );
+  const renderInteractionPanel = (element) => {
+    if (interactionIndicators?.spaceId !== element.id) return null;
+    const metricLabels = [...metricLabelPlacements.values()].map((label) => ({
+      left: label.x,
+      top: label.y,
+      right: label.x + label.width,
+      bottom: label.y + label.height,
+    }));
+    const placement = getTrainingTaskExternalBoxPlacement(element, bounds, { width: 30, height: 9.8 }, [
+      ...elements.filter((other) => other.id !== element.id),
+      ...metricLabels,
+    ]);
+    if (!placement) return null;
+    const eiiText = interactionIndicators.eii === null
+      ? '—' : `${formatTrainingTaskInteractionValue(interactionIndicators.eii)} m²/jug.`;
+    return <g key={`interaction-${element.id}`} pointerEvents="none"
+      aria-label={`Espacio de interacción. EIT: ${formatTrainingTaskInteractionValue(interactionIndicators.eit)} metros cuadrados. EII: ${eiiText}. Jugadores: ${interactionIndicators.playerCount}`}>
+      <rect x={placement.x} y={placement.y} width={placement.width} height={placement.height}
+        rx=".8" fill="#071526" fillOpacity=".97" stroke="#38bdf8" strokeWidth=".28" />
+      <text x={placement.x + 1} y={placement.y + 2.15} fontSize="1.35"
+        fontWeight="900" letterSpacing=".12" fill="#7dd3fc">ESPACIO DE INTERACCIÓN</text>
+      <text x={placement.x + 1} y={placement.y + 4.1} fontSize="1.48" fontWeight="800" fill="#fff">
+        {`EIT: ${formatTrainingTaskInteractionValue(interactionIndicators.eit)} m²`}
+      </text>
+      <text x={placement.x + 1} y={placement.y + 6.05} fontSize="1.48" fontWeight="800" fill="#fff">
+        {`EII: ${eiiText}`}
+      </text>
+      <text x={placement.x + 1} y={placement.y + 8} fontSize="1.42" fontWeight="700" fill="#cbd5e1">
+        {`Jugadores: ${interactionIndicators.playerCount}`}
+      </text>
+    </g>;
+  };
   const clamp = (value, axis) => {
     const numeric = Number(value);
     return Number.isFinite(numeric)
@@ -315,6 +349,7 @@ export default function TrainingTaskDiagramCanvas({ elements = [], pitchType = '
             textAnchor="middle" fontSize="1.65" fontWeight="800"
             fill={monochrome ? '#111827' : '#ffffff'}>{metricLabel.text}</text>
         </g> : null}
+        {renderInteractionPanel(element)}
       </g>;
     }
     if (element.type === 'zone') {
@@ -335,6 +370,7 @@ export default function TrainingTaskDiagramCanvas({ elements = [], pitchType = '
             textAnchor="middle" fontSize="1.65" fontWeight="800"
             fill={monochrome ? '#111827' : '#ffffff'}>{metricLabel.text}</text>
         </g> : null}
+        {renderInteractionPanel(element)}
       </g>;
     }
     if (element.type === 'participant') {

@@ -7,10 +7,15 @@ import {
   drawTrainingTaskBoardElement,
   getTrainingBoardElementLayer,
   getTrainingConditionalMaterial,
+  calculateTrainingTaskInteractionIndicators,
+  formatTrainingTaskInteractionValue,
+  getTrainingTaskExternalBoxPlacement,
   getTrainingTaskMetricLabelPlacements,
   getTrainingTaskPresetSpaceMembership,
   getTrainingTaskPresetSpaceSubzones,
+  getTrainingTaskSpaceMembership,
   getTrainingTaskSpacePresetLines,
+  isTrainingTaskPointInPolygon,
   isValidTrainingTaskSpacePresetElement,
   moveTrainingBoardElement,
   resizeTrainingBoardZone,
@@ -26,7 +31,7 @@ import {
   TRAINING_CONDITIONAL_MATERIALS,
   TRAINING_TASK_SPACE_PRESETS,
 } from './trainingTaskBoardElements.js';
-import { createTrainingTaskEditorSceneV1, readTrainingTaskEditorPayload } from './trainingTaskEditorPayload.js';
+import { createTrainingTaskEditorSceneV1, readTrainingTaskEditorPayload, serializeTrainingTaskEditorScene } from './trainingTaskEditorPayload.js';
 
 let sequence = 0;
 const id = () => `training-${++sequence}`;
@@ -136,6 +141,11 @@ const presetSpaces = TRAINING_TASK_SPACE_PRESETS.map((preset, index) => {
     1,
     (preset.divisionsX.length + 1) * (preset.divisionsY.length + 1) - preset.excludedCells.length,
   ), `${preset.key} identifica sus subzonas`);
+  const presetIndicators = calculateTrainingTaskInteractionIndicators(positioned, [
+    { id: `preset-player-${index}`, type: 'participant', role: 'player', x: positioned.x + positioned.width / 2, y: positioned.y + positioned.height / 2 },
+  ]);
+  assert.equal(presetIndicators.eit, 540, `${preset.key} calcula el área exterior total sin redondeo`);
+  assert.equal(presetIndicators.playerCount, 1, `${preset.key} cuenta el centro geométrico del jugador`);
   const resized = resizeTrainingTaskPresetSpace(positioned, { width: 24, height: 16 }, { width: 52.5, height: 60 });
   assert.ok(isValidTrainingTaskSpacePresetElement(resized, { width: 52.5, height: 60 }), `${preset.key} sigue siendo válido al redimensionar`);
   assert.deepEqual(resized.divisionsX, positioned.divisionsX, `${preset.key} conserva divisiones relativas al redimensionar`);
@@ -196,6 +206,110 @@ const rotatedLabelSpace = { ...membershipSpace, x: 70, y: 16, rotation: 90 };
 const rotatedLabel = getTrainingTaskMetricLabelPlacements([rotatedLabelSpace], { width: 100, height: 72 }).get(rotatedLabelSpace.id);
 assert.equal(rotatedLabel.placement, 'below', 'la etiqueta usa el contorno visible del espacio girado');
 assert.ok(rotatedLabel.y > rotatedLabelSpace.y + rotatedLabelSpace.height, 'la etiqueta queda fuera del área girada');
+const interactionPanelPlacement = getTrainingTaskExternalBoxPlacement(rotatedLabelSpace, { width: 100, height: 72 }, { width: 30, height: 9.8 }, [{
+  left: rotatedLabel.x,
+  top: rotatedLabel.y,
+  right: rotatedLabel.x + rotatedLabel.width,
+  bottom: rotatedLabel.y + rotatedLabel.height,
+}]);
+assert.ok(interactionPanelPlacement.x >= 0 && interactionPanelPlacement.y >= 0);
+assert.ok(interactionPanelPlacement.x + interactionPanelPlacement.width <= 100);
+assert.ok(interactionPanelPlacement.y + interactionPanelPlacement.height <= 72);
+assert.equal(
+  interactionPanelPlacement.x < rotatedLabel.x + rotatedLabel.width &&
+  interactionPanelPlacement.x + interactionPanelPlacement.width > rotatedLabel.x &&
+  interactionPanelPlacement.y < rotatedLabel.y + rotatedLabel.height &&
+  interactionPanelPlacement.y + interactionPanelPlacement.height > rotatedLabel.y,
+  false,
+  'el panel evita la etiqueta externa de dimensiones cuando existe una ubicación disponible',
+);
+assert.equal(isTrainingTaskPointInPolygon({ x: 1, y: 1 }, [{ x: 0, y: 0 }, { x: 2, y: 0 }, { x: 2, y: 2 }, { x: 0, y: 2 }]), true, 'la geometría poligonal incluye los bordes');
+
+const interactionSpace = { id: 'interaction-zone', type: 'zone', x: 10, y: 12, width: 30, height: 18 };
+const interactionPlayers = Array.from({ length: 12 }, (_, index) => ({
+  id: `interaction-player-${index}`,
+  type: 'participant',
+  role: ['player', 'neutral', 'goalkeeper'][index % 3],
+  teamKey: index % 2 ? 'team-1' : '',
+  x: 12 + (index % 4) * 7,
+  y: 14 + Math.floor(index / 4) * 4,
+}));
+const interactionMetrics = calculateTrainingTaskInteractionIndicators(interactionSpace, interactionPlayers);
+assert.equal(interactionMetrics.eit, 540, '30 × 18 m produce un EIT de 540 m²');
+assert.equal(interactionMetrics.playerCount, 12, 'cuenta jugadores, comodines y porteros');
+assert.equal(interactionMetrics.eii, 45, '540 m² entre 12 jugadores produce 45 m² por jugador');
+assert.equal(formatTrainingTaskInteractionValue(interactionMetrics.eit), '540');
+assert.equal(formatTrainingTaskInteractionValue(45.46), '45,5', 'la presentación tiene como máximo un decimal');
+const emptyMetrics = calculateTrainingTaskInteractionIndicators(interactionSpace, []);
+assert.equal(emptyMetrics.eit, 540);
+assert.equal(emptyMetrics.playerCount, 0);
+assert.equal(emptyMetrics.eii, null, 'sin jugadores, el EII queda sin valor numérico');
+const boundaryMetrics = calculateTrainingTaskInteractionIndicators(interactionSpace, [
+  { type: 'participant', role: 'player', x: 10, y: 12 },
+  { type: 'participant', role: 'goalkeeper', x: 40, y: 12 },
+  { type: 'participant', role: 'neutral', x: 10, y: 30 },
+  { type: 'participant', role: 'player', x: 40, y: 30 },
+  { type: 'participant', role: 'player', x: 9.999, y: 12 },
+]);
+assert.equal(boundaryMetrics.playerCount, 4, 'los bordes exteriores se incluyen y un punto externo no');
+const excludedMetrics = calculateTrainingTaskInteractionIndicators(interactionSpace, [
+  ...interactionPlayers,
+  { id: 'coach-excluded', type: 'participant', role: 'coach', x: 20, y: 20 },
+  ...['ball', 'cone', 'mannequin', 'goal', 'arrow'].map((type, index) => ({ id: `excluded-${type}`, type, x: 20 + index, y: 20 })),
+]);
+assert.equal(excludedMetrics.playerCount, 12, 'entrenador, material y gráficos no cuentan como jugadores');
+const rotatedInteractionSpace = {
+  ...createTrainingTaskBoardElement('preset-space:outer_lanes', () => 'rotated-interaction'),
+  x: 30, y: 20, width: 30, height: 18, rotation: 45,
+};
+assert.equal(getTrainingTaskSpaceMembership(rotatedInteractionSpace, { x: 45, y: 29 }).inside, true);
+assert.equal(getTrainingTaskSpaceMembership(rotatedInteractionSpace, { x: 60, y: 44 }).inside, false, 'la detección girada no usa su AABB');
+const rotatedMetrics = calculateTrainingTaskInteractionIndicators(rotatedInteractionSpace, [
+  { id: 'rotated-inside', type: 'participant', role: 'player', x: 45, y: 29 },
+  { id: 'rotated-aabb-only', type: 'participant', role: 'player', x: 60, y: 44 },
+]);
+assert.equal(rotatedMetrics.playerCount, 1);
+assert.equal(rotatedMetrics.eit, 540);
+const coachedRectangle = { ...interactionSpace, rotation: 90 };
+assert.equal(getTrainingTaskSpaceMembership(coachedRectangle, { x: 11, y: 13 }).inside, true, 'el rectángulo mantiene su geometría visible');
+const overlappingSpaces = [
+  interactionSpace,
+  { ...interactionSpace, id: 'overlapping-zone', x: 20, y: 18 },
+];
+const overlapPlayer = [{ id: 'overlap-player', type: 'participant', role: 'player', x: 25, y: 22 }];
+assert.deepEqual(overlappingSpaces.map((entry) => calculateTrainingTaskInteractionIndicators(entry, overlapPlayer).playerCount), [1, 1], 'cada espacio solapado cuenta al jugador independientemente');
+const legacyScaledMetrics = calculateTrainingTaskInteractionIndicators(interactionSpace, interactionPlayers, { x: 30 / 100, y: 18 / 72 });
+assert.equal(legacyScaledMetrics.eit, 40.5, 'la geometría histórica se convierte a metros con la escala espacial existente');
+const divisionPreset = {
+  ...createTrainingTaskBoardElement('preset-space:quadrants_4', () => 'division-boundary'),
+  id: 'division-boundary',
+  x: 20, y: 20, width: 30, height: 18,
+};
+const divisionMembership = getTrainingTaskPresetSpaceMembership(divisionPreset, { x: 35, y: 29 });
+assert.equal(divisionMembership.zoneId, 'division-boundary:zone-1-1', 'un punto en una división pertenece a la primera celda en orden fila-columna');
+const movedInteractionSpace = moveTrainingBoardElement(interactionSpace, 40, 0, { width: 100, height: 72 });
+assert.equal(calculateTrainingTaskInteractionIndicators(movedInteractionSpace, interactionPlayers).playerCount, 0, 'mover el espacio recalcula sus miembros');
+const resizedInteractionSpace = resizeTrainingBoardZone(interactionSpace, 10, 0, { width: 100, height: 72 });
+assert.equal(calculateTrainingTaskInteractionIndicators({ ...interactionSpace, ...resizedInteractionSpace }, interactionPlayers).eit, 720, 'redimensionar el rectángulo recalcula su área');
+const duplicateInteractionSpace = duplicateDiagramElement(interactionSpace, id, 0);
+assert.equal(calculateTrainingTaskInteractionIndicators(duplicateInteractionSpace, interactionPlayers).playerCount, 12, 'el espacio duplicado calcula sus propios jugadores');
+assert.equal(calculateTrainingTaskInteractionIndicators(interactionSpace, interactionPlayers).playerCount, 12);
+assert.equal(Object.hasOwn(interactionSpace, 'eit'), false, 'el cálculo no se almacena como dato redundante');
+const interactionScene = createTrainingTaskEditorSceneV1({ pitchType: 'full', elements: [interactionSpace, ...interactionPlayers] });
+const recoveredInteractionScene = readTrainingTaskEditorPayload(serializeTrainingTaskEditorScene(interactionScene));
+assert.equal(recoveredInteractionScene.kind, 'v1', 'el espacio compatible sigue usando payload V1');
+assert.deepEqual(
+  calculateTrainingTaskInteractionIndicators(recoveredInteractionScene.scene.board.elements[0], recoveredInteractionScene.scene.board.elements.slice(1)),
+  interactionMetrics,
+  'los indicadores se derivan de las coordenadas recuperadas al reabrir la tarea',
+);
+assert.equal(recoveredInteractionScene.scene.board.elements.some((element) => Object.hasOwn(element, 'eit')), false, 'el payload no persiste valores derivados');
+let interactionHistory = createDiagramHistory([interactionSpace, ...interactionPlayers]);
+interactionHistory = pushDiagramHistory(interactionHistory, [movedInteractionSpace, ...interactionPlayers]);
+const undoneInteraction = moveDiagramHistory(interactionHistory, 'undo');
+assert.equal(calculateTrainingTaskInteractionIndicators(undoneInteraction.elements[0], undoneInteraction.elements.slice(1)).playerCount, 12, 'undo restaura el valor calculado del espacio');
+const redoneInteraction = moveDiagramHistory(undoneInteraction.history, 'redo');
+assert.equal(calculateTrainingTaskInteractionIndicators(redoneInteraction.elements[0], redoneInteraction.elements.slice(1)).playerCount, 0, 'redo recalcula los jugadores del espacio movido');
 
 const movableTools = ['team-1', 'team-2', 'team-3', 'neutral', 'goalkeeper', 'coach', 'ball', 'cone', 'pole', 'mannequin', 'hoop', 'goal', 'mini_goal', 'text', 'zone'];
 for (const tool of movableTools) {

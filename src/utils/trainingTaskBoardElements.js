@@ -223,12 +223,74 @@ export const getTrainingTaskPresetSpaceMembership = (element, point) => {
   if (local.x < x || local.x > x + width || local.y < y || local.y > y + height) {
     return { inside: false, zoneId: null };
   }
+  // Subzones are row-major; inclusive shared edges belong to the first matching cell.
   const zone = getTrainingTaskPresetSpaceSubzones(element).find((entry) => (
     local.x >= entry.x && local.x <= entry.x + entry.width &&
     local.y >= entry.y && local.y <= entry.y + entry.height
   ));
   return { inside: true, zoneId: zone?.id || null };
 };
+
+const isPointOnSegment = (point, start, end) => {
+  const cross = (point.y - start.y) * (end.x - start.x) -
+    (point.x - start.x) * (end.y - start.y);
+  if (Math.abs(cross) > 1e-9) return false;
+  const dot = (point.x - start.x) * (end.x - start.x) +
+    (point.y - start.y) * (end.y - start.y);
+  const lengthSquared = (end.x - start.x) ** 2 + (end.y - start.y) ** 2;
+  return dot >= -1e-9 && dot <= lengthSquared + 1e-9;
+};
+
+export const isTrainingTaskPointInPolygon = (point, polygon = []) => {
+  if (!point || polygon.length < 3) return false;
+  let inside = false;
+  for (let index = 0, previous = polygon.length - 1; index < polygon.length; previous = index, index += 1) {
+    const start = polygon[previous];
+    const end = polygon[index];
+    if (isPointOnSegment(point, start, end)) return true;
+    const crosses = (start.y > point.y) !== (end.y > point.y) &&
+      point.x < ((end.x - start.x) * (point.y - start.y)) / (end.y - start.y) + start.x;
+    if (crosses) inside = !inside;
+  }
+  return inside;
+};
+
+export const getTrainingTaskSpaceMembership = (space, point) => {
+  if (!space || !point) return { inside: false, zoneId: null };
+  if (Array.isArray(space.polygon)) {
+    return { inside: isTrainingTaskPointInPolygon(point, space.polygon), zoneId: space.id || null };
+  }
+  if (space.type === 'preset_space') return getTrainingTaskPresetSpaceMembership(space, point);
+  if (space.type !== 'zone') return { inside: false, zoneId: null };
+  const x = Number(space.x);
+  const y = Number(space.y);
+  const width = Number(space.width);
+  const height = Number(space.height);
+  const inside = point.x >= x && point.x <= x + width && point.y >= y && point.y <= y + height;
+  return { inside, zoneId: inside ? space.id || null : null };
+};
+
+export const calculateTrainingTaskInteractionIndicators = (space, elements = [], metricScale = {}) => {
+  if (!space || (!['zone', 'preset_space'].includes(space.type) && !Array.isArray(space.polygon))) return null;
+  const scaleX = metricScale.x === undefined ? 1 : Number(metricScale.x);
+  const scaleY = metricScale.y === undefined ? 1 : Number(metricScale.y);
+  if (!Number.isFinite(scaleX) || scaleX <= 0 || !Number.isFinite(scaleY) || scaleY <= 0) return null;
+  const area = Array.isArray(space.polygon) ? Number(space.area) : Number(space.width) * Number(space.height);
+  if (!Number.isFinite(area) || area <= 0) return null;
+  const eit = area * scaleX * scaleY;
+  const players = elements.filter((element) => (
+    element.type === 'participant' && element.role !== 'coach' ||
+    ['player', 'opponent'].includes(element.type)
+  ));
+  const playerCount = players.filter((player) => (
+    getTrainingTaskSpaceMembership(space, { x: Number(player.x), y: Number(player.y) }).inside
+  )).length;
+  return { eit, eii: playerCount ? eit / playerCount : null, playerCount };
+};
+
+export const formatTrainingTaskInteractionValue = (value) => (
+  new Intl.NumberFormat('es-ES', { maximumFractionDigits: 1 }).format(value)
+);
 
 const materialLine = (x1, y1, x2, y2, stroke = 'primary', strokeWidth = 1.6) => ({
   type: 'line', x1, y1, x2, y2, stroke, strokeWidth,
@@ -550,8 +612,69 @@ const overlapArea = (left, right) => (
   Math.max(0, Math.min(left.bottom, right.bottom) - Math.max(left.top, right.top))
 );
 
-export const getTrainingTaskMetricLabelPlacements = (elements = [], bounds = null) => {
+export const getTrainingTaskExternalBoxPlacement = (element, bounds = null, size = {}, obstacles = []) => {
   const limit = boardBounds(bounds);
+  const width = Math.min(limit.width, Math.max(8, finiteNumber(size.width, 28)));
+  const height = Math.min(limit.height, Math.max(3, finiteNumber(size.height, 3.2)));
+  const gap = 1.5;
+  const objectBox = getTrainingBoardElementAabb(element);
+  if (!objectBox) return null;
+  const centerX = (objectBox.left + objectBox.right) / 2;
+  const centerY = (objectBox.top + objectBox.bottom) / 2;
+  const candidates = [
+    { placement: 'below', x: centerX - width / 2, y: objectBox.bottom + gap },
+    { placement: 'above', x: centerX - width / 2, y: objectBox.top - gap - height },
+    { placement: 'right', x: objectBox.right + gap, y: centerY - height / 2 },
+    { placement: 'left', x: objectBox.left - gap - width, y: centerY - height / 2 },
+  ].map((candidate) => ({
+    ...candidate,
+    width,
+    height,
+    right: candidate.x + width,
+    bottom: candidate.y + height,
+    left: candidate.x,
+    top: candidate.y,
+  }));
+  const obstacleBoxes = obstacles.map((obstacle) => (
+    Number.isFinite(Number(obstacle?.left)) && Number.isFinite(Number(obstacle?.right))
+      ? obstacle : getTrainingBoardElementAabb(obstacle)
+  )).filter(Boolean).map((box) => ({
+    left: box.left - .45,
+    top: box.top - .45,
+    right: box.right + .45,
+    bottom: box.bottom + .45,
+  }));
+  const fits = (candidate) => candidate.x >= 0 && candidate.y >= 0 &&
+    candidate.right <= limit.width && candidate.bottom <= limit.height;
+  const clear = candidates.find((candidate) => (
+    fits(candidate) && !obstacleBoxes.some((obstacle) => rectanglesOverlap(candidate, obstacle))
+  ));
+  const inBounds = candidates.filter(fits);
+  const chosen = clear || (inBounds.length
+    ? inBounds.reduce((best, candidate) => {
+      const penalty = obstacleBoxes.reduce((sum, obstacle) => sum + overlapArea(candidate, obstacle), 0);
+      const bestPenalty = obstacleBoxes.reduce((sum, obstacle) => sum + overlapArea(best, obstacle), 0);
+      return penalty < bestPenalty ? candidate : best;
+    })
+    : candidates.map((candidate) => {
+      const x = Math.max(0, Math.min(Math.max(0, limit.width - width), candidate.x));
+      const y = Math.max(0, Math.min(Math.max(0, limit.height - height), candidate.y));
+      return { ...candidate, x, y, left: x, top: y, right: x + width, bottom: y + height };
+    }).reduce((best, candidate) => {
+      const penalty = obstacleBoxes.reduce((sum, obstacle) => sum + overlapArea(candidate, obstacle), 0);
+      const bestPenalty = obstacleBoxes.reduce((sum, obstacle) => sum + overlapArea(best, obstacle), 0);
+      return penalty < bestPenalty ? candidate : best;
+    }));
+  return {
+    x: chosen.x,
+    y: chosen.y,
+    width,
+    height,
+    placement: chosen.placement,
+  };
+};
+
+export const getTrainingTaskMetricLabelPlacements = (elements = [], bounds = null) => {
   const labels = elements
     .map((element) => ({ element, text: metricLabelForElement(element) }))
     .filter(({ text }) => text);
@@ -559,59 +682,18 @@ export const getTrainingTaskMetricLabelPlacements = (elements = [], bounds = nul
   const placements = new Map();
   labels.forEach(({ element, text }) => {
     const width = Math.max(8, text.length * 1.05 + 2.4);
-    const height = 3.2;
-    const gap = 1.5;
-    const objectBox = getTrainingBoardElementAabb(element);
-    if (!objectBox) return;
-    const centerX = (objectBox.left + objectBox.right) / 2;
-    const centerY = (objectBox.top + objectBox.bottom) / 2;
-    const candidates = [
-      { placement: 'below', x: centerX - width / 2, y: objectBox.bottom + gap },
-      { placement: 'above', x: centerX - width / 2, y: objectBox.top - gap - height },
-      { placement: 'right', x: objectBox.right + gap, y: centerY - height / 2 },
-      { placement: 'left', x: objectBox.left - gap - width, y: centerY - height / 2 },
-    ].map((candidate) => ({
-      ...candidate,
-      width,
-      height,
-      right: candidate.x + width,
-      bottom: candidate.y + height,
-      left: candidate.x,
-      top: candidate.y,
-    }));
-    const obstacles = [
-      ...elements.filter((other) => other.id !== element.id)
-        .map(getTrainingBoardElementAabb).filter(Boolean),
+    const placement = getTrainingTaskExternalBoxPlacement(element, bounds, { width, height: 3.2 }, [
+      ...elements.filter((other) => other.id !== element.id),
       ...occupiedLabels,
-    ].map((box) => ({
-      left: box.left - .45,
-      top: box.top - .45,
-      right: box.right + .45,
-      bottom: box.bottom + .45,
-    }));
-    const fits = (candidate) => candidate.x >= 0 && candidate.y >= 0 &&
-      candidate.right <= limit.width && candidate.bottom <= limit.height;
-    const clear = candidates.find((candidate) => (
-      fits(candidate) && !obstacles.some((obstacle) => rectanglesOverlap(candidate, obstacle))
-    ));
-    const inBounds = candidates.filter(fits);
-    const chosen = clear || (inBounds.length
-      ? inBounds.reduce((best, candidate) => {
-        const penalty = obstacles.reduce((sum, obstacle) => sum + overlapArea(candidate, obstacle), 0);
-        const bestPenalty = obstacles.reduce((sum, obstacle) => sum + overlapArea(best, obstacle), 0);
-        return penalty < bestPenalty ? candidate : best;
-      })
-      : candidates.map((candidate) => {
-        const x = Math.max(0, Math.min(Math.max(0, limit.width - width), candidate.x));
-        const y = Math.max(0, Math.min(Math.max(0, limit.height - height), candidate.y));
-        return { ...candidate, x, y, left: x, top: y, right: x + width, bottom: y + height };
-      }).reduce((best, candidate) => {
-        const penalty = obstacles.reduce((sum, obstacle) => sum + overlapArea(candidate, obstacle), 0);
-        const bestPenalty = obstacles.reduce((sum, obstacle) => sum + overlapArea(best, obstacle), 0);
-        return penalty < bestPenalty ? candidate : best;
-      }));
-    placements.set(element.id, { text, x: chosen.x, y: chosen.y, width, height, placement: chosen.placement });
-    occupiedLabels.push(chosen);
+    ]);
+    if (!placement) return;
+    placements.set(element.id, { text, ...placement });
+    occupiedLabels.push({
+      left: placement.x,
+      top: placement.y,
+      right: placement.x + placement.width,
+      bottom: placement.y + placement.height,
+    });
   });
   return placements;
 };
