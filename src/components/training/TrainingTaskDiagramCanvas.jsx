@@ -133,7 +133,7 @@ function Material({ element, color }) {
   return null;
 }
 
-export default function TrainingTaskDiagramCanvas({ elements = [], pitchType = 'full', selectedId = '', activeTool = 'select', onSelect, onChange, onInsert, readOnly = false, snap = false, players = [], renderMode = 'editor', fitViewport = false, pitchAppearance = 'green', metricCalibration = null, measurements = [], temporaryMeasurement = null, onMeasurePoint = null, interactionIndicators = null, subzoneInteractionIndicators = null, conditionalProfileIndicators = null }) {
+export default function TrainingTaskDiagramCanvas({ elements = [], pitchType = 'full', selectedId = '', activeTool = 'select', onSelect, onChange, onInsert, readOnly = false, snap = false, players = [], renderMode = 'editor', fitViewport = false, pitchAppearance = 'green', metricCalibration = null, measurements = [], temporaryMeasurement = null, onMeasurePoint = null, interactionIndicators = null, subzoneInteractionIndicators = null, conditionalProfileIndicators = null, spaceResizePreview = null }) {
   const monochrome = pitchAppearance === 'bw';
   const preview = renderMode === 'preview';
   const svgRef = useRef(null);
@@ -565,6 +565,15 @@ export default function TrainingTaskDiagramCanvas({ elements = [], pitchType = '
       {Array.from({ length: Math.floor(bounds.height / calibration.gridStepM) + 1 }, (_, index) => index * calibration.gridStepM).map((y) => <line key={`grid-y-${y}`} x1="0" y1={y} x2={bounds.width} y2={y} stroke="#e2e8f0" strokeWidth=".16" />)}
     </g> : null}
     {rendered.map(renderElement)}
+    {spaceResizePreview && !preview ? <g pointerEvents="none" aria-label="Contorno de dimensiones propuestas">
+      {spaceResizePreview.type === 'preset_space' ? <g transform={`rotate(${Number(spaceResizePreview.rotation) || 0} ${Number(spaceResizePreview.x) + Number(spaceResizePreview.width) / 2} ${Number(spaceResizePreview.y) + Number(spaceResizePreview.height) / 2})`}>
+        <rect x={spaceResizePreview.x} y={spaceResizePreview.y}
+          width={spaceResizePreview.width} height={spaceResizePreview.height}
+          fill="none" stroke="#facc15" strokeWidth=".75" strokeDasharray="2 1.2" />
+      </g> : <rect x={spaceResizePreview.x} y={spaceResizePreview.y}
+        width={spaceResizePreview.width} height={spaceResizePreview.height} rx=".8"
+        fill="none" stroke="#facc15" strokeWidth=".75" strokeDasharray="2 1.2" />}
+    </g> : null}
     {visibleMeasurements.map((measurement) => { const from = resolveTrainingTaskMeasurementPoint(measurement.from, elements); const to = resolveTrainingTaskMeasurementPoint(measurement.to, elements); const distance = getTrainingTaskMeasurementDistance(measurement, elements); return from && to && distance != null ? <g key={measurement.id} pointerEvents="none"><line x1={from.x} y1={from.y} x2={to.x} y2={to.y} stroke="#facc15" strokeWidth=".55" strokeDasharray="1.5 1" /><circle cx={from.x} cy={from.y} r=".75" fill="#facc15" /><circle cx={to.x} cy={to.y} r=".75" fill="#facc15" /><text x={(from.x + to.x) / 2} y={(from.y + to.y) / 2 - 1} textAnchor="middle" fontSize="1.9" fontWeight="900" fill="#fff" paintOrder="stroke" stroke="#172033" strokeWidth=".55">{measurement.label || `${distance.toFixed(1)} m`}</text></g> : null; })}
     {draftPath ? <path d={draftPath} fill="none" stroke="#38bdf8" strokeWidth=".8" strokeDasharray="2 1.5" pointerEvents="none" /> : null}
     {draftZone ? <rect {...draftZone} fill="#38bdf8" fillOpacity=".14" stroke="#38bdf8" strokeWidth=".45" strokeDasharray="2 1.5" pointerEvents="none" /> : null}

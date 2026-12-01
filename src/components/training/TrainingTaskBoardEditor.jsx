@@ -82,6 +82,10 @@ import {
   getTrainingTaskExternalLoadAssessment,
   TRAINING_TASK_EXTERNAL_LOAD_MODEL,
 } from '../../utils/trainingTaskExternalLoad';
+import {
+  getTrainingTaskSpaceResizeSnapshotKey,
+  prepareTrainingTaskSpaceDimensionApplication,
+} from '../../utils/trainingTaskSpaceDimensionApplication';
 
 const buttonClass = 'min-h-10 rounded-xl bg-white/[0.07] px-3 text-[11px] font-black text-slate-200 outline-none hover:bg-white/[0.12] focus-visible:ring-2 focus-visible:ring-caudal-electric disabled:opacity-35';
 const inputClass = 'min-h-10 rounded-xl border border-white/10 bg-white px-3 text-xs font-bold text-slate-950 outline-none focus:ring-2 focus:ring-caudal-electric';
@@ -99,6 +103,12 @@ function ConditionalProfileReservedPanel({
   advancedLayout,
   externalLoadAssessment,
   externalLoadSimulationKey,
+  dimensionResizePreview,
+  dimensionResizePreviewStale,
+  dimensionResizeFeedback,
+  onPreviewDimensions,
+  onApplyDimensions,
+  onCancelDimensionPreview,
 }) {
   if (!profile) return null;
   const modes = [
@@ -146,9 +156,17 @@ function ConditionalProfileReservedPanel({
         <div className="mt-3">
           <p className="text-[10px] font-black uppercase tracking-wide text-amber-200">Propuestas de ajuste</p>
           {coachView.recommendation ? <p className="mt-1 text-[11px] leading-4 text-amber-100">{coachView.recommendation}</p> : null}
-          <ConditionalProfileCoachProposals proposal={coachView.proposal} />
+          <ConditionalProfileCoachProposals proposal={coachView.proposal}
+            onPreviewDimensions={onPreviewDimensions} />
         </div>
       </> : null}
+      {dimensionResizePreview ? <ConditionalProfileDimensionPreview
+        preview={dimensionResizePreview}
+        stale={dimensionResizePreviewStale}
+        feedback={dimensionResizeFeedback}
+        onApply={onApplyDimensions}
+        onCancel={onCancelDimensionPreview}
+      /> : dimensionResizeFeedback ? <p className="mt-2 text-[10px] leading-4 text-red-200" role="status">{dimensionResizeFeedback}</p> : null}
       <p className="mt-2 text-[10px] leading-4 text-slate-400">Las propuestas son orientativas: no modifican el espacio ni la plantilla y no garantizan la respuesta del juego.</p>
     </> : <>
       {advancedLayout ? <ConditionalProfileAdvancedPanel layout={advancedLayout} /> : null}
@@ -160,7 +178,7 @@ function ConditionalProfileReservedPanel({
   </section>;
 }
 
-function ConditionalProfileCoachProposals({ proposal }) {
+function ConditionalProfileCoachProposals({ proposal, onPreviewDimensions }) {
   if (!proposal) return null;
   const formatMetric = (value) => Number.isFinite(value)
     ? formatTrainingTaskMetricValue(value, 1, getTrainingTaskMetricLocale()) : '—';
@@ -193,6 +211,11 @@ function ConditionalProfileCoachProposals({ proposal }) {
               {formatMetric(alternative.areaPerFieldPlayerM2)} m²/jugador de campo
             </p>
             {alternative.requiresRepositioning ? <p className="mt-1 text-[9px] leading-3 text-amber-100">Requiere recolocar el espacio para respetar los límites del terreno.</p> : null}
+            {alternative.type === 'dimensions' ? <button type="button"
+              onClick={() => onPreviewDimensions(alternative)}
+              className="mt-2 min-h-8 w-full rounded-lg border border-amber-200/30 bg-amber-200/10 px-2 py-1 text-[10px] font-bold text-amber-100 hover:bg-amber-200/20">
+              Aplicar dimensiones
+            </button> : null}
           </> : <p className="mt-1 text-[10px] leading-4 text-slate-400">{alternative.reason}</p>}
         </div>)}
       </div>
@@ -203,6 +226,53 @@ function ConditionalProfileCoachProposals({ proposal }) {
     return <p className="mt-1 text-[10px] leading-4 text-slate-300">{proposal.text}</p>;
   }
   return <p className="mt-1 text-[10px] leading-4 text-slate-300">{proposal.text}</p>;
+}
+
+function ConditionalProfileDimensionPreview({ preview, stale, feedback, onApply, onCancel }) {
+  const formatMetric = (value) => Number.isFinite(value)
+    ? formatTrainingTaskMetricValue(value, 1, getTrainingTaskMetricLocale()) : '—';
+  return <div className="mt-2 rounded-lg border border-amber-200/30 bg-amber-200/[0.06] p-2" aria-live="polite">
+    <p className="text-[10px] font-black uppercase tracking-wide text-amber-100">Vista previa · Aplicar dimensiones</p>
+    {stale
+      ? <p className="mt-1 text-[10px] leading-4 text-red-200">La tarea cambió desde que se generó esta vista previa. Cancélala y genera una nueva antes de aplicar.</p>
+      : <>
+        <dl className="mt-1 grid grid-cols-2 gap-x-2 gap-y-1 text-[10px]">
+          <dt className="text-slate-400">Actual</dt>
+          <dd className="text-right font-bold text-white">{formatMetric(preview.currentDimensionsM.widthM)} × {formatMetric(preview.currentDimensionsM.heightM)} m</dd>
+          <dt className="text-slate-400">Propuesta</dt>
+          <dd className="text-right font-bold text-white">{formatMetric(preview.plan.targetDimensionsM.widthM)} × {formatMetric(preview.plan.targetDimensionsM.heightM)} m</dd>
+          <dt className="text-slate-400">Participantes dentro</dt>
+          <dd className="text-right font-bold text-white">{preview.plan.currentParticipantCount} → {preview.plan.resultingParticipantCount}</dd>
+          <dt className="text-slate-400">Jugadores de campo</dt>
+          <dd className="text-right font-bold text-white">{preview.plan.currentFieldPlayerCount} → {preview.plan.resultingFieldPlayerCount}</dd>
+          <dt className="text-slate-400">Espacio por jugador de campo</dt>
+          <dd className="text-right font-bold text-white">{formatMetric(preview.plan.resultingM2PerFieldPlayer)} m²</dd>
+        </dl>
+        {preview.plan.repositioned ? <p className="mt-1 text-[10px] leading-4 text-amber-100">
+          La ampliación no cabe centrada en la posición actual. Al aceptar, el espacio se recolocará centrado dentro del terreno.
+        </p> : null}
+        {preview.plan.playersOutside.length ? <p className="mt-1 text-[10px] leading-4 text-amber-100">
+          {preview.plan.playersOutside.length} jugador(es) quedarán fuera. Sus fichas conservarán su posición.
+        </p> : null}
+        <p className="mt-1 text-[10px] leading-4 text-slate-300">
+          Superficie resultante: {formatMetric(preview.plan.resultingM2PerParticipant)} m² por participante.
+        </p>
+      </>}
+    {feedback ? <p className="mt-1 text-[10px] leading-4 text-amber-100" role="status">{feedback}</p> : null}
+    <div className="mt-2 flex flex-wrap gap-1.5">
+      <button type="button" disabled={stale}
+        onClick={onApply}
+        className="min-h-8 rounded-lg bg-amber-200 px-2.5 py-1 text-[10px] font-black text-slate-950 disabled:opacity-40">
+        {preview.plan.repositioned || preview.plan.playersOutside.length
+          ? 'Aceptar y aplicar'
+          : 'Confirmar y aplicar'}
+      </button>
+      <button type="button" onClick={onCancel}
+        className="min-h-8 rounded-lg border border-white/10 px-2.5 py-1 text-[10px] font-bold text-slate-200">
+        Cancelar
+      </button>
+    </div>
+  </div>;
 }
 
 function ConditionalProfileAdvancedPanel({ layout }) {
@@ -394,12 +464,15 @@ export default function TrainingTaskBoardEditor({ payload = {}, onPayloadChange 
   const [showConditionalProfile, setShowConditionalProfile] = useState(false);
   const [conditionalProfileMode, setConditionalProfileMode] = useState('coach');
   const [conditionalProfileGoal, setConditionalProfileGoal] = useState('');
+  const [dimensionResizePreview, setDimensionResizePreview] = useState(null);
+  const [dimensionResizeFeedback, setDimensionResizeFeedback] = useState('');
   const [activeTool, setActiveTool] = useState('select');
   const [measurementStart, setMeasurementStart] = useState(null);
   const [temporaryMeasurement, setTemporaryMeasurement] = useState(null);
   const [persistMeasurements, setPersistMeasurements] = useState(true);
   const [expanded, setExpanded] = useState(false);
   const boardRef = useRef(null);
+  const sceneRevisionRef = useRef(0);
   const [view, setView] = useState('board');
   const [history, setHistory] = useState(() => createDiagramHistory(initialScene?.board.elements || []));
   const editable = !readOnly && parsed.kind !== 'unsupported' && parsed.kind !== 'invalid';
@@ -476,6 +549,115 @@ export default function TrainingTaskBoardEditor({ payload = {}, onPayloadChange 
       locale: getTrainingTaskMetricLocale(),
     })
     : null;
+  const dimensionResizeSnapshotKey = getTrainingTaskSpaceResizeSnapshotKey({
+    selectedSpaceId: selectedId,
+    space: selectedView,
+    elements,
+    profile: conditionalProfileSummary,
+    goalKey: conditionalProfileGoal,
+    bounds,
+    coordinateScale: interactionMetricScale,
+    pitchType: scene?.board?.pitchType,
+    revision: sceneRevisionRef.current,
+  });
+  const dimensionResizePreviewStale = Boolean(dimensionResizePreview &&
+    dimensionResizePreview.snapshotKey !== dimensionResizeSnapshotKey);
+  const visibleDimensionResizePreview = dimensionResizePreview?.spaceId === selectedId
+    ? dimensionResizePreview : null;
+  const getCurrentDimensionAlternative = (alternativeKey, targetDimensionsM = null) => {
+    if (!editable || conditionalProfileMode !== 'coach' || !showConditionalProfile ||
+        !conditionalProfileSummary || !selectedView) return null;
+    const currentCoachView = getTrainingTaskConditionalCoachView({
+      profile: conditionalProfileSummary,
+      goalKey: conditionalProfileGoal,
+      space: selectedView,
+      bounds,
+      coordinateScale: interactionMetricScale,
+      locale: getTrainingTaskMetricLocale(),
+    });
+    const alternative = currentCoachView?.proposal?.alternatives?.find(({ key }) => key === alternativeKey);
+    if (!alternative?.available) return null;
+    if (targetDimensionsM && (
+      Number(alternative.dimensionsM?.widthM) !== Number(targetDimensionsM.widthM) ||
+      Number(alternative.dimensionsM?.heightM) !== Number(targetDimensionsM.heightM)
+    )) return null;
+    return alternative;
+  };
+  const previewProposedDimensions = (alternative) => {
+    setDimensionResizeFeedback('');
+    const currentAlternative = getCurrentDimensionAlternative('dimensions', alternative?.dimensionsM);
+    if (!currentAlternative) {
+      setDimensionResizeFeedback('La propuesta cambió y ya no se puede aplicar. Revisa las dimensiones y vuelve a intentarlo.');
+      return;
+    }
+    const plan = prepareTrainingTaskSpaceDimensionApplication({
+      space: selectedView,
+      targetDimensionsM: currentAlternative.dimensionsM,
+      bounds,
+      coordinateScale: interactionMetricScale,
+      elements,
+    });
+    if (!plan.valid) {
+      setDimensionResizeFeedback(plan.reason);
+      return;
+    }
+    setDimensionResizePreview({
+      spaceId: selectedId,
+      alternativeKey: 'dimensions',
+      goalKey: conditionalProfileGoal,
+      snapshotKey: dimensionResizeSnapshotKey,
+      currentDimensionsM: {
+        widthM: Number(selectedView.width) * Number(interactionMetricScale.x),
+        heightM: Number(selectedView.height) * Number(interactionMetricScale.y),
+      },
+      plan,
+    });
+  };
+  const applyDimensionResizePreview = () => {
+    if (!dimensionResizePreview || dimensionResizePreviewStale ||
+        dimensionResizePreview.spaceId !== selectedId) return;
+    const alternative = getCurrentDimensionAlternative(
+      dimensionResizePreview.alternativeKey,
+      dimensionResizePreview.plan.targetDimensionsM,
+    );
+    if (!alternative) {
+      setDimensionResizeFeedback('La propuesta ya no es válida para la configuración actual. No se aplicó ningún cambio.');
+      return;
+    }
+    const plan = prepareTrainingTaskSpaceDimensionApplication({
+      space: selectedView,
+      targetDimensionsM: alternative.dimensionsM,
+      bounds,
+      coordinateScale: interactionMetricScale,
+      elements,
+    });
+    if (!plan.valid) {
+      setDimensionResizeFeedback(`${plan.reason} No se aplicó ningún cambio.`);
+      return;
+    }
+    const samePlan = plan.space.x === dimensionResizePreview.plan.space.x &&
+      plan.space.y === dimensionResizePreview.plan.space.y &&
+      plan.space.width === dimensionResizePreview.plan.space.width &&
+      plan.space.height === dimensionResizePreview.plan.space.height &&
+      plan.repositioned === dimensionResizePreview.plan.repositioned &&
+      plan.playersOutside.length === dimensionResizePreview.plan.playersOutside.length;
+    if (!samePlan) {
+      setDimensionResizePreview({
+        ...dimensionResizePreview,
+        snapshotKey: dimensionResizeSnapshotKey,
+        plan,
+      });
+      setDimensionResizeFeedback('La vista previa se actualizó. Revísala y confirma de nuevo.');
+      return;
+    }
+    updateElements(elements.map((element) => element.id === selectedId ? plan.space : element));
+    setDimensionResizePreview(null);
+    setDimensionResizeFeedback('');
+  };
+  const cancelDimensionResizePreview = () => {
+    setDimensionResizePreview(null);
+    setDimensionResizeFeedback('');
+  };
   const conditionalProfileExternalLoad = conditionalProfileSummary &&
     conditionalProfileMode === 'advanced'
     ? getTrainingTaskExternalLoadAssessment({
@@ -509,6 +691,12 @@ export default function TrainingTaskBoardEditor({ payload = {}, onPayloadChange 
         exerciseRules,
         conditionalProfileExternalLoad?.status,
       ]),
+      dimensionResizePreview: visibleDimensionResizePreview,
+      dimensionResizePreviewStale,
+      dimensionResizeFeedback,
+      onPreviewDimensions: previewProposedDimensions,
+      onApplyDimensions: applyDimensionResizePreview,
+      onCancelDimensionPreview: cancelDimensionResizePreview,
     }
     : null;
   const interactionToggle = (
@@ -581,6 +769,7 @@ export default function TrainingTaskBoardEditor({ payload = {}, onPayloadChange 
     const serialized = serializeTrainingTaskEditorScene({ ...nextScene, board: { ...nextScene.board,
       elements: nextMetricCalibration ? nextScene.board.elements
         : synchronizeTrainingTaskSpatialMetadata(nextScene.board.elements, space) } });
+    sceneRevisionRef.current += 1;
     setScene(serialized);
     setHasPayload(true);
     if (recordHistory) setHistory((current) => pushDiagramHistory(current, serialized.board.elements));
@@ -672,6 +861,15 @@ export default function TrainingTaskBoardEditor({ payload = {}, onPayloadChange 
     ...scene,
     board: { ...scene.board, metricCalibration: { ...metricCalibration, ...fields } },
   }, { recordHistory: false });
+
+  useEffect(() => {
+    if (!dimensionResizePreview) return;
+    if (!editable || !showConditionalProfile || conditionalProfileMode !== 'coach' ||
+        !conditionalProfileSummary || dimensionResizePreview.spaceId !== selectedId) {
+      setDimensionResizePreview(null);
+      setDimensionResizeFeedback('');
+    }
+  }, [conditionalProfileMode, conditionalProfileSummary, dimensionResizePreview, editable, selectedId, showConditionalProfile]);
 
   const measurePoint = (endpoint) => {
     if (!measurementStart) {
@@ -834,6 +1032,7 @@ export default function TrainingTaskBoardEditor({ payload = {}, onPayloadChange 
             onMeasurePoint={measurePoint}
             players={players}
             fitViewport={expanded ? 'all' : viewportFit ? 'desktop' : false}
+            spaceResizePreview={dimensionResizePreviewStale ? null : visibleDimensionResizePreview?.plan.space}
           />
           </div>
         </div>

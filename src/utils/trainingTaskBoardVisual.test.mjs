@@ -122,6 +122,9 @@ assert.match(canvas, /getTrainingTaskMetricLabelPlacements/, 'las etiquetas mét
 assert.match(canvas, /minimumFractionDigits: preview \? 1 : 0/, 'solo la pizarra de edición elimina ceros decimales sin cambiar exportaciones');
 assert.match(canvas, /renderInteractionPanels\(element\)/, 'los paneles de interacción se renderizan junto al espacio seleccionado');
 assert.match(canvas, /pointerEvents="none"/, 'el panel no bloquea la interacción del puntero');
+assert.match(canvas, /spaceResizePreview && !preview[\s\S]*pointerEvents="none"/, 'el contorno temporal no intercepta eventos del puntero');
+assert.match(editor, /spaceResizePreview=\{dimensionResizePreviewStale \? null : visibleDimensionResizePreview\?\.plan\.space\}/, 'solo se muestra una vista previa vigente del espacio');
+assert.match(editor, /updateElements\(elements\.map\(\(element\) => element\.id === selectedId \? plan\.space : element\)\)/, 'la aplicación pasa por el historial de edición del lienzo');
 assert.match(canvas, /value === null[\s\S]*?'—'/, 'las zonas sin jugadores muestran EII como guion');
 assert.match(canvas, /getTrainingTaskInteractionSubzoneLabelPlacements/, 'las etiquetas por subzona usan el posicionador externo compartido');
 assert.match(canvas, /fontSize=\{index === 0 \? '1\.38' : '1\.34'\}/, 'las etiquetas individuales mantienen tipografía legible y coherente con el panel global');
