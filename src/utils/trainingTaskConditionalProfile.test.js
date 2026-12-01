@@ -173,27 +173,60 @@ assert.equal(movedProfile.playerCount, 5, 'el perfil se recalcula al mover una f
 
 const compatibleLayout = getTrainingTaskConditionalProfilePanelLayout(possession, { width: 105, height: 60 }, 'es-ES');
 assert.equal(compatibleLayout.title.text, 'PERFIL CONDICIONAL');
-assert.equal(compatibleLayout.status.text, 'Referencia espacial orientativa');
+assert.match(compatibleLayout.status.text, /Comparación espacial orientativa/);
+assert.match(compatibleLayout.status.text, /no carga física/);
 assert.match(compatibleLayout.eii.text, /100 m²\/jug\./);
 assert.equal(compatibleLayout.comparisons.length, 4);
+assert.equal(compatibleLayout.comparisons[0].barLabel, '87% de superficie ref.');
 assert.ok(compatibleLayout.width <= 44 && compatibleLayout.height < 32, 'el panel compatible mantiene dimensiones compactas');
 assert.ok(compatibleLayout.comparisons.every((row, index, rows) => (
   index === 0 || row.y + 1e-8 >= rows[index - 1].y + rows[index - 1].rowHeight
 )), 'las filas de referencias tienen espacios verticales no solapados');
 
 const orientationLayout = getTrainingTaskConditionalProfilePanelLayout(unknownType, { width: 105, height: 60 }, 'es-ES');
-assert.equal(orientationLayout.status.text, 'Referencia espacial orientativa');
-assert.match(orientationLayout.modeNote.text, /Comparación espacial; no predice demanda de esta tarea/);
-assert.match(orientationLayout.comparisons[0].text, /EII 100 \/ 115/);
+assert.match(orientationLayout.status.text, /Comparación espacial orientativa/);
+assert.match(orientationLayout.comparisons[0].text, /100 \/ 115/);
 assert.equal(orientationLayout.comparisons.length, 5);
-assert.ok(orientationLayout.height < 34, 'el modo espacial mantiene un panel compacto');
-assert.ok(orientationLayout.modeNote.y < orientationLayout.eii.y);
+assert.ok(orientationLayout.height < 32, 'el modo espacial mantiene un panel compacto');
 assert.ok(orientationLayout.comparisons[0].y > orientationLayout.eii.y);
+assert.ok(orientationLayout.comparisons.every(({ barLabel }) => /superficie ref/.test(barLabel)));
 const noPlayerLayout = getTrainingTaskConditionalProfilePanelLayout(noPlayers, { width: 105, height: 60 }, 'es-ES');
 assert.equal(noPlayerLayout.eii.text, 'EII actual · —');
 assert.ok(noPlayerLayout.comparisons.every(({ progress }) => progress === 0), 'sin EII disponible, las barras no inventan una posición');
+assert.ok(noPlayerLayout.comparisons.every(({ barLabel }) => barLabel === '—'));
+assert.equal(noPlayerLayout.recommendations.length, 0);
 
-const panelSpace = { ...space, x: 30, y: 20 };
+const intermediateProfile = profile(possessionPlayers, {
+  taskType: 'unknown',
+  selectedSpace: { ...space, width: 100, height: 15 },
+});
+const intermediateLayout = getTrainingTaskConditionalProfilePanelLayout(intermediateProfile, { width: 105, height: 60 });
+assert.equal(intermediateProfile.geometricEiiM2, 250);
+assert.equal(intermediateLayout.comparisons.find(({ key }) => key === 'hsr').barLabel, 'Por encima de la referencia');
+assert.equal(intermediateLayout.comparisons.find(({ key }) => key === 'vhsr').barLabel, '77% de superficie ref.');
+assert.ok(intermediateLayout.recommendations.some(({ text }) => /más espacio o menos jugadores/i.test(text)));
+
+const highSpaceProfile = profile(possessionPlayers, {
+  taskType: 'unknown',
+  selectedSpace: { ...space, width: 105, height: 24 },
+});
+const highSpaceLayout = getTrainingTaskConditionalProfilePanelLayout(highSpaceProfile, { width: 105, height: 60 });
+assert.equal(highSpaceProfile.geometricEiiM2, 420);
+assert.ok(highSpaceLayout.comparisons.filter(({ key }) => ['hsr', 'vhsr', 'sprint'].includes(key))
+  .every(({ barLabel }) => barLabel === 'Por encima de la referencia'));
+assert.equal(highSpaceLayout.recommendations.length, 1);
+assert.match(highSpaceLayout.recommendations[0].text, /no garantiza exposición real/);
+assert.doesNotMatch(highSpaceLayout.recommendations[0].text, /ampliar zona|más espacio/);
+
+const sprintThresholdProfile = profile(possessionPlayers, {
+  taskType: 'unknown',
+  selectedSpace: { ...space, width: 73, height: 30 },
+});
+const sprintThresholdLayout = getTrainingTaskConditionalProfilePanelLayout(sprintThresholdProfile, { width: 105, height: 60 });
+assert.equal(sprintThresholdProfile.geometricEiiM2, 365);
+assert.equal(sprintThresholdLayout.comparisons.find(({ key }) => key === 'sprint').barLabel, '100% de superficie ref.');
+
+const panelSpace = { ...space, x: 20, y: 15 };
 const panelBounds = { width: 105, height: 72 };
 const panelBlocker = { left: 24, top: 41.5, right: 60, bottom: 72 };
 const panelPlacement = getTrainingTaskConditionalProfilePanelPlacement(
@@ -217,6 +250,49 @@ assert.ok(orientationPlacement?.clear, 'el panel orientativo también se recoloc
 assert.ok(orientationPlacement.x >= panelSpace.x + panelSpace.width);
 assert.ok(orientationPlacement.x + orientationPlacement.width <= panelBounds.width);
 assert.ok(orientationPlacement.y + orientationPlacement.height <= panelBounds.height);
+
+const smallSpace = { ...space, x: 20, y: 20, width: 20, height: 10 };
+const mediumSpace = { ...space, x: 20, y: 15, width: 35, height: 30 };
+const fullPitchSpace = { ...space, x: 0, y: 0, width: 105, height: 60 };
+for (const [label, selectedSpace, expectedClear] of [
+  ['small', smallSpace, true],
+  ['medium', mediumSpace, true],
+  ['very large', { ...space, x: 1, y: 1, width: 103, height: 58 }, false],
+  ['full pitch', fullPitchSpace, false],
+]) {
+  const placement = getTrainingTaskConditionalProfilePanelPlacement(
+    selectedSpace,
+    { width: 105, height: 60 },
+    orientationLayout,
+  );
+  assert.equal(placement?.clear, expectedClear, `${label} space placement chooses external or reserved area correctly`);
+  if (placement?.clear) {
+    const box = {
+      left: placement.x,
+      top: placement.y,
+      right: placement.x + placement.width,
+      bottom: placement.y + placement.height,
+    };
+    const selected = {
+      left: selectedSpace.x,
+      top: selectedSpace.y,
+      right: selectedSpace.x + selectedSpace.width,
+      bottom: selectedSpace.y + selectedSpace.height,
+    };
+    assert.ok(
+      box.right <= selected.left || box.left >= selected.right ||
+      box.bottom <= selected.top || box.top >= selected.bottom,
+      `${label} space profile remains outside the selected space`,
+    );
+    assert.ok(box.left >= 0 && box.top >= 0 && box.right <= 105 && box.bottom <= 60);
+  }
+}
+const undersizedCanvasPlacement = getTrainingTaskConditionalProfilePanelPlacement(
+  smallSpace,
+  { width: 30, height: 20 },
+  orientationLayout,
+);
+assert.equal(undersizedCanvasPlacement?.clear, false, 'a clipped panel is delegated to the reserved interface area');
 
 assert.deepEqual(
   TRAINING_TASK_CONDITIONAL_REFERENCES.speedExposureM2PerFieldPlayer.map(({ threshold }) => threshold),

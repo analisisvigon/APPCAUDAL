@@ -201,7 +201,7 @@ export default function TrainingTaskDiagramCanvas({ elements = [], pitchType = '
         right: globalPlacement.x + globalPlacement.width,
         bottom: globalPlacement.y + globalPlacement.height,
       }] : []),
-      ...(profilePlacement ? [{
+      ...(profilePlacement?.clear ? [{
         left: profilePlacement.x,
         top: profilePlacement.y,
         right: profilePlacement.x + profilePlacement.width,
@@ -230,7 +230,7 @@ export default function TrainingTaskDiagramCanvas({ elements = [], pitchType = '
           {participantCountLabel(interactionIndicators.playerCount)}
         </text>
       </g> : null}
-      {profilePlacement && profileLayout ? <g key={`conditional-profile-${element.id}`}
+      {profilePlacement?.clear && profileLayout ? <g key={`conditional-profile-${element.id}`}
         pointerEvents="none" aria-label={`${profileLayout.title.text}. EII ${profileLayout.eii.text}.`}>
         <rect x={profilePlacement.x} y={profilePlacement.y}
           width={profilePlacement.width} height={profilePlacement.height}
@@ -240,45 +240,44 @@ export default function TrainingTaskDiagramCanvas({ elements = [], pitchType = '
           {profileLayout.title.text}
         </text>
         <text x={profilePlacement.x + 1} y={profilePlacement.y + profileLayout.status.y}
-          fontSize=".98" fontWeight="750" fill="#fbbf24">
+          fontSize="1.02" fontWeight="750" fill="#fbbf24">
           {profileLayout.status.text}
         </text>
-        {profileLayout.modeNote ? <text x={profilePlacement.x + 1}
-          y={profilePlacement.y + profileLayout.modeNote.y}
-          fontSize=".92" fontWeight="650" fill="#fcd34d">
-          {profileLayout.modeNote.text}
-        </text> : null}
         {profileLayout.comparisons.map((comparison, index) => {
           const rowTop = profilePlacement.y + comparison.y;
           const trackWidth = Math.max(1, profilePlacement.width - 2);
           return <g key={`profile-reference-${comparison.key}`}>
-            <text x={profilePlacement.x + 1} y={rowTop + 1.03}
-              fontSize=".98" fontWeight="700" fill="#e2e8f0">
+           <text x={profilePlacement.x + 1} y={rowTop + 1}
+             fontSize="1.08" fontWeight="700" fill="#e2e8f0">
               {comparison.text}
             </text>
-            <rect x={profilePlacement.x + 1} y={rowTop + 1.43}
-              width={trackWidth} height=".42" rx=".21" fill="#334155" />
+           <rect x={profilePlacement.x + 1} y={rowTop + 1.38}
+             width={trackWidth} height=".4" rx=".2" fill="#334155" />
             {comparison.progress > 0 ? <rect x={profilePlacement.x + 1}
-              y={rowTop + 1.43} width={trackWidth * comparison.progress}
-              height=".42" rx=".21" fill="#34d399" /> : null}
+             y={rowTop + 1.38} width={trackWidth * comparison.progress}
+             height=".4" rx=".2" fill="#34d399" /> : null}
+           <text x={profilePlacement.x + 1} y={rowTop + 2.65}
+             fontSize=".94" fontWeight="700" fill="#cbd5e1">
+             {comparison.barLabel}
+           </text>
           </g>;
         })}
         <text x={profilePlacement.x + 1} y={profilePlacement.y + profileLayout.eii.y}
-          fontSize="1.1" fontWeight="850" fill="#fff">
+          fontSize="1.2" fontWeight="850" fill="#fff">
           {profileLayout.eii.text}
         </text>
         <text x={profilePlacement.x + 1} y={profilePlacement.y + profileLayout.acceleration.y}
-          fontSize=".96" fontWeight="650" fill="#cbd5e1">
+          fontSize="1.02" fontWeight="650" fill="#cbd5e1">
           {profileLayout.acceleration.text}
         </text>
         <text x={profilePlacement.x + 1} y={profilePlacement.y + profileLayout.maximumSpeed.y}
-          fontSize=".96" fontWeight="650" fill="#cbd5e1">
+          fontSize="1.02" fontWeight="650" fill="#cbd5e1">
           {profileLayout.maximumSpeed.text}
         </text>
         {profileLayout.recommendations.map((recommendation, index) => <text
           key={`profile-guidance-${index}`}
           x={profilePlacement.x + 1} y={profilePlacement.y + recommendation.y}
-          fontSize=".94" fontWeight="700" fill="#fcd34d">
+          fontSize="1" fontWeight="700" fill="#fcd34d">
           {recommendation.text}
         </text>)}
       </g> : null}

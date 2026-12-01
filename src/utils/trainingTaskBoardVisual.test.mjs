@@ -59,6 +59,8 @@ assert.match(editor, /\(showInteractionIndicators \|\| showSubzoneInteractionInd
 assert.match(editor, /calculateTrainingTaskInteractionSummary/, 'el editor deriva los indicadores con el cálculo común existente');
 assert.match(editor, /calculateTrainingTaskConditionalProfile/, 'el perfil usa el cálculo científico derivado');
 assert.match(editor, /conditionalProfileSummary\.limitation/, 'la ayuda contextual expone la limitación actual');
+assert.match(editor, /conditionalProfileFallbackLayout/, 'cuando el canvas no admite el panel, se reserva el inspector lateral');
+assert.match(editor, /Superar una referencia tampoco garantiza exposición real/, 'la ayuda aclara que superar una superficie no predice la exposición');
 assert.match(editor, /subzoneInteractionIndicators=\{selectedSubzoneInteractionIndicators\}/, 'el lienzo recibe indicadores por subzona solo desde la selección');
 assert.match(editor, /conditionalProfileIndicators=\{selectedConditionalProfile\}/, 'el lienzo recibe el perfil solo desde la selección');
 assert.match(taskSection, /conditionalProfileEnabled taskType=\{draft\.taskType\} stageKeys=\{draft\.stageKeys\} exerciseRules=\{draft\.exerciseRules\}/, 'el perfil reutiliza tipo, etapa y reglas existentes sin añadir datos al payload');
@@ -105,8 +107,12 @@ assert.match(canvas, /subzoneLayout\?\.mode === 'panel'/, 'las subdivisiones num
 assert.match(canvas, /conditional-profile-\$\{element\.id\}/, 'el perfil se asocia al espacio seleccionado');
 assert.match(canvas, /getTrainingTaskConditionalProfilePanelLayout/, 'el perfil usa el layout compacto calculado');
 assert.match(canvas, /getTrainingTaskConditionalProfilePanelPlacement/, 'el panel reutiliza el posicionador externo del lienzo');
-assert.match(conditionalProfile, /Referencia espacial orientativa/, 'el modo alternativo muestra una referencia espacial');
-assert.match(conditionalProfile, /EII \$\{comparisonText\}/, 'la orientación espacial compara las referencias con el EII geométrico');
+assert.match(canvas, /profilePlacement\?\.clear/, 'el canvas solo dibuja el panel si cabe entero en una ubicación externa libre');
+assert.match(editor, /function ConditionalProfileReservedPanel/, 'el panel tiene una zona reservada fuera de la superficie de dibujo');
+assert.match(conditionalProfile, /Comparación espacial orientativa/, 'el panel identifica las comparaciones como orientativas');
+assert.match(conditionalProfile, /comparisonValue > comparison\.reference/, 'las barras distinguen valores por encima de la referencia');
+assert.match(conditionalProfile, /% de superficie ref\./, 'las barras inferiores expresan proporción espacial, no carga física');
+assert.match(conditionalProfile, /comparisonValue <= threshold/, 'el umbral de sprint conserva el criterio estrictamente superior a 365 m²/jugador');
 assert.doesNotMatch(conditionalProfile.slice(conditionalProfile.indexOf('getTrainingTaskConditionalProfilePanelLayout')), /EIT:|equipos|porteros|comodines/, 'el panel condicional no repite métricas o composición de jugadores');
 assert.match(elements, /getInteractionLabelWidth/, 'las etiquetas y el panel ajustan su anchura al texto');
 assert.match(elements, /options\.scan/, 'el posicionador busca ubicaciones externas libres alrededor de cada zona');

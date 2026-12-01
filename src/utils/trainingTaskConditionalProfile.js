@@ -149,14 +149,14 @@ const getSpatialComparisons = (format, areaPerFieldPlayer) => {
   const totalDistanceComparisons = format === 'possession-without-goalkeepers'
     ? [{
       key: 'total-distance',
-      label: 'Distancia total',
+      label: 'Dist. total',
       reference: TRAINING_TASK_CONDITIONAL_REFERENCES.totalDistanceM2PerFieldPlayer.possessionWithoutGoalkeepers,
       comparator: 'around',
     }]
     : format === 'reduced-game-with-goalkeepers'
       ? [{
         key: 'total-distance',
-        label: 'Distancia total',
+        label: 'Dist. total',
         reference: TRAINING_TASK_CONDITIONAL_REFERENCES.totalDistanceM2PerFieldPlayer.reducedGamesWithGoalkeepers,
         comparator: 'around',
       }]
@@ -174,13 +174,13 @@ const getSpatialComparisons = (format, areaPerFieldPlayer) => {
 const getSpatialOrientationComparisons = () => [
   {
     key: 'total-distance-possession',
-    label: 'Distancia total · posesión sin porteros',
+    label: 'Dist. · posesión',
     reference: TRAINING_TASK_CONDITIONAL_REFERENCES.totalDistanceM2PerFieldPlayer.possessionWithoutGoalkeepers,
     comparator: 'around',
   },
   {
     key: 'total-distance-goalkeepers',
-    label: 'Distancia total · juego con porteros',
+    label: 'Dist. · con porteros',
     reference: TRAINING_TASK_CONDITIONAL_REFERENCES.totalDistanceM2PerFieldPlayer.reducedGamesWithGoalkeepers,
     comparator: 'around',
   },
@@ -207,59 +207,66 @@ export const getTrainingTaskConditionalProfilePanelLayout = (
     ? '—' : `${formatTrainingTaskInteractionValue(profile.geometricEiiM2, locale)} m²/jug.`;
   const comparisons = (profile.spatialComparisons || []).map((comparison) => {
     const target = `${comparison.comparator === 'more-than' ? '>' : ''}${formatTrainingTaskInteractionValue(comparison.reference, locale)}`;
+    const progress = comparisonValue === null
+      ? 0
+      : Math.max(0, Math.min(1, comparisonValue / comparison.reference));
     return {
       ...comparison,
-      text: isCompatible
-        ? `${comparison.label} · ${comparisonText} / ${target} m²/jug.`
-        : `${comparison.label} · EII ${comparisonText} / ${target} m²/jug.`,
-      progress: comparisonValue === null
-        ? 0
-        : Math.max(0, Math.min(1, comparisonValue / comparison.reference)),
+      text: `${comparison.label} · ${comparisonText} / ${target} m²/jug.`,
+      progress,
+      barLabel: comparisonValue === null
+        ? '—'
+        : comparisonValue > comparison.reference
+          ? 'Por encima de la referencia'
+          : `${Math.round(progress * 100)}% de superficie ref.`,
     };
   });
-  const status = 'Referencia espacial orientativa';
-  const modeNote = isCompatible
-    ? ''
-    : 'Comparación espacial; no predice demanda de esta tarea';
-  const acceleration = 'Aceleraciones/frenadas · No estimable; reglas/formato influyen';
-  const maximumSpeed = `Velocidad máxima · ${profile.maximumSpeed || 'No estimable'}`;
+  const status = 'Comparación espacial orientativa · % espacial, no carga física';
+  const acceleration = 'Acel./fren. · No estimable';
+  const maximumSpeed = `Vel. máxima · ${profile.maximumSpeed || 'No estimable'}`;
+  const belowSpeedReference = comparisonValue !== null &&
+    TRAINING_TASK_CONDITIONAL_REFERENCES.speedExposureM2PerFieldPlayer.some(({ threshold, comparator }) => (
+      comparator === 'more-than' ? comparisonValue <= threshold : comparisonValue < threshold
+    ));
+  const aboveSpeedReference = comparisonValue !== null &&
+    TRAINING_TASK_CONDITIONAL_REFERENCES.speedExposureM2PerFieldPlayer.some(({ threshold }) => (
+      comparisonValue > threshold
+    ));
   const recommendations = [
-    'Más espacio/jugador: ampliar zona o reducir jugadores',
-    'Más densidad: reducir zona según objetivo',
+    ...(belowSpeedReference
+      ? ['Más espacio o menos jugadores puede favorecer desplazamientos largos, si ese es el objetivo.']
+      : []),
+    ...(aboveSpeedReference
+      ? ['Superar referencias espaciales no garantiza exposición real a esas velocidades.']
+      : []),
   ];
   const longestText = [
     status,
-    modeNote,
     `EII actual · ${eiiText}`,
     ...comparisons.map(({ text }) => text),
+    ...comparisons.map(({ barLabel }) => barLabel),
     acceleration,
     maximumSpeed,
     ...recommendations,
   ].reduce((longest, text) => Math.max(longest, text.length), 0);
-  const width = Math.min(
-    Number(bounds.width) || 44,
-    Math.max(34, Math.min(44, longestText * .62 + 3)),
-  );
+  const width = Math.max(34, Math.min(44, longestText * .62 + 3));
   const titleY = 2;
   const statusY = 3.8;
-  const modeNoteY = modeNote ? 5.3 : null;
-  const verticalOffset = modeNote ? 1.5 : 0;
-  const eiiY = 6 + verticalOffset;
-  const comparisonsStartY = 7.2 + verticalOffset;
-  const comparisonRowHeight = 2.45;
+  const eiiY = 5.8;
+  const comparisonsStartY = 7.1;
+  const comparisonRowHeight = 3.1;
   const afterComparisonsY = comparisonsStartY + comparisons.length * comparisonRowHeight;
-  const accelerationY = afterComparisonsY + 1;
-  const maximumSpeedY = accelerationY + 1.55;
-  const recommendationsY = maximumSpeedY + 1.6;
-  const recommendationsLineHeight = 1.5;
+  const accelerationY = afterComparisonsY + .6;
+  const maximumSpeedY = accelerationY + 1.4;
+  const recommendationsY = maximumSpeedY + 1.5;
+  const recommendationsLineHeight = 1.35;
   const height = recommendationsY +
-    recommendations.length * recommendationsLineHeight + .9;
+    recommendations.length * recommendationsLineHeight + 1;
   return {
     width,
-    height: Math.min(Number(bounds.height) || height, height),
+    height,
     title: { text: 'PERFIL CONDICIONAL', y: titleY },
     status: { text: status, y: statusY },
-    modeNote: modeNote ? { text: modeNote, y: modeNoteY } : null,
     eii: { text: `EII actual · ${eiiText}`, y: eiiY },
     comparisons: comparisons.map((comparison, index) => ({
       ...comparison,
@@ -280,9 +287,13 @@ export const getTrainingTaskConditionalProfilePanelPlacement = (
   bounds,
   layout,
   obstacles = [],
-) => layout
-  ? getTrainingTaskExternalBoxPlacement(space, bounds, layout, obstacles)
-  : null;
+) => {
+  if (!layout) return null;
+  const placement = getTrainingTaskExternalBoxPlacement(space, bounds, layout, obstacles);
+  const fitsCanvas = layout.width <= Number(bounds?.width) &&
+    layout.height <= Number(bounds?.height);
+  return placement ? { ...placement, clear: placement.clear && fitsCanvas } : null;
+};
 
 export const calculateTrainingTaskConditionalProfile = ({
   taskType = '',
