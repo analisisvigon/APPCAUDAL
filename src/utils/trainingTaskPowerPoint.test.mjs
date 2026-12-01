@@ -155,8 +155,8 @@ test('exports calibrated field geometry and distance labels as editable shapes',
   assert.match(slideXml, /Pizarra - límites métricos 105 × 60 m/);
   assert.match(slideXml, /Pizarra - medición 1/);
   assert.match(slideXml, /10.0 m/);
-  assert.match(slideXml, /25.0 × 20.0 m/);
-  assert.match(slideXml, /25.0 × 20.0 m · 500.0 m²/);
+  assert.match(slideXml, /25,0 × 20,0 m/);
+  assert.match(slideXml, /25,0 × 20,0 m · 500,0 m²/);
   assert.match(slideXml, /Pizarra - etiqueta de dimensiones zone-metric/);
   assert.doesNotMatch(slideXml, /<p:pic>/, 'campo, zonas y mediciones siguen siendo formas editables');
   const geometry = inspectTrainingTaskPowerPointLayout({ editorPayload });
@@ -240,7 +240,7 @@ test('exports all 12 preset spaces as native editable PowerPoint shapes', async 
   const halfArchive = await JSZip.loadAsync(await halfPresentation.write({ outputType: 'nodebuffer' }));
   const halfSlideXml = await halfArchive.file('ppt/slides/slide1.xml').async('string');
   assert.match(halfSlideXml, /Pizarra - espacio prediseñado Rectángulo simple/);
-  assert.match(halfSlideXml, /20\.0 × 15\.0 m · 300\.0 m²/);
+  assert.match(halfSlideXml, /20,0 × 15,0 m · 300,0 m²/);
   assert.match(halfSlideXml, /Pizarra - dimensiones space-half · below/);
   assert.doesNotMatch(halfSlideXml, /<p:pic>/);
 });

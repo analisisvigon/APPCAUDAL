@@ -220,13 +220,15 @@ export const getTrainingTaskPresetSpaceMembership = (element, point) => {
   const y = Number(element.y);
   const width = Number(element.width);
   const height = Number(element.height);
-  if (local.x < x || local.x > x + width || local.y < y || local.y > y + height) {
+  const epsilon = 1e-8;
+  if (local.x < x - epsilon || local.x > x + width + epsilon ||
+      local.y < y - epsilon || local.y > y + height + epsilon) {
     return { inside: false, zoneId: null };
   }
   // Subzones are row-major; inclusive shared edges belong to the first matching cell.
   const zone = getTrainingTaskPresetSpaceSubzones(element).find((entry) => (
-    local.x >= entry.x && local.x <= entry.x + entry.width &&
-    local.y >= entry.y && local.y <= entry.y + entry.height
+    local.x >= entry.x - epsilon && local.x <= entry.x + entry.width + epsilon &&
+    local.y >= entry.y - epsilon && local.y <= entry.y + entry.height + epsilon
   ));
   return { inside: true, zoneId: zone?.id || null };
 };
@@ -270,28 +272,81 @@ export const getTrainingTaskSpaceMembership = (space, point) => {
   return { inside, zoneId: inside ? space.id || null : null };
 };
 
-export const calculateTrainingTaskInteractionIndicators = (space, elements = [], metricScale = {}) => {
-  if (!space || (!['zone', 'preset_space'].includes(space.type) && !Array.isArray(space.polygon))) return null;
+const getTrainingTaskInteractionPlayers = (elements = []) => elements.filter((element) => (
+  element.type === 'participant' && element.role !== 'coach' ||
+  ['player', 'opponent'].includes(element.type)
+));
+
+const getTrainingTaskMetricScale = (metricScale = {}) => {
   const scaleX = metricScale.x === undefined ? 1 : Number(metricScale.x);
   const scaleY = metricScale.y === undefined ? 1 : Number(metricScale.y);
-  if (!Number.isFinite(scaleX) || scaleX <= 0 || !Number.isFinite(scaleY) || scaleY <= 0) return null;
-  const area = Array.isArray(space.polygon) ? Number(space.area) : Number(space.width) * Number(space.height);
-  if (!Number.isFinite(area) || area <= 0) return null;
-  const eit = area * scaleX * scaleY;
-  const players = elements.filter((element) => (
-    element.type === 'participant' && element.role !== 'coach' ||
-    ['player', 'opponent'].includes(element.type)
-  ));
-  const playerCount = players.filter((player) => (
-    getTrainingTaskSpaceMembership(space, { x: Number(player.x), y: Number(player.y) }).inside
-  )).length;
-  return { eit, eii: playerCount ? eit / playerCount : null, playerCount };
+  return Number.isFinite(scaleX) && scaleX > 0 && Number.isFinite(scaleY) && scaleY > 0
+    ? { x: scaleX, y: scaleY } : null;
 };
 
-export const formatTrainingTaskMetricValue = (value, maximumFractionDigits = 1) => {
+export const calculateTrainingTaskInteractionSummary = (space, elements = [], metricScale = {}) => {
+  if (!space || (!['zone', 'preset_space'].includes(space.type) && !Array.isArray(space.polygon))) return null;
+  const scale = getTrainingTaskMetricScale(metricScale);
+  if (!scale) return null;
+  const area = Array.isArray(space.polygon) ? Number(space.area) : Number(space.width) * Number(space.height);
+  if (!Number.isFinite(area) || area <= 0) return null;
+  const eit = area * scale.x * scale.y;
+  const presetDivisions = space.type === 'preset_space'
+    ? getTrainingTaskPresetSpaceDivisions(space) : null;
+  const subzones = presetDivisions && (presetDivisions.divisionsX.length || presetDivisions.divisionsY.length)
+    ? getTrainingTaskPresetSpaceSubzones(space) : [];
+  const subzoneCounts = new Map(subzones.map((zone) => [zone.id, 0]));
+  const players = getTrainingTaskInteractionPlayers(elements);
+  let playerCount = 0;
+  players.forEach((player) => {
+    const membership = getTrainingTaskSpaceMembership(space, {
+      x: Number(player.x),
+      y: Number(player.y),
+    });
+    if (membership.inside) playerCount += 1;
+    if (membership.zoneId && subzoneCounts.has(membership.zoneId)) {
+      subzoneCounts.set(membership.zoneId, subzoneCounts.get(membership.zoneId) + 1);
+    }
+  });
+  return {
+    global: { eit, eii: playerCount ? eit / playerCount : null, playerCount },
+    subzones: subzones.map((zone, index) => {
+      const zoneEit = zone.area * scale.x * scale.y;
+      const zonePlayerCount = subzoneCounts.get(zone.id) || 0;
+      return {
+        ...zone,
+        index: index + 1,
+        eit: zoneEit,
+        eii: zonePlayerCount ? zoneEit / zonePlayerCount : null,
+        playerCount: zonePlayerCount,
+      };
+    }),
+  };
+};
+
+export const calculateTrainingTaskInteractionIndicators = (space, elements = [], metricScale = {}) => (
+  calculateTrainingTaskInteractionSummary(space, elements, metricScale)?.global || null
+);
+
+export const calculateTrainingTaskSubzoneInteractionIndicators = (space, elements = [], metricScale = {}) => (
+  space?.type === 'preset_space'
+    ? calculateTrainingTaskInteractionSummary(space, elements, metricScale)?.subzones ?? null
+    : null
+);
+
+export const getTrainingTaskMetricLocale = () => (
+  typeof navigator !== 'undefined' && navigator.language ? navigator.language : 'es-ES'
+);
+
+export const formatTrainingTaskMetricValue = (
+  value,
+  maximumFractionDigits = 1,
+  locale = 'es-ES',
+  minimumFractionDigits = 0,
+) => {
   const numeric = Number(value);
   if (!Number.isFinite(numeric)) return '—';
-  return new Intl.NumberFormat('es-ES', { maximumFractionDigits }).format(numeric);
+  return new Intl.NumberFormat(locale, { maximumFractionDigits, minimumFractionDigits }).format(numeric);
 };
 
 export const formatTrainingTaskMetricInputValue = (value, maximumFractionDigits = 2) => {
@@ -301,8 +356,8 @@ export const formatTrainingTaskMetricInputValue = (value, maximumFractionDigits 
   return String(Number(numeric.toFixed(digits)));
 };
 
-export const formatTrainingTaskInteractionValue = (value) => (
-  formatTrainingTaskMetricValue(value, 1)
+export const formatTrainingTaskInteractionValue = (value, locale = 'es-ES') => (
+  formatTrainingTaskMetricValue(value, 1, locale)
 );
 
 const materialLine = (x1, y1, x2, y2, stroke = 'primary', strokeWidth = 1.6) => ({
@@ -566,11 +621,11 @@ const boardBounds = (bounds) => ({
   height: Number.isFinite(Number(bounds?.height)) ? Number(bounds.height) : 72,
 });
 
-const metricLabelForElement = (element) => {
+const metricLabelForElement = (element, locale) => {
   if (!['zone', 'preset_space'].includes(element?.type)) return null;
   const width = Number(element.width) || (element.type === 'zone' ? 22 : 30);
   const height = Number(element.height) || (element.type === 'zone' ? 12 : 18);
-  return `${width.toFixed(1)} × ${height.toFixed(1)} m · ${(width * height).toFixed(1)} m²`;
+  return `${formatTrainingTaskMetricValue(width, 1, locale, 1)} × ${formatTrainingTaskMetricValue(height, 1, locale, 1)} m · ${formatTrainingTaskMetricValue(width * height, 1, locale, 1)} m²`;
 };
 
 const getTrainingBoardElementAabb = (element) => {
@@ -684,12 +739,59 @@ export const getTrainingTaskExternalBoxPlacement = (element, bounds = null, size
     width,
     height,
     placement: chosen.placement,
+    clear: Boolean(clear),
   };
 };
 
-export const getTrainingTaskMetricLabelPlacements = (elements = [], bounds = null) => {
+const placementBox = (placement) => ({
+  left: placement.x,
+  top: placement.y,
+  right: placement.x + placement.width,
+  bottom: placement.y + placement.height,
+});
+
+export const getTrainingTaskInteractionSubzoneLabelPlacements = (
+  space,
+  subzones = [],
+  bounds = null,
+  obstacles = [],
+  globalPanelPlacement = null,
+) => {
+  if (!space || !subzones.length) return { mode: 'none', placements: [], panelPlacement: null };
+  const blockers = [
+    ...obstacles,
+    ...(globalPanelPlacement ? [placementBox(globalPanelPlacement)] : []),
+  ];
+  const placements = [];
+  for (const zone of subzones) {
+    const placement = getTrainingTaskExternalBoxPlacement(
+      space,
+      bounds,
+      { width: 34, height: 6.4 },
+      [...blockers, ...placements.map(({ placement: placed }) => placementBox(placed))],
+    );
+    if (!placement?.clear) {
+      const limit = boardBounds(bounds);
+      const panelPlacement = getTrainingTaskExternalBoxPlacement(
+        space,
+        bounds,
+        { width: Math.min(limit.width, 72), height: Math.min(limit.height, 4.4 + subzones.length * 2.15) },
+        blockers,
+      );
+      return { mode: 'panel', placements: [], panelPlacement };
+    }
+    placements.push({ zoneId: zone.id, placement });
+  }
+  return { mode: 'individual', placements, panelPlacement: null };
+};
+
+export const getTrainingTaskMetricLabelPlacements = (
+  elements = [],
+  bounds = null,
+  locale = getTrainingTaskMetricLocale(),
+) => {
   const labels = elements
-    .map((element) => ({ element, text: metricLabelForElement(element) }))
+    .map((element) => ({ element, text: metricLabelForElement(element, locale) }))
     .filter(({ text }) => text);
   const occupiedLabels = [];
   const placements = new Map();

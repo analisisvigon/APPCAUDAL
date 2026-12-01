@@ -33,9 +33,10 @@ import {
   moveTrainingBoardElement,
   getTrainingTaskPresetSpaceDivisions,
   getTrainingTaskPresetSpaceSubzones,
-  calculateTrainingTaskInteractionIndicators,
+  calculateTrainingTaskInteractionSummary,
   formatTrainingTaskMetricInputValue,
   formatTrainingTaskMetricValue,
+  getTrainingTaskMetricLocale,
   getTrainingTaskSpacePreset,
   setTrainingTaskPresetSpaceDivision,
   PARTICIPANT_ROLES,
@@ -91,6 +92,7 @@ function ElementProperties({ element, players = [], space = null, board = null, 
   const zoneMetres = getTrainingTaskZoneMetres(element, space);
   const metricZone = getTrainingTaskMetricZoneDimensions(element, board);
   const materialPosition = getTrainingTaskSpatialPosition(element, space);
+  const metricLocale = getTrainingTaskMetricLocale();
   return <aside className="mt-2 w-full shrink-0 rounded-xl bg-[#071526]/90 p-3 xl:mt-0 xl:w-72" aria-label="Propiedades del elemento seleccionado">
     <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-[9px] font-black uppercase tracking-[0.16em] text-caudal-electric">Elemento seleccionado</p><p className="mt-0.5 text-sm font-black capitalize text-white">{element.role || conditionalMaterial?.name || spacePreset?.label || element.type.replaceAll('_', ' ')}</p></div><div className="flex gap-1.5"><button type="button" disabled={!onDuplicate} onClick={onDuplicate} className={buttonClass}>Duplicar</button><button type="button" onClick={onDelete} className={`${buttonClass} text-red-200`}>Borrar</button></div></div>
     {realPlayer ? <div className="mt-3 flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] p-2">{realPlayer.display.image ? <img src={realPlayer.display.image} alt="" className="h-10 w-10 rounded-full object-cover" /> : null}<div className="min-w-0"><p className="truncate text-xs font-black text-white">{realPlayer.display.name}</p><p className="truncate text-[10px] text-slate-500">{realPlayer.display.number ? `#${realPlayer.display.number} · ` : ''}{realPlayer.display.specificPosition || realPlayer.display.position}{realPlayer.unavailable ? ' · no disponible' : ''}</p></div></div> : null}
@@ -119,7 +121,7 @@ function ElementProperties({ element, players = [], space = null, board = null, 
       {space && zoneMetres ? <div className="mt-2 grid grid-cols-2 gap-2"><label className="grid gap-1 text-[9px] font-black uppercase tracking-wider text-slate-500">Ancho · m<input type="number" min="0.1" step="0.1" value={formatTrainingTaskMetricInputValue(element.spatialMode === 'measured' ? element.zoneWidthM ?? zoneMetres.widthM : zoneMetres.widthM)} onChange={(event) => onChange(applyTrainingTaskZoneMetres(element, space, { widthM: event.target.value, lengthM: element.zoneLengthM ?? zoneMetres.lengthM }))} className={inputClass} /></label><label className="grid gap-1 text-[9px] font-black uppercase tracking-wider text-slate-500">Largo · m<input type="number" min="0.1" step="0.1" value={formatTrainingTaskMetricInputValue(element.spatialMode === 'measured' ? element.zoneLengthM ?? zoneMetres.lengthM : zoneMetres.lengthM)} onChange={(event) => onChange(applyTrainingTaskZoneMetres(element, space, { widthM: element.zoneWidthM ?? zoneMetres.widthM, lengthM: event.target.value }))} className={inputClass} /></label></div> : null}
     </div> : null}
     {element.type === 'preset_space' ? <div className="mt-3 rounded-xl border border-caudal-electric/20 bg-caudal-electric/[0.06] p-2.5">
-      {metricSpace ? <><p className="text-[9px] font-black uppercase tracking-wider text-caudal-electric">Dimensiones reales</p><p className="mt-1 text-[10px] text-slate-300">{formatTrainingTaskMetricValue(element.width, 2)} × {formatTrainingTaskMetricValue(element.height, 2)} m · {formatTrainingTaskMetricValue(element.width * element.height, 1)} m² · {spaceSubzones.length} subzonas</p><div className="mt-1 grid grid-cols-2 gap-x-2 gap-y-0.5 text-[9px] text-slate-400">{spaceSubzones.map((zone, index) => <span key={zone.id}>Zona {index + 1} · {formatTrainingTaskMetricValue(zone.area, 1)} m²</span>)}</div></> : <p className="text-[10px] text-slate-400">{spaceSubzones.length} subzonas · activa la calibración métrica para ver áreas reales.</p>}
+      {metricSpace ? <><p className="text-[9px] font-black uppercase tracking-wider text-caudal-electric">Dimensiones reales</p><p className="mt-1 text-[10px] text-slate-300">{formatTrainingTaskMetricValue(element.width, 2, metricLocale)} × {formatTrainingTaskMetricValue(element.height, 2, metricLocale)} m · {formatTrainingTaskMetricValue(element.width * element.height, 1, metricLocale)} m² · {spaceSubzones.length} subzonas</p><div className="mt-1 grid grid-cols-2 gap-x-2 gap-y-0.5 text-[9px] text-slate-400">{spaceSubzones.map((zone, index) => <span key={zone.id}>Zona {index + 1} · {formatTrainingTaskMetricValue(zone.area, 1, metricLocale)} m²</span>)}</div></> : <p className="text-[10px] text-slate-400">{spaceSubzones.length} subzonas · activa la calibración métrica para ver áreas reales.</p>}
       {spaceDivisions.divisionsX.map((position, index) => {
         const values = spaceDivisions.divisionsX;
         const min = index === 0 ? .05 : values[index - 1] + .05;
@@ -154,6 +156,7 @@ export default function TrainingTaskBoardEditor({ payload = {}, onPayloadChange 
   const [selectedId, setSelectedId] = useState('');
   const [snap, setSnap] = useState(false);
   const [showInteractionIndicators, setShowInteractionIndicators] = useState(false);
+  const [showSubzoneInteractionIndicators, setShowSubzoneInteractionIndicators] = useState(false);
   const [activeTool, setActiveTool] = useState('select');
   const [measurementStart, setMeasurementStart] = useState(null);
   const [temporaryMeasurement, setTemporaryMeasurement] = useState(null);
@@ -172,12 +175,15 @@ export default function TrainingTaskBoardEditor({ payload = {}, onPayloadChange 
   const space = metricCalibration ? null : readTrainingTaskSpace(spaceWidthM, spaceLengthM);
   const interactionMetricScale = metricCalibration ? { x: 1, y: 1 } : space
     ? { x: space.widthM / 100, y: space.lengthM / 72 } : null;
-  const interactionValues = showInteractionIndicators && selectedView && interactionMetricScale &&
-    ['zone', 'preset_space'].includes(selectedView.type)
-    ? calculateTrainingTaskInteractionIndicators(selectedView, elements, interactionMetricScale)
+  const interactionSummary = (showInteractionIndicators || showSubzoneInteractionIndicators) &&
+    selectedView && interactionMetricScale && ['zone', 'preset_space'].includes(selectedView.type)
+    ? calculateTrainingTaskInteractionSummary(selectedView, elements, interactionMetricScale)
     : null;
-  const selectedInteractionIndicators = interactionValues
-    ? { spaceId: selectedView.id, ...interactionValues } : null;
+  const selectedInteractionIndicators = showInteractionIndicators && interactionSummary?.global
+    ? { spaceId: selectedView.id, ...interactionSummary.global } : null;
+  const selectedSubzoneInteractionIndicators = showSubzoneInteractionIndicators &&
+    selectedView?.type === 'preset_space' && interactionSummary?.subzones.length
+    ? { spaceId: selectedView.id, subzones: interactionSummary.subzones } : null;
   const interactionToggle = (
     <button type="button" className={`${buttonClass} ${showInteractionIndicators ? 'bg-caudal-electric text-slate-950 hover:bg-caudal-electric/90' : ''}`}
       aria-pressed={showInteractionIndicators}
@@ -185,6 +191,15 @@ export default function TrainingTaskBoardEditor({ payload = {}, onPayloadChange 
       title={interactionMetricScale ? 'Mostrar u ocultar EIT, EII y jugadores del espacio seleccionado' : 'Activa la calibración métrica o define las dimensiones de la tarea'}
       onClick={() => setShowInteractionIndicators((current) => !current)}>
       EIT/EII
+    </button>
+  );
+  const subzoneInteractionToggle = (
+    <button type="button" className={`${buttonClass} ${showSubzoneInteractionIndicators ? 'bg-caudal-electric text-slate-950 hover:bg-caudal-electric/90' : ''}`}
+      aria-pressed={showSubzoneInteractionIndicators}
+      disabled={!interactionMetricScale}
+      title={interactionMetricScale ? 'Mostrar u ocultar EIT, EII y jugadores por subzona del espacio seleccionado' : 'Activa la calibración métrica o define las dimensiones de la tarea'}
+      onClick={() => setShowSubzoneInteractionIndicators((current) => !current)}>
+      EII por zonas
     </button>
   );
 
@@ -406,6 +421,7 @@ export default function TrainingTaskBoardEditor({ payload = {}, onPayloadChange 
           <button type="button" className={buttonClass} aria-pressed={metricCalibration.snapToGrid} onClick={() => updateMetricSettings({ snapToGrid: !metricCalibration.snapToGrid })}>Ajustar</button>
           <button type="button" className={buttonClass} aria-pressed={metricCalibration.showZoneDimensions} onClick={() => updateMetricSettings({ showZoneDimensions: !metricCalibration.showZoneDimensions })}>Medidas de zonas</button>
           {interactionToggle}
+          {subzoneInteractionToggle}
           <button type="button" className={buttonClass} aria-pressed={metricCalibration.showMeasurements} onClick={() => updateMetricSettings({ showMeasurements: !metricCalibration.showMeasurements })}>Líneas medidas</button>
           <label className="flex items-center gap-1.5 text-[9px] font-black uppercase tracking-wider text-slate-500">Paso<select value={metricCalibration.gridStepM} onChange={(event) => updateMetricSettings({ gridStepM: Number(event.target.value) })} className="min-h-10 rounded-xl border border-white/10 bg-white px-2 text-xs font-bold text-slate-950"><option value="1">1 m</option><option value="2">2 m</option><option value="5">5 m</option><option value="10">10 m</option></select></label>
           <button type="button" className={`${buttonClass} ${activeTool === 'measure' ? 'bg-caudal-electric text-slate-950' : ''}`} aria-pressed={activeTool === 'measure'} onClick={() => { setActiveTool('measure'); setSelectedId(''); setMeasurementStart(null); }}>Medir distancia</button>
@@ -413,7 +429,7 @@ export default function TrainingTaskBoardEditor({ payload = {}, onPayloadChange 
         </> : <><button type="button" className={buttonClass} onClick={() => {
           if (elements.length && !window.confirm('La pizarra conservará exactamente la composición visual actual y pasará a usar coordenadas reales del campo 105 × 60 m. Esta acción se guardará en la tarea. ¿Continuar?')) return;
           commitScene({ ...scene, board: activateTrainingTaskMetricCalibration(scene.board) });
-        }}>Activar campo 105 × 60 m</button>{interactionToggle}</>}
+        }}>Activar campo 105 × 60 m</button>{interactionToggle}{subzoneInteractionToggle}</>}
       </div> : null}
 
       {view === 'board' && metricCalibration && !readOnly && (scene.board.measurements?.length || temporaryMeasurement) ? <div className="mt-2 grid gap-1.5 rounded-xl border border-white/10 bg-black/15 p-2 sm:grid-cols-2 xl:grid-cols-3">
@@ -437,6 +453,7 @@ export default function TrainingTaskBoardEditor({ payload = {}, onPayloadChange 
             snap={metricCalibration ? metricCalibration.snapToGrid : snap}
             metricCalibration={metricCalibration}
             interactionIndicators={selectedInteractionIndicators}
+            subzoneInteractionIndicators={selectedSubzoneInteractionIndicators}
             measurements={scene.board.measurements || []}
             temporaryMeasurement={temporaryMeasurement}
             onMeasurePoint={measurePoint}

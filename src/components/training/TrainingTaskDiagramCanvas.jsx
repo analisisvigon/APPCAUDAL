@@ -7,10 +7,12 @@ import {
   moveTrainingBoardElement,
   getTrainingTaskPresetSpaceDivisions,
   getTrainingTaskExternalBoxPlacement,
+  getTrainingTaskInteractionSubzoneLabelPlacements,
   getTrainingTaskSpacePresetLines,
   getTrainingTaskPresetSpaceLocalPoint,
   getTrainingTaskMetricLabelPlacements,
   formatTrainingTaskInteractionValue,
+  getTrainingTaskMetricLocale,
   resizeTrainingTaskPresetSpace,
   setTrainingTaskPresetSpaceDivision,
   resizeTrainingBoardZone,
@@ -126,7 +128,7 @@ function Material({ element, color }) {
   return null;
 }
 
-export default function TrainingTaskDiagramCanvas({ elements = [], pitchType = 'full', selectedId = '', activeTool = 'select', onSelect, onChange, onInsert, readOnly = false, snap = false, players = [], renderMode = 'editor', fitViewport = false, pitchAppearance = 'green', metricCalibration = null, measurements = [], temporaryMeasurement = null, onMeasurePoint = null, interactionIndicators = null }) {
+export default function TrainingTaskDiagramCanvas({ elements = [], pitchType = 'full', selectedId = '', activeTool = 'select', onSelect, onChange, onInsert, readOnly = false, snap = false, players = [], renderMode = 'editor', fitViewport = false, pitchAppearance = 'green', metricCalibration = null, measurements = [], temporaryMeasurement = null, onMeasurePoint = null, interactionIndicators = null, subzoneInteractionIndicators = null }) {
   const monochrome = pitchAppearance === 'bw';
   const preview = renderMode === 'preview';
   const svgRef = useRef(null);
@@ -139,47 +141,88 @@ export default function TrainingTaskDiagramCanvas({ elements = [], pitchType = '
   const boundsContext = { pitchType, metricCalibration };
   const calibration = readTrainingTaskMetricCalibration(boundsContext);
   const bounds = getTrainingTaskBoardBounds(boundsContext);
+  const metricLocale = getTrainingTaskMetricLocale();
   const legacyHalfDisplay = Boolean(calibration && pitchType === 'half');
   const displayBounds = legacyHalfDisplay ? { width: 100, height: 72 } : bounds;
   const displayToMetricX = bounds.width / displayBounds.width;
   const displayToMetricY = bounds.height / displayBounds.height;
   const metricLabelPlacements = useMemo(
     () => calibration?.showZoneDimensions
-      ? getTrainingTaskMetricLabelPlacements(elements, bounds)
+      ? getTrainingTaskMetricLabelPlacements(elements, bounds, metricLocale)
       : new Map(),
-    [elements, bounds.width, bounds.height, calibration?.showZoneDimensions],
+    [elements, bounds.width, bounds.height, calibration?.showZoneDimensions, metricLocale],
   );
-  const renderInteractionPanel = (element) => {
-    if (interactionIndicators?.spaceId !== element.id) return null;
+  const renderInteractionPanels = (element) => {
+    const showGlobal = interactionIndicators?.spaceId === element.id;
+    const subzones = subzoneInteractionIndicators?.spaceId === element.id
+      ? subzoneInteractionIndicators.subzones : [];
+    if (!showGlobal && !subzones.length) return null;
     const metricLabels = [...metricLabelPlacements.values()].map((label) => ({
       left: label.x,
       top: label.y,
       right: label.x + label.width,
       bottom: label.y + label.height,
     }));
-    const placement = getTrainingTaskExternalBoxPlacement(element, bounds, { width: 30, height: 9.8 }, [
+    const obstacles = [
       ...elements.filter((other) => other.id !== element.id),
       ...metricLabels,
-    ]);
-    if (!placement) return null;
-    const eiiText = interactionIndicators.eii === null
-      ? '—' : `${formatTrainingTaskInteractionValue(interactionIndicators.eii)} m²/jug.`;
-    return <g key={`interaction-${element.id}`} pointerEvents="none"
-      aria-label={`Espacio de interacción. EIT: ${formatTrainingTaskInteractionValue(interactionIndicators.eit)} metros cuadrados. EII: ${eiiText}. Participantes: ${interactionIndicators.playerCount}`}>
-      <rect x={placement.x} y={placement.y} width={placement.width} height={placement.height}
-        rx=".8" fill="#071526" fillOpacity=".97" stroke="#38bdf8" strokeWidth=".28" />
-      <text x={placement.x + 1} y={placement.y + 2.15} fontSize="1.35"
-        fontWeight="900" letterSpacing=".12" fill="#7dd3fc">ESPACIO DE INTERACCIÓN</text>
-      <text x={placement.x + 1} y={placement.y + 4.1} fontSize="1.48" fontWeight="800" fill="#fff">
-        {`EIT: ${formatTrainingTaskInteractionValue(interactionIndicators.eit)} m²`}
-      </text>
-      <text x={placement.x + 1} y={placement.y + 6.05} fontSize="1.48" fontWeight="800" fill="#fff">
-        {`EII: ${eiiText}`}
-      </text>
-      <text x={placement.x + 1} y={placement.y + 8} fontSize="1.42" fontWeight="700" fill="#cbd5e1">
-        {`Participantes: ${interactionIndicators.playerCount}`}
-      </text>
-    </g>;
+    ];
+    const globalPlacement = showGlobal
+      ? getTrainingTaskExternalBoxPlacement(element, bounds, { width: 30, height: 9.8 }, obstacles)
+      : null;
+    const subzoneLayout = subzones.length
+      ? getTrainingTaskInteractionSubzoneLabelPlacements(element, subzones, bounds, obstacles, globalPlacement)
+      : null;
+    const formatEii = (value) => value === null
+      ? '—' : `${formatTrainingTaskInteractionValue(value, metricLocale)} m²/jug.`;
+    return <>
+      {globalPlacement ? <g key={`interaction-${element.id}`} pointerEvents="none"
+        aria-label={`Espacio de interacción. EIT: ${formatTrainingTaskInteractionValue(interactionIndicators.eit, metricLocale)} metros cuadrados. EII: ${formatEii(interactionIndicators.eii)}. Jugadores: ${interactionIndicators.playerCount}`}>
+        <rect x={globalPlacement.x} y={globalPlacement.y} width={globalPlacement.width} height={globalPlacement.height}
+          rx=".8" fill="#071526" fillOpacity=".97" stroke="#38bdf8" strokeWidth=".28" />
+        <text x={globalPlacement.x + 1} y={globalPlacement.y + 2.15} fontSize="1.35"
+          fontWeight="900" letterSpacing=".12" fill="#7dd3fc">ESPACIO DE INTERACCIÓN</text>
+        <text x={globalPlacement.x + 1} y={globalPlacement.y + 4.1} fontSize="1.48" fontWeight="800" fill="#fff">
+          {`EIT: ${formatTrainingTaskInteractionValue(interactionIndicators.eit, metricLocale)} m²`}
+        </text>
+        <text x={globalPlacement.x + 1} y={globalPlacement.y + 6.05} fontSize="1.48" fontWeight="800" fill="#fff">
+          {`EII: ${formatEii(interactionIndicators.eii)}`}
+        </text>
+        <text x={globalPlacement.x + 1} y={globalPlacement.y + 8} fontSize="1.42" fontWeight="700" fill="#cbd5e1">
+          {`Jugadores: ${interactionIndicators.playerCount}`}
+        </text>
+      </g> : null}
+      {subzoneLayout?.mode === 'individual' ? subzoneLayout.placements.map(({ zoneId, placement }) => {
+        const zone = subzones.find((entry) => entry.id === zoneId);
+        if (!zone) return null;
+        const eiiText = formatEii(zone.eii);
+        return <g key={`subzone-${zoneId}`} pointerEvents="none"
+          aria-label={`Zona ${zone.index}. ${zone.playerCount} jugadores. EIT: ${formatTrainingTaskInteractionValue(zone.eit, metricLocale)} metros cuadrados. EII: ${eiiText}`}>
+          <rect x={placement.x} y={placement.y} width={placement.width} height={placement.height}
+            rx=".8" fill="#071526" fillOpacity=".97" stroke="#a78bfa" strokeWidth=".28" />
+          <text x={placement.x + 1} y={placement.y + 2.3} fontSize="1.38" fontWeight="900" fill="#c4b5fd">
+            {`Zona ${zone.index} · ${zone.playerCount} jugadores`}
+          </text>
+          <text x={placement.x + 1} y={placement.y + 4.8} fontSize="1.34" fontWeight="750" fill="#fff">
+            {`EIT: ${formatTrainingTaskInteractionValue(zone.eit, metricLocale)} m² · EII: ${eiiText}`}
+          </text>
+        </g>;
+      }) : null}
+      {subzoneLayout?.mode === 'panel' && subzoneLayout.panelPlacement ? <g key={`subzones-panel-${element.id}`} pointerEvents="none"
+        aria-label={`Indicadores de interacción por zonas: ${subzones.length} subzonas`}>
+        <rect x={subzoneLayout.panelPlacement.x} y={subzoneLayout.panelPlacement.y}
+          width={subzoneLayout.panelPlacement.width} height={subzoneLayout.panelPlacement.height}
+          rx=".8" fill="#071526" fillOpacity=".97" stroke="#a78bfa" strokeWidth=".28" />
+        <text x={subzoneLayout.panelPlacement.x + 1} y={subzoneLayout.panelPlacement.y + 2.1}
+          fontSize="1.32" fontWeight="900" letterSpacing=".1" fill="#c4b5fd">EII POR ZONAS</text>
+        {subzones.map((zone) => <text key={zone.id}
+          x={subzoneLayout.panelPlacement.x + 1}
+          y={subzoneLayout.panelPlacement.y + 4 + (zone.index - 1) * 2.15}
+          fontSize="1.12" fontWeight="700" fill="#f8fafc">
+          {`Zona ${zone.index} · ${zone.playerCount} jug. | EIT ${formatTrainingTaskInteractionValue(zone.eit, metricLocale)} m² | EII ${formatEii(zone.eii)}`}
+        </text>)}
+      </g> : null}
+    </>;
   };
   const clamp = (value, axis) => {
     const numeric = Number(value);
@@ -349,7 +392,7 @@ export default function TrainingTaskDiagramCanvas({ elements = [], pitchType = '
             textAnchor="middle" fontSize="1.65" fontWeight="800"
             fill={monochrome ? '#111827' : '#ffffff'}>{metricLabel.text}</text>
         </g> : null}
-        {renderInteractionPanel(element)}
+        {renderInteractionPanels(element)}
       </g>;
     }
     if (element.type === 'zone') {
@@ -370,7 +413,7 @@ export default function TrainingTaskDiagramCanvas({ elements = [], pitchType = '
             textAnchor="middle" fontSize="1.65" fontWeight="800"
             fill={monochrome ? '#111827' : '#ffffff'}>{metricLabel.text}</text>
         </g> : null}
-        {renderInteractionPanel(element)}
+        {renderInteractionPanels(element)}
       </g>;
     }
     if (element.type === 'participant') {

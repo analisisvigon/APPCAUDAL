@@ -93,7 +93,7 @@ try {
   });
   const metricHtml = render(TrainingTaskPrintSheet, { task: { id: 'metric', name: 'Métrica', editorPayload: metricPayload } });
   assert.match(metricHtml, /viewBox="0 0 105 60"/, 'el PDF conserva la proporción real del campo');
-  assert.match(metricHtml, /25\.0 × 20\.0 m/, 'el PDF conserva las dimensiones de zona');
+  assert.match(metricHtml, /25,0 × 20,0 m/, 'el PDF conserva las dimensiones de zona con formato español');
   assert.match(metricHtml, />10\.0 m</, 'el PDF conserva la distancia medida');
   const batch = render(TrainingTaskBatchPrintPages, { tasks: [task, { id: 'b', name: 'Segunda', editorPayload: {} }] });
   assert.equal((batch.match(/class="task-export-sheet"/g) || []).length, 2);

@@ -8,12 +8,15 @@ import {
   getTrainingBoardElementLayer,
   getTrainingConditionalMaterial,
   calculateTrainingTaskInteractionIndicators,
+  calculateTrainingTaskSubzoneInteractionIndicators,
   formatTrainingTaskInteractionValue,
   formatTrainingTaskMetricInputValue,
   formatTrainingTaskMetricValue,
   getTrainingTaskExternalBoxPlacement,
+  getTrainingTaskInteractionSubzoneLabelPlacements,
   getTrainingTaskMetricLabelPlacements,
   getTrainingTaskPresetSpaceMembership,
+  getTrainingTaskPresetSpaceDivisions,
   getTrainingTaskPresetSpaceSubzones,
   getTrainingTaskSpaceMembership,
   getTrainingTaskSpacePresetLines,
@@ -148,6 +151,25 @@ const presetSpaces = TRAINING_TASK_SPACE_PRESETS.map((preset, index) => {
   ]);
   assert.equal(presetIndicators.eit, 540, `${preset.key} calcula el área exterior total sin redondeo`);
   assert.equal(presetIndicators.playerCount, 1, `${preset.key} cuenta el centro geométrico del jugador`);
+  const presetSubzoneIndicators = calculateTrainingTaskSubzoneInteractionIndicators(positioned, [
+    { id: `preset-player-${index}`, type: 'participant', role: 'player', x: positioned.x + positioned.width / 2, y: positioned.y + positioned.height / 2 },
+  ]);
+  const presetSubzones = getTrainingTaskPresetSpaceSubzones(positioned);
+  if (!preset.divisionsX.length && !preset.divisionsY.length) {
+    assert.deepEqual(presetSubzoneIndicators, [], `${preset.key} no presenta indicadores si no tiene divisiones`);
+  } else {
+    assert.equal(presetSubzoneIndicators.length, presetSubzones.length, `${preset.key} calcula cada subzona existente`);
+    assert.ok(presetSubzoneIndicators.every((zone, zoneIndex) => zone.eit === presetSubzones[zoneIndex].area), `${preset.key} conserva el área propia de cada subzona`);
+    const excludedArea = preset.excludedCells.reduce((sum, cell) => {
+      const [row, column] = cell.split(':').map(Number);
+      const divisions = getTrainingTaskPresetSpaceDivisions(positioned);
+      const widthBounds = [0, ...divisions.divisionsX, 1];
+      const heightBounds = [0, ...divisions.divisionsY, 1];
+      return sum + positioned.width * (widthBounds[column + 1] - widthBounds[column])
+        * positioned.height * (heightBounds[row + 1] - heightBounds[row]);
+    }, 0);
+    assert.ok(Math.abs(presetSubzoneIndicators.reduce((sum, zone) => sum + zone.eit, 0) - (540 - excludedArea)) < 1e-8, `${preset.key} no duplica áreas de intersección o celdas excluidas`);
+  }
   const resized = resizeTrainingTaskPresetSpace(positioned, { width: 24, height: 16 }, { width: 52.5, height: 60 });
   assert.ok(isValidTrainingTaskSpacePresetElement(resized, { width: 52.5, height: 60 }), `${preset.key} sigue siendo válido al redimensionar`);
   assert.deepEqual(resized.divisionsX, positioned.divisionsX, `${preset.key} conserva divisiones relativas al redimensionar`);
@@ -185,10 +207,17 @@ assert.deepEqual(moveDiagramHistory(presetHistory, 'undo').elements, [rotatedPre
 assert.deepEqual(moveDiagramHistory(moveDiagramHistory(presetHistory, 'undo').history, 'redo').elements, [duplicatePreset], 'redo restaura su duplicado');
 assert.equal(deleteSetPieceElement([rotatedPreset], rotatedPreset.id).length, 0, 'el espacio compuesto se puede eliminar como un objeto');
 
-const metricLabelZone = { id: 'label-zone', type: 'zone', x: 20, y: 20, width: 20, height: 10 };
-const belowLabel = getTrainingTaskMetricLabelPlacements([metricLabelZone], { width: 100, height: 72 }).get(metricLabelZone.id);
+const metricLabelZone = { id: 'label-zone', type: 'zone', x: 20, y: 20, width: 20.5, height: 10.25 };
+const belowLabel = getTrainingTaskMetricLabelPlacements([metricLabelZone], { width: 100, height: 72 }, 'es-ES').get(metricLabelZone.id);
 assert.equal(belowLabel.placement, 'below', 'la etiqueta se centra debajo del espacio cuando hay sitio');
-assert.match(belowLabel.text, /200\.0 m²/, 'la etiqueta muestra dimensiones y área total');
+assert.equal(belowLabel.text, '20,5 × 10,3 m · 210,1 m²', 'la etiqueta muestra dimensiones, unidad y superficie con formato español');
+assert.equal(getTrainingTaskMetricLabelPlacements([metricLabelZone], { width: 100, height: 72 }, 'en-US').get(metricLabelZone.id).text, '20.5 × 10.3 m · 210.1 m²', 'la etiqueta usa el separador del locale activo');
+const integerMetricZone = { ...metricLabelZone, width: 25, height: 20 };
+assert.equal(
+  getTrainingTaskMetricLabelPlacements([integerMetricZone], { width: 100, height: 72 }, 'es-ES').get(integerMetricZone.id).text,
+  '25,0 × 20,0 m · 500,0 m²',
+  'las etiquetas externas conservan un decimal y lo localizan',
+);
 const movedLabelZone = { ...metricLabelZone, x: metricLabelZone.x + 5, y: metricLabelZone.y + 4 };
 const movedLabel = getTrainingTaskMetricLabelPlacements([movedLabelZone], { width: 100, height: 72 }).get(movedLabelZone.id);
 assert.equal(movedLabel.x, belowLabel.x + 5, 'la etiqueta se mantiene anclada al mover el rectángulo');
@@ -252,6 +281,49 @@ const emptyMetrics = calculateTrainingTaskInteractionIndicators(interactionSpace
 assert.equal(emptyMetrics.eit, 540);
 assert.equal(emptyMetrics.playerCount, 0);
 assert.equal(emptyMetrics.eii, null, 'sin jugadores, el EII queda sin valor numérico');
+const tripartiteSpace = {
+  ...createTrainingTaskBoardElement('preset-space:vertical_3', () => 'three-zones'),
+  id: 'three-zones',
+  x: 10, y: 15, width: 30, height: 20,
+};
+const tripartitePlayers = [
+  ...[14, 16].map((x, index) => ({ id: `zone-one-${index}`, type: 'participant', role: 'player', x, y: 20 })),
+  ...[21, 23, 25, 27, 28, 29].map((x, index) => ({ id: `zone-two-${index}`, type: 'participant', role: 'player', x, y: 20 })),
+  ...[31, 33, 35, 37].map((x, index) => ({ id: `zone-three-${index}`, type: 'participant', role: 'player', x, y: 20 })),
+];
+const tripartiteGlobal = calculateTrainingTaskInteractionIndicators(tripartiteSpace, tripartitePlayers);
+const tripartiteMetrics = calculateTrainingTaskSubzoneInteractionIndicators(tripartiteSpace, tripartitePlayers);
+assert.deepEqual(
+  { eit: tripartiteGlobal.eit, playerCount: tripartiteGlobal.playerCount, eii: tripartiteGlobal.eii },
+  { eit: 600, playerCount: 12, eii: 50 },
+  'el espacio de 30 × 20 m calcula el EIT y EII globales solicitados',
+);
+assert.deepEqual(tripartiteMetrics.map(({ playerCount }) => playerCount), [2, 6, 4]);
+assert.ok(tripartiteMetrics.every((zone) => Math.abs(zone.eit - 200) < 1e-8));
+assert.ok(tripartiteMetrics.every((zone, index) => Math.abs(zone.eii - [100, 200 / 6, 50][index]) < 1e-8));
+assert.ok(Math.abs(tripartiteMetrics.reduce((sum, zone) => sum + zone.eit, 0) - tripartiteGlobal.eit) < 1e-8, 'las áreas de una partición completa suman el área global');
+assert.equal(tripartiteMetrics.reduce((sum, zone) => sum + zone.playerCount, 0), tripartiteGlobal.playerCount, 'cada jugador de una partición completa pertenece a una sola subzona');
+const transferredPlayers = tripartitePlayers.map((player) => player.id === 'zone-two-0' ? { ...player, x: 17 } : player);
+const transferredGlobal = calculateTrainingTaskInteractionIndicators(tripartiteSpace, transferredPlayers);
+const transferredZones = calculateTrainingTaskSubzoneInteractionIndicators(tripartiteSpace, transferredPlayers);
+assert.equal(transferredGlobal.eii, tripartiteGlobal.eii, 'desplazar un jugador entre zonas no cambia el EII global');
+assert.deepEqual(transferredZones.map((zone) => zone.playerCount), [3, 5, 4], 'las zonas de origen y destino se actualizan');
+const adjustedTripartite = setTrainingTaskPresetSpaceDivision(tripartiteSpace, 'x', 0, .2);
+const differentlySizedTripartite = setTrainingTaskPresetSpaceDivision(adjustedTripartite, 'x', 1, .65);
+assert.deepEqual(
+  calculateTrainingTaskSubzoneInteractionIndicators(differentlySizedTripartite, tripartitePlayers).map((zone) => zone.eit),
+  [120, 270, 210],
+  'las áreas usan las posiciones reales de divisiones ajustadas',
+);
+const emptyTripartiteZones = calculateTrainingTaskSubzoneInteractionIndicators(tripartiteSpace, [
+  { id: 'only-zone-one', type: 'participant', role: 'player', x: 15, y: 20 },
+]);
+assert.deepEqual(emptyTripartiteZones.map((zone) => ({ playerCount: zone.playerCount, eii: zone.eii })), [
+  { playerCount: 1, eii: 200 },
+  { playerCount: 0, eii: null },
+  { playerCount: 0, eii: null },
+], 'una subzona vacía conserva cero jugadores y no divide entre cero');
+assert.ok(emptyTripartiteZones.every((zone) => Math.abs(zone.eit - 200) < 1e-8), 'las subzonas vacías conservan el área calculada');
 const boundaryMetrics = calculateTrainingTaskInteractionIndicators(interactionSpace, [
   { type: 'participant', role: 'player', x: 10, y: 12 },
   { type: 'participant', role: 'goalkeeper', x: 40, y: 12 },
@@ -278,6 +350,17 @@ const rotatedMetrics = calculateTrainingTaskInteractionIndicators(rotatedInterac
 ]);
 assert.equal(rotatedMetrics.playerCount, 1);
 assert.equal(rotatedMetrics.eit, 540);
+const rotatedTripartiteSpace = { ...tripartiteSpace, rotation: 37 };
+const rotatedTripartitePlayers = getTrainingTaskPresetSpaceSubzones(rotatedTripartiteSpace).map((zone, index) => ({
+  id: `rotated-zone-player-${index}`,
+  type: 'participant',
+  role: 'player',
+  x: zone.polygon.reduce((sum, point) => sum + point.x, 0) / zone.polygon.length,
+  y: zone.polygon.reduce((sum, point) => sum + point.y, 0) / zone.polygon.length,
+}));
+const rotatedTripartiteMetrics = calculateTrainingTaskSubzoneInteractionIndicators(rotatedTripartiteSpace, rotatedTripartitePlayers);
+assert.deepEqual(rotatedTripartiteMetrics.map((zone) => zone.playerCount), [1, 1, 1], 'las subzonas giradas contienen los centros de su geometría real');
+assert.equal(rotatedTripartiteMetrics.reduce((sum, zone) => sum + zone.eit, 0), 600, 'el giro no altera la superficie de la partición');
 const coachedRectangle = { ...interactionSpace, rotation: 90 };
 assert.equal(getTrainingTaskSpaceMembership(coachedRectangle, { x: 11, y: 13 }).inside, true, 'el rectángulo mantiene su geometría visible');
 const overlappingSpaces = [
@@ -295,6 +378,72 @@ const divisionPreset = {
 };
 const divisionMembership = getTrainingTaskPresetSpaceMembership(divisionPreset, { x: 35, y: 29 });
 assert.equal(divisionMembership.zoneId, 'division-boundary:zone-1-1', 'un punto en una división pertenece a la primera celda en orden fila-columna');
+const quadrants = {
+  ...createTrainingTaskBoardElement('preset-space:quadrants_4', () => 'quadrant-boundaries'),
+  id: 'quadrant-boundaries',
+  x: 10, y: 15, width: 30, height: 20,
+};
+const quadrantBoundaryPlayers = [
+  { id: 'vertical-boundary', type: 'participant', role: 'player', x: 25, y: 20 },
+  { id: 'horizontal-boundary', type: 'participant', role: 'player', x: 15, y: 25 },
+  { id: 'division-intersection', type: 'participant', role: 'player', x: 25, y: 25 },
+  { id: 'outer-top-left', type: 'participant', role: 'player', x: 10, y: 15 },
+  { id: 'outer-bottom-right', type: 'participant', role: 'player', x: 40, y: 35 },
+  { id: 'outside-edge', type: 'participant', role: 'player', x: 40.00001, y: 35 },
+];
+const quadrantGlobal = calculateTrainingTaskInteractionIndicators(quadrants, quadrantBoundaryPlayers);
+const quadrantZones = calculateTrainingTaskSubzoneInteractionIndicators(quadrants, quadrantBoundaryPlayers);
+assert.equal(quadrantGlobal.playerCount, 5, 'se incluyen los límites exteriores y se excluye el exterior');
+assert.equal(quadrantZones.reduce((sum, zone) => sum + zone.playerCount, 0), 5, 'los bordes interiores no duplican jugadores');
+assert.deepEqual(quadrantZones.map((zone) => zone.playerCount), [4, 0, 0, 1], 'las divisiones e intersecciones usan desempate fila-columna determinista');
+const perimeterInteractionSpace = { ...perimeterSpace, x: 10, y: 15, width: 30, height: 20 };
+const perimeterIndicators = calculateTrainingTaskSubzoneInteractionIndicators(perimeterInteractionSpace, [
+  { id: 'perimeter-center', type: 'participant', role: 'player', x: 25, y: 25 },
+]);
+assert.equal(perimeterIndicators.length, 8, 'el modelo perimetral conserva ocho zonas no solapadas');
+assert.equal(perimeterIndicators.reduce((sum, zone) => sum + zone.eit, 0), 450, 'la superficie perimetral excluye su celda central sin duplicar intersecciones');
+assert.equal(perimeterIndicators.reduce((sum, zone) => sum + zone.playerCount, 0), 0, 'un jugador en la zona central excluida no se asigna a una subzona perimetral');
+const tripartiteLayoutBounds = { width: 150, height: 100 };
+const tripartiteDimensionLabel = getTrainingTaskMetricLabelPlacements([tripartiteSpace], tripartiteLayoutBounds).get(tripartiteSpace.id);
+const tripartiteLayout = getTrainingTaskInteractionSubzoneLabelPlacements(
+  tripartiteSpace,
+  tripartiteMetrics,
+  tripartiteLayoutBounds,
+);
+assert.equal(tripartiteLayout.mode, 'individual', 'las tres zonas usan etiquetas externas individuales si hay espacio');
+assert.equal(tripartiteLayout.placements.length, 3);
+assert.ok(tripartiteLayout.placements.every(({ placement }) => placement.clear &&
+  placement.x >= 0 && placement.y >= 0 && placement.x + placement.width <= tripartiteLayoutBounds.width && placement.y + placement.height <= tripartiteLayoutBounds.height),
+'las etiquetas individuales caben dentro de los límites del lienzo');
+const dimensionBlockedLayout = getTrainingTaskInteractionSubzoneLabelPlacements(
+  tripartiteSpace,
+  tripartiteMetrics,
+  tripartiteLayoutBounds,
+  [{ left: tripartiteDimensionLabel.x, top: tripartiteDimensionLabel.y, right: tripartiteDimensionLabel.x + tripartiteDimensionLabel.width, bottom: tripartiteDimensionLabel.y + tripartiteDimensionLabel.height }],
+);
+assert.equal(dimensionBlockedLayout.mode, 'panel', 'si las etiquetas individuales colisionan con las dimensiones se agrupan en un panel');
+assert.equal(
+  dimensionBlockedLayout.panelPlacement.x < tripartiteDimensionLabel.x + tripartiteDimensionLabel.width &&
+  dimensionBlockedLayout.panelPlacement.x + dimensionBlockedLayout.panelPlacement.width > tripartiteDimensionLabel.x &&
+  dimensionBlockedLayout.panelPlacement.y < tripartiteDimensionLabel.y + tripartiteDimensionLabel.height &&
+  dimensionBlockedLayout.panelPlacement.y + dimensionBlockedLayout.panelPlacement.height > tripartiteDimensionLabel.y,
+  false,
+  'el panel compacto evita la etiqueta de dimensiones',
+);
+const globalPanelBox = getTrainingTaskExternalBoxPlacement(tripartiteSpace, tripartiteLayoutBounds, { width: 30, height: 9.8 }, []);
+const crowdedTripartiteLayout = getTrainingTaskInteractionSubzoneLabelPlacements(
+  tripartiteSpace, tripartiteMetrics, tripartiteLayoutBounds, [], globalPanelBox,
+);
+assert.equal(crowdedTripartiteLayout.mode, 'panel', 'si el panel global ocupa el espacio disponible, se usa la alternativa compacta');
+assert.ok(Math.abs(crowdedTripartiteLayout.panelPlacement.height - 10.85) < 1e-8, 'el panel compacto asigna una fila por subzona');
+const perimeterLayout = getTrainingTaskInteractionSubzoneLabelPlacements(
+  perimeterInteractionSpace, perimeterIndicators, { width: 52.5, height: 60 }, [],
+);
+assert.equal(perimeterLayout.mode, 'panel', 'las plantillas con muchas subdivisiones se agrupan en un panel');
+assert.ok(perimeterLayout.panelPlacement.x >= 0 && perimeterLayout.panelPlacement.y >= 0);
+assert.ok(perimeterLayout.panelPlacement.x + perimeterLayout.panelPlacement.width <= 52.5);
+assert.ok(perimeterLayout.panelPlacement.y + perimeterLayout.panelPlacement.height <= 60);
+assert.equal(getTrainingTaskInteractionSubzoneLabelPlacements(tripartiteSpace, [], { width: 100, height: 72 }).mode, 'none');
 const movedInteractionSpace = moveTrainingBoardElement(interactionSpace, 40, 0, { width: 100, height: 72 });
 assert.equal(calculateTrainingTaskInteractionIndicators(movedInteractionSpace, interactionPlayers).playerCount, 0, 'mover el espacio recalcula sus miembros');
 const resizedInteractionSpace = resizeTrainingBoardZone(interactionSpace, 10, 0, { width: 100, height: 72 });
@@ -302,6 +451,12 @@ assert.equal(calculateTrainingTaskInteractionIndicators({ ...interactionSpace, .
 const duplicateInteractionSpace = duplicateDiagramElement(interactionSpace, id, 0);
 assert.equal(calculateTrainingTaskInteractionIndicators(duplicateInteractionSpace, interactionPlayers).playerCount, 12, 'el espacio duplicado calcula sus propios jugadores');
 assert.equal(calculateTrainingTaskInteractionIndicators(interactionSpace, interactionPlayers).playerCount, 12);
+const duplicateTripartiteSpace = duplicateDiagramElement(tripartiteSpace, id, 0);
+assert.deepEqual(
+  calculateTrainingTaskSubzoneInteractionIndicators(duplicateTripartiteSpace, tripartitePlayers).map((zone) => zone.playerCount),
+  [2, 6, 4],
+  'duplicar un espacio conserva indicadores independientes por subzona',
+);
 assert.equal(Object.hasOwn(interactionSpace, 'eit'), false, 'el cálculo no se almacena como dato redundante');
 const interactionScene = createTrainingTaskEditorSceneV1({ pitchType: 'full', elements: [interactionSpace, ...interactionPlayers] });
 const recoveredInteractionScene = readTrainingTaskEditorPayload(serializeTrainingTaskEditorScene(interactionScene));
@@ -312,12 +467,36 @@ assert.deepEqual(
   'los indicadores se derivan de las coordenadas recuperadas al reabrir la tarea',
 );
 assert.equal(recoveredInteractionScene.scene.board.elements.some((element) => Object.hasOwn(element, 'eit')), false, 'el payload no persiste valores derivados');
+const tripartiteScene = createTrainingTaskEditorSceneV1({ pitchType: 'full', elements: [tripartiteSpace, ...tripartitePlayers] });
+const recoveredTripartiteScene = readTrainingTaskEditorPayload(serializeTrainingTaskEditorScene(tripartiteScene));
+assert.deepEqual(
+  calculateTrainingTaskSubzoneInteractionIndicators(
+    recoveredTripartiteScene.scene.board.elements[0],
+    recoveredTripartiteScene.scene.board.elements.slice(1),
+  ).map(({ eit, eii, playerCount }) => ({ eit, eii, playerCount })),
+  tripartiteMetrics.map(({ eit, eii, playerCount }) => ({ eit, eii, playerCount })),
+  'las métricas por subzona se recuperan como datos derivados al reabrir la tarea',
+);
 let interactionHistory = createDiagramHistory([interactionSpace, ...interactionPlayers]);
 interactionHistory = pushDiagramHistory(interactionHistory, [movedInteractionSpace, ...interactionPlayers]);
 const undoneInteraction = moveDiagramHistory(interactionHistory, 'undo');
 assert.equal(calculateTrainingTaskInteractionIndicators(undoneInteraction.elements[0], undoneInteraction.elements.slice(1)).playerCount, 12, 'undo restaura el valor calculado del espacio');
 const redoneInteraction = moveDiagramHistory(undoneInteraction.history, 'redo');
 assert.equal(calculateTrainingTaskInteractionIndicators(redoneInteraction.elements[0], redoneInteraction.elements.slice(1)).playerCount, 0, 'redo recalcula los jugadores del espacio movido');
+let tripartiteHistory = createDiagramHistory([tripartiteSpace, ...tripartitePlayers]);
+tripartiteHistory = pushDiagramHistory(tripartiteHistory, [tripartiteSpace, ...transferredPlayers]);
+const undoneTripartite = moveDiagramHistory(tripartiteHistory, 'undo');
+assert.deepEqual(
+  calculateTrainingTaskSubzoneInteractionIndicators(undoneTripartite.elements[0], undoneTripartite.elements.slice(1)).map((zone) => zone.playerCount),
+  [2, 6, 4],
+  'undo recupera los recuentos previos por subzona',
+);
+const redoneTripartite = moveDiagramHistory(undoneTripartite.history, 'redo');
+assert.deepEqual(
+  calculateTrainingTaskSubzoneInteractionIndicators(redoneTripartite.elements[0], redoneTripartite.elements.slice(1)).map((zone) => zone.playerCount),
+  [3, 5, 4],
+  'redo recalcula los recuentos por subzona',
+);
 
 const movableTools = ['team-1', 'team-2', 'team-3', 'neutral', 'goalkeeper', 'coach', 'ball', 'cone', 'pole', 'mannequin', 'hoop', 'goal', 'mini_goal', 'text', 'zone'];
 for (const tool of movableTools) {
