@@ -4,7 +4,7 @@ import {
   adaptLegacyTrainingBoardElement,
   getTrainingConditionalMaterial,
   getTrainingBoardColor,
-  getTrainingTaskPresetSpaceSubzones,
+  getTrainingTaskMetricLabelPlacements,
   getTrainingTaskSpacePreset,
   getTrainingTaskSpacePresetLines,
   sortTrainingBoardElements,
@@ -131,6 +131,44 @@ const addBoardLine = (slide, board, start, end, {
       endArrowType: doubleArrow ? arrowType : arrow && leftToRight ? arrowType : 'none',
     },
     objectName: name,
+  });
+};
+
+const addBoardMetricLabels = (slide, board, elements) => {
+  if (!board.showZoneDimensions) return;
+  const placements = getTrainingTaskMetricLabelPlacements(elements, {
+    width: boardViewWidth(board),
+    height: boardViewHeight(board),
+  });
+  placements.forEach((placement, elementId) => {
+    const origin = inchPoint(placement.x, placement.y, board);
+    const width = board.w * placement.width / boardViewWidth(board);
+    const height = board.h * placement.height / boardViewHeight(board);
+    slide.addShape('roundRect', {
+      x: origin.x,
+      y: origin.y,
+      w: width,
+      h: height,
+      rectRadius: 0.06,
+      fill: { color: 'F8FAFC' },
+      line: { color: '334155', transparency: 35, width: 0.4 },
+      objectName: `Pizarra - etiqueta de dimensiones ${elementId}`,
+    });
+    slide.addText(placement.text, {
+      x: origin.x + width * 0.025,
+      y: origin.y + height * 0.08,
+      w: width * 0.95,
+      h: height * 0.84,
+      fontFace: FONT_FACE,
+      fontSize: 8,
+      bold: true,
+      color: COLORS.ink,
+      align: 'center',
+      valign: 'mid',
+      margin: 0,
+      fit: 'shrink',
+      objectName: `Pizarra - dimensiones ${elementId} · ${placement.placement}`,
+    });
   });
 };
 
@@ -532,26 +570,6 @@ const addPresetSpace = (slide, board, element) => {
     toPoint(width * segment.end, height * segment.position),
     { color, width: 1.2, dashType: dashed ? 'sysDash' : 'solid', name: `Pizarra - ${name} · división horizontal ${index + 1}` },
   ));
-  const zones = getTrainingTaskPresetSpaceSubzones(element);
-  if (board.showZoneDimensions) {
-    const centerPoint = inchPoint(center.x, center.y, board);
-    slide.addText(`${width.toFixed(1)} × ${height.toFixed(1)} m · ${(width * height).toFixed(1)} m²`, {
-      x: centerPoint.x - shapeWidth * 0.4,
-      y: centerPoint.y - shapeHeight * 0.04,
-      w: Math.max(0.35, shapeWidth * 0.8),
-      h: Math.max(0.16, shapeHeight * 0.08),
-      rotate: rotation,
-      fontFace: FONT_FACE,
-      fontSize: 7,
-      bold: true,
-      color: 'FFFFFF',
-      align: 'center',
-      valign: 'mid',
-      margin: 0,
-      fit: 'shrink',
-      objectName: `Pizarra - dimensiones ${name} · ${zones.length} subzonas`,
-    });
-  }
 };
 
 const addBoardElement = (slide, board, rawElement, players) => {
@@ -616,8 +634,7 @@ const addBoardElement = (slide, board, rawElement, players) => {
     const width = board.w * widthUnits / boardViewWidth(board);
     const height = board.h * heightUnits / boardViewHeight(board);
     const transparency = Math.max(0, Math.min(100, 100 - (Number(element.opacity) || 0.18) * 100));
-    const metricLabel = board.showZoneDimensions ? `${widthUnits.toFixed(1)} × ${heightUnits.toFixed(1)} m` : '';
-    const zoneLabel = [cleanValue(element.label), metricLabel].filter(Boolean).join(' · ');
+    const zoneLabel = cleanValue(element.label);
     slide.addShape('rect', {
       x: point.x,
       y: point.y,
@@ -1083,9 +1100,11 @@ const addMainSlide = (pptx, task, players, parsedBoard) => {
 
   if (parsedBoard.kind === 'v1') {
     addFieldLines(slide, board, parsedBoard.scene.board.pitchType);
-    sortTrainingBoardElements(parsedBoard.scene.board.elements)
+    const boardElements = parsedBoard.scene.board.elements;
+    sortTrainingBoardElements(boardElements)
       .forEach((element) => addBoardElement(slide, board, element, players));
     addBoardMeasurements(slide, board, parsedBoard.scene.board);
+    addBoardMetricLabels(slide, board, boardElements);
   } else {
     slide.addShape('roundRect', {
       x: board.x,
@@ -1551,9 +1570,11 @@ const addSingleTaskSlide = (pptx, task, players, parsedBoard, layout) => {
   if (parsedBoard.kind === 'v1') {
     const board = boardForScene(BOARD_RECT, parsedBoard.scene.board);
     addFieldLines(slide, board, parsedBoard.scene.board.pitchType);
-    sortTrainingBoardElements(parsedBoard.scene.board.elements)
+    const boardElements = parsedBoard.scene.board.elements;
+    sortTrainingBoardElements(boardElements)
       .forEach((element) => addBoardElement(slide, board, element, players));
     addBoardMeasurements(slide, board, parsedBoard.scene.board);
+    addBoardMetricLabels(slide, board, boardElements);
   } else {
     slide.addShape('roundRect', {
       x: BOARD_RECT.x,

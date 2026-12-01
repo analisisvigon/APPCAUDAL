@@ -7,6 +7,7 @@ import {
   drawTrainingTaskBoardElement,
   getTrainingBoardElementLayer,
   getTrainingConditionalMaterial,
+  getTrainingTaskMetricLabelPlacements,
   getTrainingTaskPresetSpaceMembership,
   getTrainingTaskPresetSpaceSubzones,
   getTrainingTaskSpacePresetLines,
@@ -171,6 +172,30 @@ presetHistory = pushDiagramHistory(presetHistory, [duplicatePreset]);
 assert.deepEqual(moveDiagramHistory(presetHistory, 'undo').elements, [rotatedPreset], 'undo restaura el espacio prediseñado');
 assert.deepEqual(moveDiagramHistory(moveDiagramHistory(presetHistory, 'undo').history, 'redo').elements, [duplicatePreset], 'redo restaura su duplicado');
 assert.equal(deleteSetPieceElement([rotatedPreset], rotatedPreset.id).length, 0, 'el espacio compuesto se puede eliminar como un objeto');
+
+const metricLabelZone = { id: 'label-zone', type: 'zone', x: 20, y: 20, width: 20, height: 10 };
+const belowLabel = getTrainingTaskMetricLabelPlacements([metricLabelZone], { width: 100, height: 72 }).get(metricLabelZone.id);
+assert.equal(belowLabel.placement, 'below', 'la etiqueta se centra debajo del espacio cuando hay sitio');
+assert.match(belowLabel.text, /200\.0 m²/, 'la etiqueta muestra dimensiones y área total');
+const movedLabelZone = { ...metricLabelZone, x: metricLabelZone.x + 5, y: metricLabelZone.y + 4 };
+const movedLabel = getTrainingTaskMetricLabelPlacements([movedLabelZone], { width: 100, height: 72 }).get(movedLabelZone.id);
+assert.equal(movedLabel.x, belowLabel.x + 5, 'la etiqueta se mantiene anclada al mover el rectángulo');
+assert.equal(movedLabel.y, belowLabel.y + 4);
+const topEdgeZone = { ...metricLabelZone, y: 59 };
+assert.equal(getTrainingTaskMetricLabelPlacements([topEdgeZone], { width: 100, height: 72 }).get(topEdgeZone.id).placement, 'above', 'la etiqueta se recoloca encima si no cabe debajo');
+const crowdedZone = { ...metricLabelZone, x: 35 };
+const verticalBlockers = [
+  crowdedZone,
+  { id: 'below-player', type: 'participant', x: 45, y: 33 },
+  { id: 'above-player', type: 'participant', x: 45, y: 17 },
+];
+assert.equal(getTrainingTaskMetricLabelPlacements(verticalBlockers, { width: 100, height: 72 }).get(crowdedZone.id).placement, 'right', 'se prueba a la derecha tras bloquear debajo y encima');
+verticalBlockers.push({ id: 'right-player', type: 'participant', x: 60, y: 25 });
+assert.equal(getTrainingTaskMetricLabelPlacements(verticalBlockers, { width: 100, height: 72 }).get(crowdedZone.id).placement, 'left', 'se prueba a la izquierda tras bloquear la derecha');
+const rotatedLabelSpace = { ...membershipSpace, x: 70, y: 16, rotation: 90 };
+const rotatedLabel = getTrainingTaskMetricLabelPlacements([rotatedLabelSpace], { width: 100, height: 72 }).get(rotatedLabelSpace.id);
+assert.equal(rotatedLabel.placement, 'below', 'la etiqueta usa el contorno visible del espacio girado');
+assert.ok(rotatedLabel.y > rotatedLabelSpace.y + rotatedLabelSpace.height, 'la etiqueta queda fuera del área girada');
 
 const movableTools = ['team-1', 'team-2', 'team-3', 'neutral', 'goalkeeper', 'coach', 'ball', 'cone', 'pole', 'mannequin', 'hoop', 'goal', 'mini_goal', 'text', 'zone'];
 for (const tool of movableTools) {

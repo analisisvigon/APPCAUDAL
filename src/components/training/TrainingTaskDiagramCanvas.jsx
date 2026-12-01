@@ -8,6 +8,7 @@ import {
   getTrainingTaskPresetSpaceDivisions,
   getTrainingTaskSpacePresetLines,
   getTrainingTaskPresetSpaceLocalPoint,
+  getTrainingTaskMetricLabelPlacements,
   resizeTrainingTaskPresetSpace,
   setTrainingTaskPresetSpaceDivision,
   resizeTrainingBoardZone,
@@ -140,6 +141,12 @@ export default function TrainingTaskDiagramCanvas({ elements = [], pitchType = '
   const displayBounds = legacyHalfDisplay ? { width: 100, height: 72 } : bounds;
   const displayToMetricX = bounds.width / displayBounds.width;
   const displayToMetricY = bounds.height / displayBounds.height;
+  const metricLabelPlacements = useMemo(
+    () => calibration?.showZoneDimensions
+      ? getTrainingTaskMetricLabelPlacements(elements, bounds)
+      : new Map(),
+    [elements, bounds.width, bounds.height, calibration?.showZoneDimensions],
+  );
   const clamp = (value, axis) => {
     const numeric = Number(value);
     return Number.isFinite(numeric)
@@ -286,28 +293,49 @@ export default function TrainingTaskDiagramCanvas({ elements = [], pitchType = '
       const height = Number(element.height);
       const centerX = Number(element.x) + width / 2;
       const centerY = Number(element.y) + height / 2;
-      const metricLabel = calibration?.showZoneDimensions
-        ? `${width.toFixed(1)} × ${height.toFixed(1)} m · ${(width * height).toFixed(1)} m²` : '';
-      return <g key={element.id} transform={`rotate(${Number(element.rotation) || 0} ${centerX} ${centerY})`}
-        onPointerDown={elementPointerDown} className={readOnly ? '' : 'diagram-draggable'}>
-        <rect x={element.x} y={element.y} width={width} height={height} fill="transparent"
-          stroke={color} strokeWidth=".42" strokeDasharray={element.borderStyle === 'dashed' ? '2 1.5' : undefined} />
-        {vertical.map((segment, index) => <line key={`x-${index}`} x1={Number(element.x) + width * segment.position}
-          y1={Number(element.y) + height * segment.start} x2={Number(element.x) + width * segment.position} y2={Number(element.y) + height * segment.end}
-          stroke={color} strokeWidth=".36" strokeDasharray={element.borderStyle === 'dashed' ? '2 1.5' : undefined} pointerEvents="none" />)}
-        {horizontal.map((segment, index) => <line key={`y-${index}`} x1={Number(element.x) + width * segment.start}
-          y1={Number(element.y) + height * segment.position} x2={Number(element.x) + width * segment.end}
-          y2={Number(element.y) + height * segment.position} stroke={color} strokeWidth=".36"
-          strokeDasharray={element.borderStyle === 'dashed' ? '2 1.5' : undefined} pointerEvents="none" />)}
-        {metricLabel ? <text x={centerX} y={centerY} textAnchor="middle" fontSize="1.8"
-          fontWeight="800" fill="#fff" paintOrder="stroke" stroke="#123522" strokeWidth=".45"
-          pointerEvents="none">{metricLabel}</text> : null}
+      const metricLabel = metricLabelPlacements.get(element.id);
+      return <g key={element.id}>
+        <g transform={`rotate(${Number(element.rotation) || 0} ${centerX} ${centerY})`}
+          onPointerDown={elementPointerDown} className={readOnly ? '' : 'diagram-draggable'}>
+          <rect x={element.x} y={element.y} width={width} height={height} fill="transparent"
+            stroke={color} strokeWidth=".42" strokeDasharray={element.borderStyle === 'dashed' ? '2 1.5' : undefined} />
+          {vertical.map((segment, index) => <line key={`x-${index}`} x1={Number(element.x) + width * segment.position}
+            y1={Number(element.y) + height * segment.start} x2={Number(element.x) + width * segment.position} y2={Number(element.y) + height * segment.end}
+            stroke={color} strokeWidth=".36" strokeDasharray={element.borderStyle === 'dashed' ? '2 1.5' : undefined} pointerEvents="none" />)}
+          {horizontal.map((segment, index) => <line key={`y-${index}`} x1={Number(element.x) + width * segment.start}
+            y1={Number(element.y) + height * segment.position} x2={Number(element.x) + width * segment.end}
+            y2={Number(element.y) + height * segment.position} stroke={color} strokeWidth=".36"
+            strokeDasharray={element.borderStyle === 'dashed' ? '2 1.5' : undefined} pointerEvents="none" />)}
+        </g>
+        {metricLabel ? <g pointerEvents="none" aria-label={`Dimensiones del espacio: ${metricLabel.text}`}>
+          <rect x={metricLabel.x} y={metricLabel.y} width={metricLabel.width} height={metricLabel.height}
+            rx=".65" fill={monochrome ? '#ffffff' : '#071526'} fillOpacity=".94"
+            stroke={monochrome ? '#374151' : '#ffffff'} strokeOpacity=".7" strokeWidth=".22" />
+          <text x={metricLabel.x + metricLabel.width / 2} y={metricLabel.y + 2.15}
+            textAnchor="middle" fontSize="1.65" fontWeight="800"
+            fill={monochrome ? '#111827' : '#ffffff'}>{metricLabel.text}</text>
+        </g> : null}
       </g>;
     }
     if (element.type === 'zone') {
-      const metricLabel = calibration?.showZoneDimensions
-        ? `${Number(element.width || 0).toFixed(1)} × ${Number(element.height || 0).toFixed(1)} m` : '';
-      return <g key={element.id} onPointerDown={elementPointerDown} className={readOnly ? '' : 'diagram-draggable'}><rect x={element.x} y={element.y} width={element.width || 22} height={element.height || 12} rx=".8" fill={color} fillOpacity={Number(element.opacity) || .18} stroke={color} strokeWidth=".38" strokeDasharray={element.borderStyle === 'dashed' ? '2 1.5' : undefined} />{element.label ? <text x={Number(element.x) + 1.4} y={Number(element.y) + 3} fontSize="1.8" fontWeight="700" fill="#fff" paintOrder="stroke" stroke="#123522" strokeWidth=".35">{element.label}</text> : null}{metricLabel ? <text x={Number(element.x) + Number(element.width || 22) / 2} y={Number(element.y) + Number(element.height || 12) / 2} textAnchor="middle" fontSize="1.8" fontWeight="800" fill="#fff" paintOrder="stroke" stroke="#123522" strokeWidth=".45">{metricLabel}</text> : null}</g>;
+      const metricLabel = metricLabelPlacements.get(element.id);
+      return <g key={element.id}>
+        <g onPointerDown={elementPointerDown} className={readOnly ? '' : 'diagram-draggable'}>
+          <rect x={element.x} y={element.y} width={element.width || 22} height={element.height || 12} rx=".8"
+            fill={color} fillOpacity={Number(element.opacity) || .18} stroke={color} strokeWidth=".38"
+            strokeDasharray={element.borderStyle === 'dashed' ? '2 1.5' : undefined} />
+          {element.label ? <text x={Number(element.x) + 1.4} y={Number(element.y) + 3} fontSize="1.8"
+            fontWeight="700" fill="#fff" paintOrder="stroke" stroke="#123522" strokeWidth=".35">{element.label}</text> : null}
+        </g>
+        {metricLabel ? <g pointerEvents="none" aria-label={`Dimensiones de la zona: ${metricLabel.text}`}>
+          <rect x={metricLabel.x} y={metricLabel.y} width={metricLabel.width} height={metricLabel.height}
+            rx=".65" fill={monochrome ? '#ffffff' : '#071526'} fillOpacity=".94"
+            stroke={monochrome ? '#374151' : '#ffffff'} strokeOpacity=".7" strokeWidth=".22" />
+          <text x={metricLabel.x + metricLabel.width / 2} y={metricLabel.y + 2.15}
+            textAnchor="middle" fontSize="1.65" fontWeight="800"
+            fill={monochrome ? '#111827' : '#ffffff'}>{metricLabel.text}</text>
+        </g> : null}
+      </g>;
     }
     if (element.type === 'participant') {
       const role = element.role || 'player';

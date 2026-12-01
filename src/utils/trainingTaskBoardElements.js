@@ -491,6 +491,131 @@ const boardBounds = (bounds) => ({
   height: Number.isFinite(Number(bounds?.height)) ? Number(bounds.height) : 72,
 });
 
+const metricLabelForElement = (element) => {
+  if (!['zone', 'preset_space'].includes(element?.type)) return null;
+  const width = Number(element.width) || (element.type === 'zone' ? 22 : 30);
+  const height = Number(element.height) || (element.type === 'zone' ? 12 : 18);
+  return `${width.toFixed(1)} × ${height.toFixed(1)} m · ${(width * height).toFixed(1)} m²`;
+};
+
+const getTrainingBoardElementAabb = (element) => {
+  const x = Number(element?.x);
+  const y = Number(element?.y);
+  if (['arrow', 'curved_arrow', 'dashed_arrow', 'double_arrow', 'line', 'dashed_line'].includes(element?.type)) {
+    const points = [
+      [element.x1, element.y1], [element.x2, element.y2],
+      ...(element.type === 'curved_arrow' ? [[element.controlX, element.controlY]] : []),
+    ];
+    const xs = points.map(([value]) => Number(value)).filter(Number.isFinite);
+    const ys = points.map(([, value]) => Number(value)).filter(Number.isFinite);
+    if (!xs.length || !ys.length) return null;
+    return { left: Math.min(...xs) - .5, top: Math.min(...ys) - .5, right: Math.max(...xs) + .5, bottom: Math.max(...ys) + .5 };
+  }
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+  if (element.type === 'zone') {
+    return { left: x, top: y, right: x + (Number(element.width) || 22), bottom: y + (Number(element.height) || 12) };
+  }
+  const centered = ['preset_space', 'goal', 'mini_goal', 'conditional_material'].includes(element.type);
+  if (centered) {
+    const width = Number(element.width) || (element.type === 'goal' ? 10 : element.type === 'mini_goal' ? 6 : element.type === 'conditional_material' ? 10 : 30);
+    const height = Number(element.height) || (element.type === 'goal' ? 4.5 : element.type === 'mini_goal' ? 3 : element.type === 'conditional_material' ? 8 : 18);
+    const radians = (Number(element.rotation) || 0) * Math.PI / 180;
+    const rotatedWidth = Math.abs(Math.cos(radians)) * width + Math.abs(Math.sin(radians)) * height;
+    const rotatedHeight = Math.abs(Math.sin(radians)) * width + Math.abs(Math.cos(radians)) * height;
+    const centerX = element.type === 'preset_space' ? x + width / 2 : x;
+    const centerY = element.type === 'preset_space' ? y + height / 2 : y;
+    return {
+      left: centerX - rotatedWidth / 2 - .5,
+      top: centerY - rotatedHeight / 2 - .5,
+      right: centerX + rotatedWidth / 2 + .5,
+      bottom: centerY + rotatedHeight / 2 + .5,
+    };
+  }
+  if (element.type === 'text' || element.type === 'text_box') {
+    const width = Math.max(6, String(element.label || 'Texto').length * 1.7);
+    return { left: x - width / 2, top: y - 3.2, right: x + width / 2, bottom: y + 1.3 };
+  }
+  const radius = element.type === 'participant' || ['player', 'opponent'].includes(element.type)
+    ? 2.2 : element.type === 'pole' ? 3.2 : element.type === 'mannequin' ? 3 : element.type === 'hoop' ? 2.2 : 1.8;
+  return { left: x - radius, top: y - radius, right: x + radius, bottom: y + radius };
+};
+
+const rectanglesOverlap = (left, right) => (
+  left.left < right.right && left.right > right.left &&
+  left.top < right.bottom && left.bottom > right.top
+);
+
+const overlapArea = (left, right) => (
+  Math.max(0, Math.min(left.right, right.right) - Math.max(left.left, right.left)) *
+  Math.max(0, Math.min(left.bottom, right.bottom) - Math.max(left.top, right.top))
+);
+
+export const getTrainingTaskMetricLabelPlacements = (elements = [], bounds = null) => {
+  const limit = boardBounds(bounds);
+  const labels = elements
+    .map((element) => ({ element, text: metricLabelForElement(element) }))
+    .filter(({ text }) => text);
+  const occupiedLabels = [];
+  const placements = new Map();
+  labels.forEach(({ element, text }) => {
+    const width = Math.max(8, text.length * 1.05 + 2.4);
+    const height = 3.2;
+    const gap = 1.5;
+    const objectBox = getTrainingBoardElementAabb(element);
+    if (!objectBox) return;
+    const centerX = (objectBox.left + objectBox.right) / 2;
+    const centerY = (objectBox.top + objectBox.bottom) / 2;
+    const candidates = [
+      { placement: 'below', x: centerX - width / 2, y: objectBox.bottom + gap },
+      { placement: 'above', x: centerX - width / 2, y: objectBox.top - gap - height },
+      { placement: 'right', x: objectBox.right + gap, y: centerY - height / 2 },
+      { placement: 'left', x: objectBox.left - gap - width, y: centerY - height / 2 },
+    ].map((candidate) => ({
+      ...candidate,
+      width,
+      height,
+      right: candidate.x + width,
+      bottom: candidate.y + height,
+      left: candidate.x,
+      top: candidate.y,
+    }));
+    const obstacles = [
+      ...elements.filter((other) => other.id !== element.id)
+        .map(getTrainingBoardElementAabb).filter(Boolean),
+      ...occupiedLabels,
+    ].map((box) => ({
+      left: box.left - .45,
+      top: box.top - .45,
+      right: box.right + .45,
+      bottom: box.bottom + .45,
+    }));
+    const fits = (candidate) => candidate.x >= 0 && candidate.y >= 0 &&
+      candidate.right <= limit.width && candidate.bottom <= limit.height;
+    const clear = candidates.find((candidate) => (
+      fits(candidate) && !obstacles.some((obstacle) => rectanglesOverlap(candidate, obstacle))
+    ));
+    const inBounds = candidates.filter(fits);
+    const chosen = clear || (inBounds.length
+      ? inBounds.reduce((best, candidate) => {
+        const penalty = obstacles.reduce((sum, obstacle) => sum + overlapArea(candidate, obstacle), 0);
+        const bestPenalty = obstacles.reduce((sum, obstacle) => sum + overlapArea(best, obstacle), 0);
+        return penalty < bestPenalty ? candidate : best;
+      })
+      : candidates.map((candidate) => {
+        const x = Math.max(0, Math.min(Math.max(0, limit.width - width), candidate.x));
+        const y = Math.max(0, Math.min(Math.max(0, limit.height - height), candidate.y));
+        return { ...candidate, x, y, left: x, top: y, right: x + width, bottom: y + height };
+      }).reduce((best, candidate) => {
+        const penalty = obstacles.reduce((sum, obstacle) => sum + overlapArea(candidate, obstacle), 0);
+        const bestPenalty = obstacles.reduce((sum, obstacle) => sum + overlapArea(best, obstacle), 0);
+        return penalty < bestPenalty ? candidate : best;
+      }));
+    placements.set(element.id, { text, x: chosen.x, y: chosen.y, width, height, placement: chosen.placement });
+    occupiedLabels.push(chosen);
+  });
+  return placements;
+};
+
 export const placeTrainingTaskBoardElement = (tool, point, createId = createDiagramElementId, bounds = null) => {
   const limit = boardBounds(bounds);
   const element = createTrainingTaskBoardElement(tool, createId);

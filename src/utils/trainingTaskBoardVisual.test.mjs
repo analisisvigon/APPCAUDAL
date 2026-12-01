@@ -71,6 +71,8 @@ assert.match(canvas, /viewBox=\{`0 0 \$\{displayBounds\.width\} \$\{displayBound
 assert.match(canvas, /getTrainingTaskMeasurementDistance/, 'el mismo renderer actualiza las distancias al mover objetos');
 assert.match(canvas, /element\.type === 'preset_space'/, 'el objeto compuesto se representa en la pizarra');
 assert.match(canvas, /spaceDivisionX|resizeSpace/, 'las divisiones y el tamaño se editan directamente sobre el lienzo');
+assert.match(canvas, /getTrainingTaskMetricLabelPlacements/, 'las etiquetas métricas se posicionan fuera de los espacios');
+assert.match(elements, /placement: 'below'/, 'la posición exterior preferida es debajo del espacio');
 assert.match(editor, /Dimensiones reales/, 'el inspector presenta las dimensiones métricas del espacio');
 assert.match(css, /training-task-diagram-canvas[\s\S]*touch-action: none/, 'Tareas define su interaccion tactil sin depender de estilos ABP');
 assert.match(elements, /label: 'Participantes'/);
