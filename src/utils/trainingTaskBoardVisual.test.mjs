@@ -53,6 +53,9 @@ assert.match(toolbar, /title=\{label\}/, 'cada icono expone tooltip y nombre acc
 assert.match(toolbar, /participantColors/, 'los participantes muestran su color asociado');
 assert.match(toolbar, /CONDICIONAL/, 'el material de preparación física se abre desde un único control de barra');
 assert.match(toolbar, /TRAINING_CONDITIONAL_MATERIAL_CATEGORIES/, 'el panel agrupa el catálogo por categorías');
+assert.match(toolbar, /title="Espacios prediseñados"/, 'la barra incorpora el acceso a espacios prediseñados');
+assert.match(toolbar, /TRAINING_TASK_SPACE_PRESETS\.map/, 'el panel presenta todos los modelos disponibles');
+assert.match(toolbar, /function PresetSpaceIcon/, 'los modelos se identifican con diagramas vectoriales');
 assert.match(canvas, /element\.type === 'conditional_material'/, 'el lienzo usa un renderizador compartido para el nuevo tipo');
 assert.match(canvas, /TrainingTaskConditionalMaterialGraphic/, 'el material usa la misma geometría vectorial en editor y preview');
 assert.match(materialGraphic, /material\.icon\.shapes\.map/, 'los iconos se dibujan desde el catálogo vectorial');
@@ -66,6 +69,9 @@ assert.match(libraryPrint, /TrainingTaskDiagramCanvas/, 'el PDF de biblioteca ut
 assert.match(libraryPrint, /metricCalibration=\{parsed\.scene\.board\.metricCalibration\}/, 'el PDF de biblioteca conserva la calibración');
 assert.match(canvas, /viewBox=\{`0 0 \$\{displayBounds\.width\} \$\{displayBounds\.height\}`\}/, 'el SVG usa dimensiones de visualización independientes de píxeles');
 assert.match(canvas, /getTrainingTaskMeasurementDistance/, 'el mismo renderer actualiza las distancias al mover objetos');
+assert.match(canvas, /element\.type === 'preset_space'/, 'el objeto compuesto se representa en la pizarra');
+assert.match(canvas, /spaceDivisionX|resizeSpace/, 'las divisiones y el tamaño se editan directamente sobre el lienzo');
+assert.match(editor, /Dimensiones reales/, 'el inspector presenta las dimensiones métricas del espacio');
 assert.match(css, /training-task-diagram-canvas[\s\S]*touch-action: none/, 'Tareas define su interaccion tactil sin depender de estilos ABP');
 assert.match(elements, /label: 'Participantes'/);
 assert.match(elements, /label: 'Material'/);

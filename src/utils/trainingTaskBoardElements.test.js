@@ -7,16 +7,23 @@ import {
   drawTrainingTaskBoardElement,
   getTrainingBoardElementLayer,
   getTrainingConditionalMaterial,
+  getTrainingTaskPresetSpaceMembership,
+  getTrainingTaskPresetSpaceSubzones,
+  getTrainingTaskSpacePresetLines,
+  isValidTrainingTaskSpacePresetElement,
   moveTrainingBoardElement,
   resizeTrainingBoardZone,
   resizeTrainingBoardMaterial,
+  resizeTrainingTaskPresetSpace,
   placeTrainingTaskBoardElement,
   rotateTrainingBoardElement,
+  setTrainingTaskPresetSpaceDivision,
   sortTrainingBoardElements,
   TRAINING_BOARD_PALETTE,
   TRAINING_BOARD_TEAM_OPTIONS,
   TRAINING_CONDITIONAL_MATERIAL_CATEGORIES,
   TRAINING_CONDITIONAL_MATERIALS,
+  TRAINING_TASK_SPACE_PRESETS,
 } from './trainingTaskBoardElements.js';
 import { createTrainingTaskEditorSceneV1, readTrainingTaskEditorPayload } from './trainingTaskEditorPayload.js';
 
@@ -114,6 +121,57 @@ assert.deepEqual({ x: drawnZone.x, y: drawnZone.y, width: drawnZone.width, heigh
 const drawnArrow = drawTrainingTaskBoardElement('arrow', { x: 9, y: 11 }, { x: 41, y: 35 }, id);
 assert.deepEqual({ x1: drawnArrow.x1, y1: drawnArrow.y1, x2: drawnArrow.x2, y2: drawnArrow.y2 }, { x1: 9, y1: 11, x2: 41, y2: 35 });
 
+assert.equal(TRAINING_TASK_SPACE_PRESETS.length, 12, 'el catalogo incluye los 12 espacios solicitados');
+const presetSpaces = TRAINING_TASK_SPACE_PRESETS.map((preset, index) => {
+  const space = createTrainingTaskBoardElement(`preset-space:${preset.key}`, id);
+  assert.equal(space.type, 'preset_space');
+  assert.equal(space.presetKey, preset.key);
+  const positioned = placeTrainingTaskBoardElement(`preset-space:${preset.key}`, {
+    x: index % 2 === 0 ? 0 : 52.5,
+    y: index % 3 === 0 ? 0 : 60,
+  }, id, { width: 52.5, height: 60 });
+  assert.ok(isValidTrainingTaskSpacePresetElement(positioned, { width: 52.5, height: 60 }), `${preset.key} se coloca dentro del medio campo`);
+  assert.equal(getTrainingTaskPresetSpaceSubzones(positioned).length, Math.max(
+    1,
+    (preset.divisionsX.length + 1) * (preset.divisionsY.length + 1) - preset.excludedCells.length,
+  ), `${preset.key} identifica sus subzonas`);
+  const resized = resizeTrainingTaskPresetSpace(positioned, { width: 24, height: 16 }, { width: 52.5, height: 60 });
+  assert.ok(isValidTrainingTaskSpacePresetElement(resized, { width: 52.5, height: 60 }), `${preset.key} sigue siendo válido al redimensionar`);
+  assert.deepEqual(resized.divisionsX, positioned.divisionsX, `${preset.key} conserva divisiones relativas al redimensionar`);
+  assert.deepEqual(resized.divisionsY, positioned.divisionsY, `${preset.key} conserva divisiones relativas al redimensionar`);
+  const zones = getTrainingTaskPresetSpaceSubzones(resized);
+  const xBounds = [0, ...resized.divisionsX, 1];
+  const yBounds = [0, ...resized.divisionsY, 1];
+  const excludedArea = preset.excludedCells.reduce((sum, cell) => {
+    const [row, column] = cell.split(':').map(Number);
+    return sum + resized.width * (xBounds[column + 1] - xBounds[column])
+      * resized.height * (yBounds[row + 1] - yBounds[row]);
+  }, 0);
+  assert.ok(Math.abs(zones.reduce((sum, zone) => sum + zone.area, 0) - (resized.width * resized.height - excludedArea)) < 0.001, `${preset.key} reparte exactamente el área de sus subzonas`);
+  return positioned;
+});
+const perimeterSpace = presetSpaces.find((space) => space.presetKey === 'perimeter');
+assert.equal(getTrainingTaskSpacePresetLines(perimeterSpace).vertical.length, 4, 'los bordes interiores del centro excluido se interrumpen');
+assert.equal(getTrainingTaskSpacePresetLines(perimeterSpace).horizontal.length, 4);
+const adjustedPreset = setTrainingTaskPresetSpaceDivision(perimeterSpace, 'x', 0, .35);
+assert.equal(adjustedPreset.divisionsX[0], .35, 'las divisiones se pueden ajustar');
+assert.ok(isValidTrainingTaskSpacePresetElement(adjustedPreset), 'las divisiones ajustadas mantienen una geometría válida');
+const membershipSpace = { ...presetSpaces[0], x: 20, y: 15, width: 20, height: 12, rotation: 90 };
+const rotatedPreset = rotateTrainingBoardElement(membershipSpace, 0, { width: 52.5, height: 60 });
+assert.ok(isValidTrainingTaskSpacePresetElement(rotatedPreset, { width: 52.5, height: 60 }), 'el giro mantiene el espacio dentro de los límites');
+const membership = getTrainingTaskPresetSpaceMembership(rotatedPreset, { x: 30, y: 21 });
+assert.equal(membership.inside, true, 'la pertenencia reconoce el centro de un espacio girado');
+assert.ok(membership.zoneId, 'la pertenencia identifica una subzona');
+assert.equal(getTrainingTaskPresetSpaceMembership(rotatedPreset, { x: 5, y: 5 }).inside, false);
+const duplicatePreset = duplicateDiagramElement(rotatedPreset, id, 0);
+assert.notEqual(duplicatePreset.id, rotatedPreset.id);
+assert.equal(duplicatePreset.presetKey, rotatedPreset.presetKey);
+let presetHistory = createDiagramHistory([rotatedPreset]);
+presetHistory = pushDiagramHistory(presetHistory, [duplicatePreset]);
+assert.deepEqual(moveDiagramHistory(presetHistory, 'undo').elements, [rotatedPreset], 'undo restaura el espacio prediseñado');
+assert.deepEqual(moveDiagramHistory(moveDiagramHistory(presetHistory, 'undo').history, 'redo').elements, [duplicatePreset], 'redo restaura su duplicado');
+assert.equal(deleteSetPieceElement([rotatedPreset], rotatedPreset.id).length, 0, 'el espacio compuesto se puede eliminar como un objeto');
+
 const movableTools = ['team-1', 'team-2', 'team-3', 'neutral', 'goalkeeper', 'coach', 'ball', 'cone', 'pole', 'mannequin', 'hoop', 'goal', 'mini_goal', 'text', 'zone'];
 for (const tool of movableTools) {
   const original = createTrainingTaskBoardElement(tool, id);
@@ -155,7 +213,7 @@ assert.deepEqual({ ...adaptLegacyTrainingBoardElement(legacyPlayer), id: undefin
 assert.equal(adaptLegacyTrainingBoardElement(legacyOpponent).colorKey, 'red');
 
 for (const pitchType of ['full', 'half', 'blank']) {
-  const scene = createTrainingTaskEditorSceneV1({ pitchType, elements });
+  const scene = createTrainingTaskEditorSceneV1({ pitchType, elements: [...elements, ...presetSpaces] });
   assert.equal(readTrainingTaskEditorPayload(scene).kind, 'v1', `${pitchType} persiste en V1`);
   assert.deepEqual(readTrainingTaskEditorPayload(scene).scene, scene, `${pitchType} hace round-trip`);
 }

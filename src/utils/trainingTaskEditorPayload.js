@@ -2,6 +2,7 @@ import {
   DIAGRAM_PITCH_CATALOG,
   DIAGRAM_PITCH_TYPES,
 } from './diagramScene.js';
+import { isValidTrainingTaskSpacePresetElement } from './trainingTaskBoardElements.js';
 import {
   getTrainingTaskBoardBounds,
   readTrainingTaskMetricCalibration,
@@ -29,6 +30,7 @@ export const TRAINING_TASK_EDITOR_ELEMENT_TYPES = Object.freeze([
   'goal',
   'mini_goal',
   'conditional_material',
+  'preset_space',
   'line',
   'dashed_line',
 ]);
@@ -97,6 +99,7 @@ const validateV1Board = (board) => {
   if (board.metricCalibration && !readTrainingTaskMetricCalibration(board)) {
     return 'metricCalibration no contiene una calibración 105 × 60 m compatible.';
   }
+  const bounds = getTrainingTaskBoardBounds(board);
   if (board.measurements != null && !Array.isArray(board.measurements)) return 'measurements debe ser una colección.';
   const measurementIds = new Set();
   if ((board.measurements || []).some((measurement) => {
@@ -119,6 +122,9 @@ const validateV1Board = (board) => {
       : ['x', 'y'];
     if (requiredCoordinates.some((field) => !Number.isFinite(Number(element[field])))) {
       return `El elemento ${element.id} no tiene coordenadas relativas validas.`;
+    }
+    if (element.type === 'preset_space' && !isValidTrainingTaskSpacePresetElement(element, bounds)) {
+      return `El espacio prediseñado ${element.id} no tiene una geometría válida.`;
     }
   }
   return '';

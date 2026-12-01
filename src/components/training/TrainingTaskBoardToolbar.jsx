@@ -3,6 +3,8 @@ import {
   TRAINING_BOARD_TOOL_GROUPS,
   TRAINING_CONDITIONAL_MATERIAL_CATEGORIES,
   TRAINING_CONDITIONAL_MATERIALS,
+  TRAINING_TASK_SPACE_PRESETS,
+  getTrainingTaskSpacePresetLines,
 } from '../../utils/trainingTaskBoardElements';
 import TrainingTaskConditionalMaterialGraphic from './TrainingTaskConditionalMaterialGraphic';
 
@@ -54,15 +56,32 @@ function ToolIcon({ tool }) {
   return <svg viewBox="0 0 24 24"><path d={curved ? 'M5 18Q8 6 18 8' : 'M4 17 19 7'} strokeDasharray={dashed ? '3 3' : undefined} {...common} />{arrow ? <path d="m14 6 5 1-1 5" {...common} /> : null}</svg>;
 }
 
+function PresetSpaceIcon({ preset }) {
+  const common = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.5 };
+  const { vertical, horizontal } = getTrainingTaskSpacePresetLines(preset);
+  return <svg viewBox="0 0 24 18" aria-hidden="true">
+    <rect x="1" y="1" width="22" height="16" rx=".8" {...common} />
+    {vertical.map((segment, index) => <line key={`x-${index}`}
+      x1={1 + segment.position * 22} y1={1 + segment.start * 16}
+      x2={1 + segment.position * 22} y2={1 + segment.end * 16} {...common} />)}
+    {horizontal.map((segment, index) => <line key={`y-${index}`}
+      x1={1 + segment.start * 22} y1={1 + segment.position * 16}
+      x2={1 + segment.end * 22} y2={1 + segment.position * 16} {...common} />)}
+  </svg>;
+}
+
 export default function TrainingTaskBoardToolbar({ activeTool = 'select', onToolChange }) {
   const [conditionalOpen, setConditionalOpen] = useState(false);
+  const [presetsOpen, setPresetsOpen] = useState(false);
   const [category, setCategory] = useState(TRAINING_CONDITIONAL_MATERIAL_CATEGORIES[0]);
   const toolClass = (active) => `flex h-9 w-9 shrink-0 items-center justify-center rounded-lg outline-none transition ${active ? 'bg-caudal-electric text-slate-950 shadow-[0_0_0_2px_rgba(56,189,248,.2)]' : 'text-slate-300 hover:bg-white/[0.08] hover:text-white'} focus-visible:ring-2 focus-visible:ring-caudal-electric`;
   const chooseTool = (tool) => {
     setConditionalOpen(false);
+    setPresetsOpen(false);
     onToolChange(tool);
   };
   const activeConditional = activeTool.startsWith('conditional:');
+  const activePreset = activeTool.startsWith('preset-space:');
   const filteredMaterials = TRAINING_CONDITIONAL_MATERIALS.filter((material) => material.category === category);
   return <div className="min-w-0">
     <section className="flex max-w-full items-stretch gap-1 overflow-x-auto rounded-xl bg-[#071526]/95 p-1.5 shadow-lg shadow-black/20" aria-label="Herramientas de entrenamiento">
@@ -76,14 +95,43 @@ export default function TrainingTaskBoardToolbar({ activeTool = 'select', onTool
       <button type="button" title="Material de preparación física" aria-label="CONDICIONAL"
         aria-expanded={conditionalOpen} aria-controls="training-conditional-materials"
         aria-pressed={conditionalOpen || activeConditional}
-        onClick={() => setConditionalOpen((open) => !open)}
+        onClick={() => { setPresetsOpen(false); setConditionalOpen((open) => !open); }}
         className={`${toolClass(conditionalOpen || activeConditional)} w-auto gap-1.5 px-2.5`}>
         <span className="h-5 w-5 [&>svg]:h-full [&>svg]:w-full" aria-hidden="true">
           <TrainingTaskConditionalMaterialGraphic materialKey="kettlebell" color="currentColor" />
         </span>
         <span className="text-[9px] font-black tracking-wide">CONDICIONAL</span>
       </button>
+      <button type="button" title="Espacios prediseñados" aria-label="Espacios prediseñados"
+        aria-expanded={presetsOpen} aria-controls="training-space-presets"
+        aria-pressed={presetsOpen || activePreset}
+        onClick={() => { setConditionalOpen(false); setPresetsOpen((open) => !open); }}
+        className={`${toolClass(presetsOpen || activePreset)} w-auto gap-1.5 px-2.5`}>
+        <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7">
+          <rect x="3" y="4" width="18" height="16" rx="1" />
+          <path d="M12 4v16M3 12h18" />
+        </svg>
+        <span className="text-[9px] font-black tracking-wide">ESPACIOS PREDISEÑADOS</span>
+      </button>
     </section>
+    {presetsOpen ? <div id="training-space-presets" role="dialog" aria-label="Espacios prediseñados"
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          chooseTool('select');
+        }
+      }}
+      className="mt-2 grid max-h-64 grid-cols-3 gap-1.5 overflow-y-auto rounded-xl border border-white/10 bg-[#071526]/95 p-2 shadow-lg shadow-black/30 sm:grid-cols-4 lg:grid-cols-6">
+      {TRAINING_TASK_SPACE_PRESETS.map((preset) => <button key={preset.key} type="button"
+        title={preset.label} aria-label={preset.label}
+        aria-pressed={activeTool === `preset-space:${preset.key}`}
+        onClick={() => chooseTool(`preset-space:${preset.key}`)}
+        className={`grid min-h-14 place-items-center gap-1 rounded-lg border p-1.5 text-center text-[8px] font-bold leading-tight ${activeTool === `preset-space:${preset.key}` ? 'border-caudal-electric/50 bg-caudal-electric/10 text-caudal-electric' : 'border-white/5 text-slate-200 hover:bg-white/[0.06]'}`}>
+        <span className="h-6 w-8"><PresetSpaceIcon preset={preset} /></span>
+        <span>{preset.label}</span>
+      </button>)}
+    </div> : null}
     {conditionalOpen ? <div id="training-conditional-materials" role="dialog" aria-label="Material condicional"
       onKeyDown={(event) => {
         if (event.key === 'Escape') {

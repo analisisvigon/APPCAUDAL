@@ -8,6 +8,7 @@ import {
   serializeTrainingTaskEditorScene,
   TRAINING_TASK_EDITOR_PAYLOAD_LIMIT_BYTES,
 } from './trainingTaskEditorPayload.js';
+import { createTrainingTaskBoardElement } from './trainingTaskBoardElements.js';
 import { createTrainingTaskMetricCalibration } from './trainingTaskSpatial.js';
 
 assert.equal(readTrainingTaskEditorPayload({}).kind, 'empty', 'el objeto historico vacio significa sin pizarra');
@@ -65,6 +66,29 @@ const conditionalMaterial = createTrainingTaskEditorSceneV1({
 });
 assert.equal(readTrainingTaskEditorPayload(conditionalMaterial).kind, 'v1', 'V1 admite material condicional sin migrar la escena');
 assert.deepEqual(serializeTrainingTaskEditorScene(conditionalMaterial), conditionalMaterial, 'el material condicional persiste sin perder sus propiedades');
+
+const presetSpace = {
+  ...createTrainingTaskBoardElement('preset-space:outer_lanes', () => 'space-half'),
+  x: 10,
+  y: 20,
+  width: 20,
+  height: 15,
+  rotation: 90,
+  colorKey: 'purple',
+  borderStyle: 'dashed',
+  divisionsX: [.25, .75],
+};
+const presetSpacePayload = createTrainingTaskEditorSceneV1({
+  pitchType: 'half',
+  metricCalibration: createTrainingTaskMetricCalibration('half'),
+  elements: [presetSpace],
+});
+assert.equal(presetSpacePayload.schemaVersion, 1, 'el espacio compuesto no migra el formato V1');
+assert.equal(readTrainingTaskEditorPayload(presetSpacePayload).kind, 'v1', 'el espacio girado cabe y valida en medio campo métrico');
+assert.deepEqual(serializeTrainingTaskEditorScene(presetSpacePayload), presetSpacePayload, 'geometría, divisiones y estilo hacen round-trip');
+assert.equal(presetSpacePayload.board.elements[0].width, 20, 'el ancho métrico se conserva al guardar');
+assert.equal(presetSpacePayload.board.elements[0].height, 15, 'el alto métrico se conserva al guardar');
+assert.equal(presetSpacePayload.board.elements[0].rotation, 90);
 
 const unknownElementPayload = { schemaVersion: 1, board: { pitchType: 'full', elements: [{ id: 'future-1', type: 'future-equipment', x: 20, y: 30, data: { keep: true } }] } };
 const unknownElement = readTrainingTaskEditorPayload(unknownElementPayload);

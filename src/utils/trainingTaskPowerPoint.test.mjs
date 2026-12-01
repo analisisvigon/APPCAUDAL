@@ -9,6 +9,7 @@ import {
 import {
   createTrainingTaskBoardElement,
   TRAINING_CONDITIONAL_MATERIALS,
+  TRAINING_TASK_SPACE_PRESETS,
 } from './trainingTaskBoardElements.js';
 import { createTrainingTaskEditorSceneV1 } from './trainingTaskEditorPayload.js';
 import { createTrainingTaskMetricCalibration } from './trainingTaskSpatial.js';
@@ -195,6 +196,50 @@ test('exports every conditional catalog material as native editable PowerPoint s
     assert.ok(Number(offset[1]) + Number(extent[1]) <= 10692000);
     assert.ok(Number(offset[2]) + Number(extent[2]) <= 7560000);
   });
+});
+
+test('exports all 12 preset spaces as native editable PowerPoint shapes', async () => {
+  const elements = TRAINING_TASK_SPACE_PRESETS.map((preset, index) => ({
+    ...createTrainingTaskBoardElement(`preset-space:${preset.key}`, () => `space-${index}`),
+    x: 4 + (index % 4) * 23,
+    y: 5 + Math.floor(index / 4) * 21,
+    width: 18,
+    height: 14,
+    rotation: index % 2 ? 90 : 0,
+    colorKey: 'purple',
+    borderStyle: index % 2 ? 'dashed' : 'solid',
+  }));
+  const editorPayload = createTrainingTaskEditorSceneV1({ pitchType: 'full', elements });
+  const presentation = createTrainingTaskPowerPoint({ name: 'Espacios prediseñados', editorPayload });
+  const archive = await JSZip.loadAsync(await presentation.write({ outputType: 'nodebuffer' }));
+  const slideXml = await archive.file('ppt/slides/slide1.xml').async('string');
+
+  TRAINING_TASK_SPACE_PRESETS.forEach((preset) => assert.ok(
+    slideXml.includes(`Pizarra - espacio prediseñado ${preset.label}`),
+    `expected an editable outer shape for ${preset.label}`,
+  ));
+  assert.ok((slideXml.match(/división (?:vertical|horizontal)/g) || []).length > 20);
+  assert.doesNotMatch(slideXml, /<p:pic>/, 'los espacios no se rasterizan');
+
+  const halfSpace = {
+    ...createTrainingTaskBoardElement('preset-space:rectangle', () => 'space-half'),
+    x: 10,
+    y: 20,
+    width: 20,
+    height: 15,
+    rotation: 90,
+  };
+  const halfPayload = createTrainingTaskEditorSceneV1({
+    pitchType: 'half',
+    metricCalibration: createTrainingTaskMetricCalibration('half'),
+    elements: [halfSpace],
+  });
+  const halfPresentation = createTrainingTaskPowerPoint({ name: 'Espacio en medio campo', editorPayload: halfPayload });
+  const halfArchive = await JSZip.loadAsync(await halfPresentation.write({ outputType: 'nodebuffer' }));
+  const halfSlideXml = await halfArchive.file('ppt/slides/slide1.xml').async('string');
+  assert.match(halfSlideXml, /Pizarra - espacio prediseñado Rectángulo simple/);
+  assert.match(halfSlideXml, /20\.0 × 15\.0 m · 300\.0 m²/);
+  assert.doesNotMatch(halfSlideXml, /<p:pic>/);
 });
 
 test('rejects content that cannot fit legibly instead of creating continuation slides', () => {

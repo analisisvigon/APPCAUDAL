@@ -32,6 +32,204 @@ export const TRAINING_BOARD_TOOL_GROUPS = Object.freeze([
   ] },
 ]);
 
+const spacePreset = (key, label, divisionsX = [], divisionsY = [], excludedCells = []) => Object.freeze({
+  key,
+  label,
+  divisionsX: Object.freeze(divisionsX),
+  divisionsY: Object.freeze(divisionsY),
+  excludedCells: Object.freeze(excludedCells),
+});
+
+export const TRAINING_TASK_SPACE_PRESETS = Object.freeze([
+  spacePreset('rectangle', 'Rectángulo simple'),
+  spacePreset('vertical_2', 'Dos zonas verticales', [.5]),
+  spacePreset('vertical_3', 'Tres zonas verticales', [1 / 3, 2 / 3]),
+  spacePreset('vertical_4', 'Cuatro zonas verticales', [.25, .5, .75]),
+  spacePreset('horizontal_2', 'Dos zonas horizontales', [], [.5]),
+  spacePreset('horizontal_3', 'Tres zonas horizontales', [], [1 / 3, 2 / 3]),
+  spacePreset('quadrants_4', 'Cuatro cuadrantes (2 × 2)', [.5], [.5]),
+  spacePreset('quadrants_6', 'Seis cuadrantes (3 × 2)', [1 / 3, 2 / 3], [.5]),
+  spacePreset('outer_lanes', 'Dos carriles exteriores y zona central', [.3, .7]),
+  spacePreset('end_zones', 'Dos zonas de fondo y zona central', [], [.25, .75]),
+  spacePreset('central_narrow', 'Zona central estrecha', [.4, .6]),
+  spacePreset('perimeter', 'Zonas perimetrales', [.25, .75], [.25, .75], ['1:1']),
+]);
+
+const TRAINING_TASK_SPACE_PRESET_BY_KEY = new Map(
+  TRAINING_TASK_SPACE_PRESETS.map((preset) => [preset.key, preset]),
+);
+
+export const getTrainingTaskSpacePreset = (key) => TRAINING_TASK_SPACE_PRESET_BY_KEY.get(key) || null;
+
+const validDivisionPositions = (positions, expectedCount) => (
+  Array.isArray(positions) && positions.length === expectedCount &&
+  positions.every((value, index) => Number.isFinite(value) && value > 0 && value < 1 &&
+    (index === 0 || value > positions[index - 1]))
+);
+
+export const isValidTrainingTaskSpacePresetElement = (element, bounds = null) => {
+  const preset = getTrainingTaskSpacePreset(element?.presetKey);
+  const limit = boardBounds(bounds);
+  const width = Number(element?.width);
+  const height = Number(element?.height);
+  const x = Number(element?.x);
+  const y = Number(element?.y);
+  const radians = (Number(element?.rotation) || 0) * Math.PI / 180;
+  const rotatedWidth = Math.abs(Math.cos(radians)) * width + Math.abs(Math.sin(radians)) * height;
+  const rotatedHeight = Math.abs(Math.sin(radians)) * width + Math.abs(Math.cos(radians)) * height;
+  const centerX = x + width / 2;
+  const centerY = y + height / 2;
+  return element?.type === 'preset_space' && preset &&
+    Number.isFinite(width) && width >= 4 && width <= limit.width &&
+    Number.isFinite(height) && height >= 4 && height <= limit.height &&
+    Number.isFinite(x) && centerX - rotatedWidth / 2 >= 0 && centerX + rotatedWidth / 2 <= limit.width &&
+    Number.isFinite(y) && centerY - rotatedHeight / 2 >= 0 && centerY + rotatedHeight / 2 <= limit.height &&
+    validDivisionPositions(element.divisionsX, preset.divisionsX.length) &&
+    validDivisionPositions(element.divisionsY, preset.divisionsY.length);
+};
+
+export const getTrainingTaskPresetSpaceDivisions = (element) => {
+  const preset = getTrainingTaskSpacePreset(element?.presetKey);
+  if (!preset) return { divisionsX: [], divisionsY: [], excludedCells: [] };
+  return {
+    divisionsX: validDivisionPositions(element.divisionsX, preset.divisionsX.length)
+      ? element.divisionsX : [...preset.divisionsX],
+    divisionsY: validDivisionPositions(element.divisionsY, preset.divisionsY.length)
+      ? element.divisionsY : [...preset.divisionsY],
+    excludedCells: [...preset.excludedCells],
+  };
+};
+
+export const getTrainingTaskSpacePresetLines = (presetOrElement) => {
+  const preset = getTrainingTaskSpacePreset(presetOrElement?.presetKey || presetOrElement?.key);
+  const divisions = presetOrElement?.presetKey
+    ? getTrainingTaskPresetSpaceDivisions(presetOrElement)
+    : preset ? {
+      divisionsX: [...preset.divisionsX],
+      divisionsY: [...preset.divisionsY],
+      excludedCells: [...preset.excludedCells],
+    } : { divisionsX: [], divisionsY: [], excludedCells: [] };
+  const xBounds = [0, ...divisions.divisionsX, 1];
+  const yBounds = [0, ...divisions.divisionsY, 1];
+  const subtract = (segments, start, end) => segments.flatMap((segment) => {
+    if (end <= segment.start || start >= segment.end) return [segment];
+    return [
+      ...(start > segment.start ? [{ start: segment.start, end: start }] : []),
+      ...(end < segment.end ? [{ start: end, end: segment.end }] : []),
+    ];
+  });
+  return {
+    vertical: divisions.divisionsX.flatMap((position, index) => {
+      const boundary = index + 1;
+      const segments = divisions.excludedCells.reduce((current, cell) => {
+        const [row, column] = cell.split(':').map(Number);
+        return boundary === column || boundary === column + 1
+          ? subtract(current, yBounds[row], yBounds[row + 1]) : current;
+      }, [{ start: 0, end: 1 }]);
+      return segments.map((segment) => ({ position, ...segment }));
+    }),
+    horizontal: divisions.divisionsY.flatMap((position, index) => {
+      const boundary = index + 1;
+      const segments = divisions.excludedCells.reduce((current, cell) => {
+        const [row, column] = cell.split(':').map(Number);
+        return boundary === row || boundary === row + 1
+          ? subtract(current, xBounds[column], xBounds[column + 1]) : current;
+      }, [{ start: 0, end: 1 }]);
+      return segments.map((segment) => ({ position, ...segment }));
+    }),
+  };
+};
+
+const rotateTrainingSpacePoint = (point, centerX, centerY, degrees) => {
+  const radians = degrees * Math.PI / 180;
+  const x = point.x - centerX;
+  const y = point.y - centerY;
+  return {
+    x: centerX + x * Math.cos(radians) - y * Math.sin(radians),
+    y: centerY + x * Math.sin(radians) + y * Math.cos(radians),
+  };
+};
+
+export const getTrainingTaskPresetSpaceLocalPoint = (element, point) => rotateTrainingSpacePoint(
+  point,
+  Number(element.x) + Number(element.width) / 2,
+  Number(element.y) + Number(element.height) / 2,
+  -(Number(element.rotation) || 0),
+);
+
+export const setTrainingTaskPresetSpaceDivision = (element, axis, index, value) => {
+  const preset = getTrainingTaskSpacePreset(element?.presetKey);
+  if (!preset || !['x', 'y'].includes(axis)) return element;
+  const key = axis === 'x' ? 'divisionsX' : 'divisionsY';
+  const defaults = axis === 'x' ? preset.divisionsX : preset.divisionsY;
+  const positions = validDivisionPositions(element[key], defaults.length)
+    ? [...element[key]] : [...defaults];
+  if (!Number.isInteger(index) || index < 0 || index >= positions.length) return element;
+  const minimum = index === 0 ? .05 : positions[index - 1] + .05;
+  const maximum = index === positions.length - 1 ? .95 : positions[index + 1] - .05;
+  positions[index] = Math.max(minimum, Math.min(maximum, Number(value)));
+  return { ...element, [key]: positions };
+};
+
+export const getTrainingTaskPresetSpaceSubzones = (element) => {
+  const { divisionsX, divisionsY, excludedCells } = getTrainingTaskPresetSpaceDivisions(element);
+  if (element?.type !== 'preset_space') return [];
+  const xBounds = [0, ...divisionsX, 1];
+  const yBounds = [0, ...divisionsY, 1];
+  const x = Number(element.x);
+  const y = Number(element.y);
+  const width = Number(element.width);
+  const height = Number(element.height);
+  const centerX = x + width / 2;
+  const centerY = y + height / 2;
+  const rotation = Number(element.rotation) || 0;
+  const zones = [];
+  for (let row = 0; row < yBounds.length - 1; row += 1) {
+    for (let column = 0; column < xBounds.length - 1; column += 1) {
+      if (excludedCells.includes(`${row}:${column}`)) continue;
+      const zoneX = x + width * xBounds[column];
+      const zoneY = y + height * yBounds[row];
+      const zoneWidth = width * (xBounds[column + 1] - xBounds[column]);
+      const zoneHeight = height * (yBounds[row + 1] - yBounds[row]);
+      const polygon = [
+        { x: zoneX, y: zoneY },
+        { x: zoneX + zoneWidth, y: zoneY },
+        { x: zoneX + zoneWidth, y: zoneY + zoneHeight },
+        { x: zoneX, y: zoneY + zoneHeight },
+      ].map((point) => rotateTrainingSpacePoint(point, centerX, centerY, rotation));
+      zones.push({
+        id: `${element.id}:zone-${row + 1}-${column + 1}`,
+        row,
+        column,
+        x: zoneX,
+        y: zoneY,
+        width: zoneWidth,
+        height: zoneHeight,
+        area: zoneWidth * zoneHeight,
+        polygon,
+      });
+    }
+  }
+  return zones;
+};
+
+export const getTrainingTaskPresetSpaceMembership = (element, point) => {
+  if (element?.type !== 'preset_space' || !point) return { inside: false, zoneId: null };
+  const local = getTrainingTaskPresetSpaceLocalPoint(element, point);
+  const x = Number(element.x);
+  const y = Number(element.y);
+  const width = Number(element.width);
+  const height = Number(element.height);
+  if (local.x < x || local.x > x + width || local.y < y || local.y > y + height) {
+    return { inside: false, zoneId: null };
+  }
+  const zone = getTrainingTaskPresetSpaceSubzones(element).find((entry) => (
+    local.x >= entry.x && local.x <= entry.x + entry.width &&
+    local.y >= entry.y && local.y <= entry.y + entry.height
+  ));
+  return { inside: true, zoneId: zone?.id || null };
+};
+
 const materialLine = (x1, y1, x2, y2, stroke = 'primary', strokeWidth = 1.6) => ({
   type: 'line', x1, y1, x2, y2, stroke, strokeWidth,
 });
@@ -235,6 +433,24 @@ const participant = (id, fields) => ({
 
 export const createTrainingTaskBoardElement = (tool, createId = createDiagramElementId) => {
   const id = createId();
+  if (typeof tool === 'string' && tool.startsWith('preset-space:')) {
+    const preset = getTrainingTaskSpacePreset(tool.slice('preset-space:'.length));
+    if (!preset) throw new RangeError(`Espacio prediseñado desconocido: ${tool}`);
+    return {
+      id,
+      type: 'preset_space',
+      presetKey: preset.key,
+      x: 35,
+      y: 27,
+      width: 30,
+      height: 18,
+      divisionsX: [...preset.divisionsX],
+      divisionsY: [...preset.divisionsY],
+      rotation: 0,
+      colorKey: 'blue',
+      borderStyle: 'solid',
+    };
+  }
   if (typeof tool === 'string' && tool.startsWith('conditional:')) {
     const materialKey = tool.slice('conditional:'.length);
     const material = getTrainingConditionalMaterial(materialKey);
@@ -283,6 +499,13 @@ export const placeTrainingTaskBoardElement = (tool, point, createId = createDiag
     x: Math.max(0, Math.min(limit.width, finiteNumber(point?.x, element.x))),
     y: Math.max(0, Math.min(limit.height, finiteNumber(point?.y, element.y))),
   };
+  if (placed.type === 'preset_space') {
+    return moveTrainingBoardElement({
+      ...placed,
+      x: finiteNumber(point?.x, element.x) - placed.width / 2,
+      y: finiteNumber(point?.y, element.y) - placed.height / 2,
+    }, 0, 0, limit);
+  }
   return placed.type === 'conditional_material' ? moveTrainingBoardElement(placed, 0, 0, limit) : placed;
 };
 
@@ -315,7 +538,7 @@ export const getTrainingBoardColor = (element, fallback = 'blue') => {
 };
 
 export const getTrainingBoardElementLayer = (element) => {
-  if (element?.type === 'zone') return 1;
+  if (element?.type === 'zone' || element?.type === 'preset_space') return 1;
   if (['arrow', 'curved_arrow', 'dashed_arrow', 'double_arrow', 'line', 'dashed_line'].includes(element?.type)) return 2;
   if (['ball', 'cone', 'pole', 'mannequin', 'hoop', 'goal', 'mini_goal', 'block', 'conditional_material'].includes(element?.type)) return 3;
   if (['participant', 'player', 'opponent'].includes(element?.type)) return 4;
@@ -333,10 +556,15 @@ const finiteNumber = (value, fallback) => (
 
 const clampRange = (value, minimum, maximum) => Math.max(minimum, Math.min(maximum, value));
 
-export const rotateTrainingBoardElement = (element, step = 90) => ({
-  ...element,
-  rotation: ((finiteNumber(element?.rotation, 0) + finiteNumber(step, 90)) % 360 + 360) % 360,
-});
+export const rotateTrainingBoardElement = (element, step = 90, bounds = null) => {
+  const rotated = {
+    ...element,
+    rotation: ((finiteNumber(element?.rotation, 0) + finiteNumber(step, 90)) % 360 + 360) % 360,
+  };
+  return rotated.type === 'preset_space'
+    ? moveTrainingBoardElement(rotated, 0, 0, bounds)
+    : rotated;
+};
 
 export const moveTrainingBoardElement = (element, deltaX = 0, deltaY = 0, bounds = null) => {
   const limit = boardBounds(bounds);
@@ -365,6 +593,20 @@ export const moveTrainingBoardElement = (element, deltaX = 0, deltaY = 0, bounds
     const height = Math.max(4, finiteNumber(element.height, 12));
     return { ...element, x: clampRange(finiteNumber(element.x, 0) + dx, 0, limit.width - width), y: clampRange(finiteNumber(element.y, 0) + dy, 0, limit.height - height) };
   }
+  if (element?.type === 'preset_space') {
+    const width = Math.max(4, finiteNumber(element.width, 30));
+    const height = Math.max(4, finiteNumber(element.height, 18));
+    const radians = finiteNumber(element.rotation, 0) * Math.PI / 180;
+    const rotatedWidth = Math.abs(Math.cos(radians)) * width + Math.abs(Math.sin(radians)) * height;
+    const rotatedHeight = Math.abs(Math.sin(radians)) * width + Math.abs(Math.cos(radians)) * height;
+    const centerX = clampRange(finiteNumber(element.x, 0) + width / 2 + dx, rotatedWidth / 2, limit.width - rotatedWidth / 2);
+    const centerY = clampRange(finiteNumber(element.y, 0) + height / 2 + dy, rotatedHeight / 2, limit.height - rotatedHeight / 2);
+    return {
+      ...element,
+      x: centerX - width / 2,
+      y: centerY - height / 2,
+    };
+  }
   const goal = ['goal', 'mini_goal'].includes(element?.type);
   const conditional = element?.type === 'conditional_material';
   const quarterTurn = Math.abs(finiteNumber(element?.rotation, 0) % 180) === 90;
@@ -377,6 +619,25 @@ export const moveTrainingBoardElement = (element, deltaX = 0, deltaY = 0, bounds
     x: clampRange(finiteNumber(element?.x, 0) + dx, halfWidth, limit.width - halfWidth),
     y: clampRange(finiteNumber(element?.y, 0) + dy, halfHeight, limit.height - halfHeight),
   };
+};
+
+export const resizeTrainingTaskPresetSpace = (element, fields = {}, bounds = null) => {
+  if (element?.type !== 'preset_space') return element;
+  const limit = boardBounds(bounds);
+  const radians = finiteNumber(element.rotation, 0) * Math.PI / 180;
+  const cosine = Math.abs(Math.cos(radians));
+  const sine = Math.abs(Math.sin(radians));
+  const maxWidth = Math.min(
+    cosine ? limit.width / cosine : Infinity,
+    sine ? limit.height / sine : Infinity,
+  );
+  const maxHeight = Math.min(
+    sine ? limit.width / sine : Infinity,
+    cosine ? limit.height / cosine : Infinity,
+  );
+  const width = clampRange(finiteNumber(fields.width, finiteNumber(element.width, 30)), Math.min(4, maxWidth), maxWidth);
+  const height = clampRange(finiteNumber(fields.height, finiteNumber(element.height, 18)), Math.min(4, maxHeight), maxHeight);
+  return moveTrainingBoardElement({ ...element, width, height }, 0, 0, limit);
 };
 
 export const resizeTrainingBoardMaterial = (element, fields = {}) => {

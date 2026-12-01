@@ -5,6 +5,11 @@ import {
   getTrainingConditionalMaterial,
   getTrainingBoardColor,
   moveTrainingBoardElement,
+  getTrainingTaskPresetSpaceDivisions,
+  getTrainingTaskSpacePresetLines,
+  getTrainingTaskPresetSpaceLocalPoint,
+  resizeTrainingTaskPresetSpace,
+  setTrainingTaskPresetSpaceDivision,
   resizeTrainingBoardZone,
   sortTrainingBoardElements,
 } from '../../utils/trainingTaskBoardElements';
@@ -195,6 +200,23 @@ export default function TrainingTaskDiagramCanvas({ elements = [], pitchType = '
     if (drag.mode === 'end') return updateElement(drag.element.id, { x2: x(drag.origin.x2), y2: y(drag.origin.y2) });
     if (drag.mode === 'control') return updateElement(drag.element.id, { controlX: x(drag.origin.controlX), controlY: y(drag.origin.controlY) });
     if (drag.mode === 'resize') return updateElement(drag.element.id, resizeTrainingBoardZone(drag.origin, dx, dy, bounds));
+    if (drag.mode === 'resizeSpace') {
+      const local = getTrainingTaskPresetSpaceLocalPoint(drag.origin, point);
+      return updateElement(drag.element.id, resizeTrainingTaskPresetSpace(drag.origin, {
+        width: local.x - Number(drag.origin.x),
+        height: local.y - Number(drag.origin.y),
+      }, bounds));
+    }
+    if (drag.mode.startsWith('spaceDivisionX:') || drag.mode.startsWith('spaceDivisionY:')) {
+      const local = getTrainingTaskPresetSpaceLocalPoint(drag.origin, point);
+      const axis = drag.mode.startsWith('spaceDivisionX:') ? 'x' : 'y';
+      const index = Number(drag.mode.split(':')[1]);
+      const dimension = axis === 'x' ? Number(drag.origin.width) : Number(drag.origin.height);
+      const origin = axis === 'x' ? Number(drag.origin.x) : Number(drag.origin.y);
+      return updateElement(drag.element.id, setTrainingTaskPresetSpaceDivision(
+        drag.origin, axis, index, ((axis === 'x' ? local.x : local.y) - origin) / dimension,
+      ));
+    }
     const anchorX = TRACE_TYPES.has(drag.element.type) ? drag.origin.x1 : drag.origin.x;
     const anchorY = TRACE_TYPES.has(drag.element.type) ? drag.origin.y1 : drag.origin.y;
     const movementDx = snap ? snapValue(Number(anchorX) + dx, true, calibration) - Number(anchorX) : dx;
@@ -257,6 +279,30 @@ export default function TrainingTaskDiagramCanvas({ elements = [], pitchType = '
       const arrow = !['line', 'dashed_line'].includes(element.type);
       const dashed = ['dashed_arrow', 'dashed_line'].includes(element.type) || element.dashed;
       return <g key={element.id} className={readOnly ? '' : 'diagram-draggable'} onPointerDown={elementPointerDown}>{preview ? null : <path d={path} fill="none" stroke="transparent" strokeWidth="3.5" />}<path d={path} fill="none" stroke={color} strokeWidth={preview ? '.72' : '.55'} strokeDasharray={dashed ? '2 1.6' : undefined} markerEnd={arrow ? `url(#${markerId})` : undefined} pointerEvents="none" /></g>;
+    }
+    if (element.type === 'preset_space') {
+      const { vertical, horizontal } = getTrainingTaskSpacePresetLines(element);
+      const width = Number(element.width);
+      const height = Number(element.height);
+      const centerX = Number(element.x) + width / 2;
+      const centerY = Number(element.y) + height / 2;
+      const metricLabel = calibration?.showZoneDimensions
+        ? `${width.toFixed(1)} × ${height.toFixed(1)} m · ${(width * height).toFixed(1)} m²` : '';
+      return <g key={element.id} transform={`rotate(${Number(element.rotation) || 0} ${centerX} ${centerY})`}
+        onPointerDown={elementPointerDown} className={readOnly ? '' : 'diagram-draggable'}>
+        <rect x={element.x} y={element.y} width={width} height={height} fill="transparent"
+          stroke={color} strokeWidth=".42" strokeDasharray={element.borderStyle === 'dashed' ? '2 1.5' : undefined} />
+        {vertical.map((segment, index) => <line key={`x-${index}`} x1={Number(element.x) + width * segment.position}
+          y1={Number(element.y) + height * segment.start} x2={Number(element.x) + width * segment.position} y2={Number(element.y) + height * segment.end}
+          stroke={color} strokeWidth=".36" strokeDasharray={element.borderStyle === 'dashed' ? '2 1.5' : undefined} pointerEvents="none" />)}
+        {horizontal.map((segment, index) => <line key={`y-${index}`} x1={Number(element.x) + width * segment.start}
+          y1={Number(element.y) + height * segment.position} x2={Number(element.x) + width * segment.end}
+          y2={Number(element.y) + height * segment.position} stroke={color} strokeWidth=".36"
+          strokeDasharray={element.borderStyle === 'dashed' ? '2 1.5' : undefined} pointerEvents="none" />)}
+        {metricLabel ? <text x={centerX} y={centerY} textAnchor="middle" fontSize="1.8"
+          fontWeight="800" fill="#fff" paintOrder="stroke" stroke="#123522" strokeWidth=".45"
+          pointerEvents="none">{metricLabel}</text> : null}
+      </g>;
     }
     if (element.type === 'zone') {
       const metricLabel = calibration?.showZoneDimensions
@@ -326,7 +372,24 @@ export default function TrainingTaskDiagramCanvas({ elements = [], pitchType = '
     {draftPath ? <path d={draftPath} fill="none" stroke="#38bdf8" strokeWidth=".8" strokeDasharray="2 1.5" pointerEvents="none" /> : null}
     {draftZone ? <rect {...draftZone} fill="#38bdf8" fillOpacity=".14" stroke="#38bdf8" strokeWidth=".45" strokeDasharray="2 1.5" pointerEvents="none" /> : null}
     {adaptedSelected && !readOnly ? <g className="training-board-selection">
-      {TRACE_TYPES.has(adaptedSelected.type) ? <>{(() => { const control = getSetPieceCurveControlPoint(adaptedSelected); return <><TraceHandle x={adaptedSelected.x1} y={adaptedSelected.y1} onPointerDown={(event) => startDrag(event, selected, 'start')} /><TraceHandle x={adaptedSelected.x2} y={adaptedSelected.y2} onPointerDown={(event) => startDrag(event, selected, 'end')} />{adaptedSelected.type === 'curved_arrow' ? <TraceHandle x={control.x} y={control.y} filled onPointerDown={(event) => startDrag(event, selected, 'control')} /> : null}</>; })()}</> : adaptedSelected.type === 'zone' ? <><rect x={adaptedSelected.x - .45} y={adaptedSelected.y - .45} width={(adaptedSelected.width || 22) + .9} height={(adaptedSelected.height || 12) + .9} rx="1" fill="none" stroke="#38bdf8" strokeWidth=".45" pointerEvents="none" />{[[adaptedSelected.x, adaptedSelected.y], [Number(adaptedSelected.x) + Number(adaptedSelected.width || 22), adaptedSelected.y], [adaptedSelected.x, Number(adaptedSelected.y) + Number(adaptedSelected.height || 12)]].map(([x, y], index) => <rect key={index} x={Number(x) - .8} y={Number(y) - .8} width="1.6" height="1.6" rx=".3" fill="#fff" stroke="#38bdf8" strokeWidth=".3" pointerEvents="none" />)}<rect x={Number(adaptedSelected.x) + Number(adaptedSelected.width || 22) - 1.2} y={Number(adaptedSelected.y) + Number(adaptedSelected.height || 12) - 1.2} width="2.4" height="2.4" rx=".4" fill="#fff" stroke="#38bdf8" strokeWidth=".35" onPointerDown={(event) => startDrag(event, selected, 'resize')} /></> : adaptedSelected.type === 'conditional_material' ? <rect
+      {TRACE_TYPES.has(adaptedSelected.type) ? <>{(() => { const control = getSetPieceCurveControlPoint(adaptedSelected); return <><TraceHandle x={adaptedSelected.x1} y={adaptedSelected.y1} onPointerDown={(event) => startDrag(event, selected, 'start')} /><TraceHandle x={adaptedSelected.x2} y={adaptedSelected.y2} onPointerDown={(event) => startDrag(event, selected, 'end')} />{adaptedSelected.type === 'curved_arrow' ? <TraceHandle x={control.x} y={control.y} filled onPointerDown={(event) => startDrag(event, selected, 'control')} /> : null}</>; })()}</> : adaptedSelected.type === 'preset_space' ? <g transform={`rotate(${Number(adaptedSelected.rotation) || 0} ${Number(adaptedSelected.x) + Number(adaptedSelected.width) / 2} ${Number(adaptedSelected.y) + Number(adaptedSelected.height) / 2})`}>
+        <rect x={adaptedSelected.x - .5} y={adaptedSelected.y - .5} width={Number(adaptedSelected.width) + 1} height={Number(adaptedSelected.height) + 1} fill="none" stroke="#38bdf8" strokeWidth=".45" pointerEvents="none" />
+        {getTrainingTaskSpacePresetLines(adaptedSelected).vertical.map((segment, index) => {
+          const divisionIndex = getTrainingTaskPresetSpaceDivisions(adaptedSelected).divisionsX.indexOf(segment.position);
+          return <circle key={`x-${index}`} cx={Number(adaptedSelected.x) + Number(adaptedSelected.width) * segment.position}
+            cy={Number(adaptedSelected.y) + Number(adaptedSelected.height) * (segment.start + segment.end) / 2}
+            r="1.1" fill="#fff" stroke="#38bdf8" strokeWidth=".35"
+            onPointerDown={(event) => startDrag(event, selected, `spaceDivisionX:${divisionIndex}`)} />;
+        })}
+        {getTrainingTaskSpacePresetLines(adaptedSelected).horizontal.map((segment, index) => {
+          const divisionIndex = getTrainingTaskPresetSpaceDivisions(adaptedSelected).divisionsY.indexOf(segment.position);
+          return <circle key={`y-${index}`} cx={Number(adaptedSelected.x) + Number(adaptedSelected.width) * (segment.start + segment.end) / 2}
+            cy={Number(adaptedSelected.y) + Number(adaptedSelected.height) * segment.position}
+            r="1.1" fill="#fff" stroke="#38bdf8" strokeWidth=".35"
+            onPointerDown={(event) => startDrag(event, selected, `spaceDivisionY:${divisionIndex}`)} />;
+        })}
+        <rect x={Number(adaptedSelected.x) + Number(adaptedSelected.width) - 1.2} y={Number(adaptedSelected.y) + Number(adaptedSelected.height) - 1.2} width="2.4" height="2.4" rx=".4" fill="#fff" stroke="#38bdf8" strokeWidth=".35" onPointerDown={(event) => startDrag(event, selected, 'resizeSpace')} />
+      </g> : adaptedSelected.type === 'zone' ? <><rect x={adaptedSelected.x - .45} y={adaptedSelected.y - .45} width={(adaptedSelected.width || 22) + .9} height={(adaptedSelected.height || 12) + .9} rx="1" fill="none" stroke="#38bdf8" strokeWidth=".45" pointerEvents="none" />{[[adaptedSelected.x, adaptedSelected.y], [Number(adaptedSelected.x) + Number(adaptedSelected.width || 22), adaptedSelected.y], [adaptedSelected.x, Number(adaptedSelected.y) + Number(adaptedSelected.height || 12)]].map(([x, y], index) => <rect key={index} x={Number(x) - .8} y={Number(y) - .8} width="1.6" height="1.6" rx=".3" fill="#fff" stroke="#38bdf8" strokeWidth=".3" pointerEvents="none" />)}<rect x={Number(adaptedSelected.x) + Number(adaptedSelected.width || 22) - 1.2} y={Number(adaptedSelected.y) + Number(adaptedSelected.height || 12) - 1.2} width="2.4" height="2.4" rx=".4" fill="#fff" stroke="#38bdf8" strokeWidth=".35" onPointerDown={(event) => startDrag(event, selected, 'resize')} /></> : adaptedSelected.type === 'conditional_material' ? <rect
         x={adaptedSelected.x - (Number(adaptedSelected.width) || 10) / 2 - .45}
         y={adaptedSelected.y - (Number(adaptedSelected.height) || 8) / 2 - .45}
         width={(Number(adaptedSelected.width) || 10) + .9}

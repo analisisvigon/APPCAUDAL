@@ -4,6 +4,9 @@ import {
   adaptLegacyTrainingBoardElement,
   getTrainingConditionalMaterial,
   getTrainingBoardColor,
+  getTrainingTaskPresetSpaceSubzones,
+  getTrainingTaskSpacePreset,
+  getTrainingTaskSpacePresetLines,
   sortTrainingBoardElements,
 } from './trainingTaskBoardElements.js';
 import { readTrainingTaskEditorPayload } from './trainingTaskEditorPayload.js';
@@ -486,9 +489,78 @@ const addConditionalMaterial = (slide, board, element) => {
   });
 };
 
+const addPresetSpace = (slide, board, element) => {
+  const preset = getTrainingTaskSpacePreset(element.presetKey);
+  const name = preset?.label || 'Espacio prediseñado';
+  const color = toHex(getTrainingBoardColor(element).value);
+  const x = Number(element.x);
+  const y = Number(element.y);
+  const width = Number(element.width);
+  const height = Number(element.height);
+  const center = { x: x + width / 2, y: y + height / 2 };
+  const rotation = Number(element.rotation) || 0;
+  const toPoint = (localX, localY) => {
+    const rotated = rotatePoint({ x: x + localX, y: y + localY }, center, rotation);
+    return inchPoint(rotated.x, rotated.y, board);
+  };
+  const dashed = element.borderStyle === 'dashed';
+  const topLeft = inchPoint(x, y, board);
+  const shapeWidth = board.w * width / boardViewWidth(board);
+  const shapeHeight = board.h * height / boardViewHeight(board);
+  slide.addShape('rect', {
+    x: topLeft.x,
+    y: topLeft.y,
+    w: shapeWidth,
+    h: shapeHeight,
+    rotate: rotation,
+    fill: { color: 'FFFFFF', transparency: 100 },
+    line: { color, width: 1.4, dashType: dashed ? 'sysDash' : 'solid' },
+    objectName: `Pizarra - espacio prediseñado ${name}`,
+  });
+  const lines = getTrainingTaskSpacePresetLines(element);
+  lines.vertical.forEach((segment, index) => addBoardLine(
+    slide,
+    board,
+    toPoint(width * segment.position, height * segment.start),
+    toPoint(width * segment.position, height * segment.end),
+    { color, width: 1.2, dashType: dashed ? 'sysDash' : 'solid', name: `Pizarra - ${name} · división vertical ${index + 1}` },
+  ));
+  lines.horizontal.forEach((segment, index) => addBoardLine(
+    slide,
+    board,
+    toPoint(width * segment.start, height * segment.position),
+    toPoint(width * segment.end, height * segment.position),
+    { color, width: 1.2, dashType: dashed ? 'sysDash' : 'solid', name: `Pizarra - ${name} · división horizontal ${index + 1}` },
+  ));
+  const zones = getTrainingTaskPresetSpaceSubzones(element);
+  if (board.showZoneDimensions) {
+    const centerPoint = inchPoint(center.x, center.y, board);
+    slide.addText(`${width.toFixed(1)} × ${height.toFixed(1)} m · ${(width * height).toFixed(1)} m²`, {
+      x: centerPoint.x - shapeWidth * 0.4,
+      y: centerPoint.y - shapeHeight * 0.04,
+      w: Math.max(0.35, shapeWidth * 0.8),
+      h: Math.max(0.16, shapeHeight * 0.08),
+      rotate: rotation,
+      fontFace: FONT_FACE,
+      fontSize: 7,
+      bold: true,
+      color: 'FFFFFF',
+      align: 'center',
+      valign: 'mid',
+      margin: 0,
+      fit: 'shrink',
+      objectName: `Pizarra - dimensiones ${name} · ${zones.length} subzonas`,
+    });
+  }
+};
+
 const addBoardElement = (slide, board, rawElement, players) => {
   const element = adaptLegacyTrainingBoardElement(rawElement);
   const type = element.type;
+  if (type === 'preset_space') {
+    addPresetSpace(slide, board, element);
+    return;
+  }
   if (type === 'conditional_material') {
     addConditionalMaterial(slide, board, element);
     return;
