@@ -72,8 +72,10 @@ import {
 } from '../../utils/trainingTaskSpatial';
 import {
   calculateTrainingTaskConditionalProfile,
+  getTrainingTaskConditionalCoachView,
   getTrainingTaskConditionalProfilePanelLayout,
   getTrainingTaskConditionalProfilePanelPlacement,
+  TRAINING_TASK_CONDITIONAL_GOALS,
   TRAINING_TASK_CONDITIONAL_SOURCES,
 } from '../../utils/trainingTaskConditionalProfile';
 
@@ -83,11 +85,61 @@ const TRACE_TYPES = new Set(['arrow', 'curved_arrow', 'dashed_arrow', 'double_ar
 const ROTATABLE_TYPES = new Set(['pole', 'mannequin', 'goal', 'mini_goal', 'conditional_material', 'preset_space']);
 const COLOR_TYPES = new Set(['participant', 'player', 'opponent', 'cone', 'pole', 'mannequin', 'hoop', 'goal', 'mini_goal', 'conditional_material', 'preset_space', 'arrow', 'curved_arrow', 'dashed_arrow', 'double_arrow', 'line', 'dashed_line', 'zone', 'text']);
 
-function ConditionalProfileReservedPanel({ layout }) {
-  if (!layout) return null;
+function ConditionalProfileReservedPanel({
+  profile,
+  mode,
+  onModeChange,
+  goalKey,
+  onGoalChange,
+  coachView,
+  advancedLayout,
+}) {
+  if (!profile) return null;
+  const modes = [
+    { key: 'coach', label: 'Entrenador' },
+    { key: 'advanced', label: 'Avanzado' },
+  ];
   return <section className="mb-3 rounded-xl border border-amber-300/25 bg-amber-300/[0.06] p-3"
     aria-label="Perfil condicional del espacio seleccionado">
-    <h4 className="text-[11px] font-black uppercase tracking-wide text-amber-100">{layout.title.text}</h4>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h4 className="text-[11px] font-black uppercase tracking-wide text-amber-100">Perfil condicional</h4>
+      <div role="group" aria-label="Modo del perfil condicional" className="flex rounded-lg bg-black/25 p-0.5">
+        {modes.map((option) => <button key={option.key} type="button" aria-pressed={mode === option.key}
+          onClick={() => onModeChange(option.key)}
+          className={`rounded-md px-2.5 py-1.5 text-[11px] font-bold ${mode === option.key ? 'bg-amber-200 text-slate-950' : 'text-slate-300'}`}>
+          {option.label}
+        </button>)}
+      </div>
+    </div>
+    {mode === 'coach' ? <>
+      <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px]">
+        <dt className="text-slate-400">Dimensiones</dt><dd className="text-right font-bold text-white">{coachView.dimensions}</dd>
+        <dt className="text-slate-400">Jugadores</dt><dd className="text-right font-bold text-white">{coachView.playerCount}</dd>
+        <dt className="text-slate-400">Espacio por jugador</dt><dd className="text-right font-bold text-white">{coachView.spacePerPlayer}</dd>
+      </dl>
+      <p className="mt-2 text-[11px] leading-4 text-slate-300">{coachView.interpretation}</p>
+      <p className="mt-1 text-[10px] leading-4 text-slate-400">Orientación espacial; no predice la demanda de la tarea.</p>
+      <div role="group" aria-label="Objetivo de entrenamiento" className="mt-3 flex flex-wrap gap-1.5">
+        {TRAINING_TASK_CONDITIONAL_GOALS.map((goal) => <button key={goal.key} type="button"
+          aria-pressed={goalKey === goal.key}
+          onClick={() => onGoalChange(goalKey === goal.key ? '' : goal.key)}
+          className={`rounded-lg border px-2 py-1.5 text-[10px] font-bold ${goalKey === goal.key ? 'border-amber-200 bg-amber-200 text-slate-950' : 'border-white/10 bg-white/[0.05] text-slate-200'}`}>
+          {goal.label}
+        </button>)}
+      </div>
+      {coachView.goal ? <>
+        {coachView.recommendation ? <p className="mt-2 text-[11px] leading-4 text-amber-100">{coachView.recommendation}</p> : null}
+        {coachView.proposal ? <div className="mt-2 rounded-lg border border-white/10 bg-black/20 p-2">
+          <p className="text-[11px] font-bold leading-4 text-white">{coachView.proposal.text}</p>
+          {coachView.proposal.placementNote ? <p className="mt-1 text-[10px] leading-4 text-slate-400">{coachView.proposal.placementNote}</p> : null}
+        </div> : null}
+      </> : null}
+    </> : advancedLayout ? <ConditionalProfileAdvancedPanel layout={advancedLayout} /> : null}
+  </section>;
+}
+
+function ConditionalProfileAdvancedPanel({ layout }) {
+  return <>
     <p className="mt-1 text-[11px] font-bold text-amber-200">{layout.status.text}</p>
     <p className="mt-1 text-sm font-black text-white">{layout.eii.text}</p>
     <ul className="mt-2 grid gap-2">
@@ -103,10 +155,10 @@ function ConditionalProfileReservedPanel({ layout }) {
     <p className="mt-1 text-[11px] font-semibold text-slate-300">{layout.maximumSpeed.text}</p>
     {layout.recommendations.map((recommendation) => <p key={recommendation.text}
       className="mt-1 text-[11px] font-bold leading-4 text-amber-100">{recommendation.text}</p>)}
-  </section>;
+  </>;
 }
 
-function ElementProperties({ element, players = [], space = null, board = null, conditionalProfileLayout = null, onChange, onDuplicate, onDelete }) {
+function ElementProperties({ element, players = [], space = null, board = null, conditionalProfile = null, onChange, onDuplicate, onDelete }) {
   const participant = ['participant', 'player', 'opponent'].includes(element.type);
   const labelEditable = participant || ['zone', 'text', 'text_box'].includes(element.type);
   const selectedColor = getTrainingBoardColor(element, element.type === 'text' ? 'white' : 'blue').key;
@@ -125,7 +177,7 @@ function ElementProperties({ element, players = [], space = null, board = null, 
   const materialPosition = getTrainingTaskSpatialPosition(element, space);
   const metricLocale = getTrainingTaskMetricLocale();
   return <aside className="mt-2 w-full shrink-0 rounded-xl bg-[#071526]/90 p-3 xl:mt-0 xl:w-72" aria-label="Propiedades del elemento seleccionado">
-    <ConditionalProfileReservedPanel layout={conditionalProfileLayout} />
+    {conditionalProfile ? <ConditionalProfileReservedPanel {...conditionalProfile} /> : null}
     <div className="flex flex-wrap items-center justify-between gap-2"><div><p className="text-[9px] font-black uppercase tracking-[0.16em] text-caudal-electric">Elemento seleccionado</p><p className="mt-0.5 text-sm font-black capitalize text-white">{element.role || conditionalMaterial?.name || spacePreset?.label || element.type.replaceAll('_', ' ')}</p></div><div className="flex gap-1.5"><button type="button" disabled={!onDuplicate} onClick={onDuplicate} className={buttonClass}>Duplicar</button><button type="button" onClick={onDelete} className={`${buttonClass} text-red-200`}>Borrar</button></div></div>
     {realPlayer ? <div className="mt-3 flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.04] p-2">{realPlayer.display.image ? <img src={realPlayer.display.image} alt="" className="h-10 w-10 rounded-full object-cover" /> : null}<div className="min-w-0"><p className="truncate text-xs font-black text-white">{realPlayer.display.name}</p><p className="truncate text-[10px] text-slate-500">{realPlayer.display.number ? `#${realPlayer.display.number} · ` : ''}{realPlayer.display.specificPosition || realPlayer.display.position}{realPlayer.unavailable ? ' · no disponible' : ''}</p></div></div> : null}
     <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-1">
@@ -190,6 +242,8 @@ export default function TrainingTaskBoardEditor({ payload = {}, onPayloadChange 
   const [showInteractionIndicators, setShowInteractionIndicators] = useState(false);
   const [showSubzoneInteractionIndicators, setShowSubzoneInteractionIndicators] = useState(false);
   const [showConditionalProfile, setShowConditionalProfile] = useState(false);
+  const [conditionalProfileMode, setConditionalProfileMode] = useState('coach');
+  const [conditionalProfileGoal, setConditionalProfileGoal] = useState('');
   const [activeTool, setActiveTool] = useState('select');
   const [measurementStart, setMeasurementStart] = useState(null);
   const [temporaryMeasurement, setTemporaryMeasurement] = useState(null);
@@ -228,7 +282,7 @@ export default function TrainingTaskBoardEditor({ payload = {}, onPayloadChange 
       interactionSummary,
     })
     : null;
-  const conditionalProfileLayout = conditionalProfileSummary
+  const conditionalProfileLayout = conditionalProfileSummary && conditionalProfileMode === 'advanced'
     ? getTrainingTaskConditionalProfilePanelLayout(conditionalProfileSummary, bounds, getTrainingTaskMetricLocale())
     : null;
   const profileMetricLabelObstacles = conditionalProfileLayout && metricCalibration?.showZoneDimensions
@@ -262,8 +316,29 @@ export default function TrainingTaskBoardEditor({ payload = {}, onPayloadChange 
     : null;
   const conditionalProfileFallbackLayout = conditionalProfileLayout && !conditionalProfilePlacement?.clear
     ? conditionalProfileLayout : null;
-  const selectedConditionalProfile = conditionalProfileSummary
+  const conditionalProfileCoachView = conditionalProfileSummary
+    ? getTrainingTaskConditionalCoachView({
+      profile: conditionalProfileSummary,
+      goalKey: conditionalProfileGoal,
+      space: selectedView,
+      bounds,
+      coordinateScale: interactionMetricScale,
+      locale: getTrainingTaskMetricLocale(),
+    })
+    : null;
+  const selectedConditionalProfile = conditionalProfileSummary && conditionalProfileMode === 'advanced'
     ? { spaceId: selectedView.id, ...conditionalProfileSummary }
+    : null;
+  const conditionalProfileInspector = conditionalProfileSummary && conditionalProfileCoachView
+    ? {
+      profile: conditionalProfileSummary,
+      mode: conditionalProfileMode,
+      onModeChange: setConditionalProfileMode,
+      goalKey: conditionalProfileGoal,
+      onGoalChange: setConditionalProfileGoal,
+      coachView: conditionalProfileCoachView,
+      advancedLayout: conditionalProfileFallbackLayout,
+    }
     : null;
   const interactionToggle = (
     <button type="button" className={`${buttonClass} ${showInteractionIndicators ? 'bg-caudal-electric text-slate-950 hover:bg-caudal-electric/90' : ''}`}
@@ -591,7 +666,7 @@ export default function TrainingTaskBoardEditor({ payload = {}, onPayloadChange 
           />
           </div>
         </div>
-        {!readOnly && selectedView ? <div className={expanded ? 'max-h-[28dvh] min-h-0 overflow-y-auto lg:max-h-none lg:w-60 lg:shrink-0 xl:w-72' : viewportFit ? 'lg:min-h-0 lg:w-60 lg:shrink-0 lg:overflow-y-auto xl:w-72' : ''}><ElementProperties element={selectedView} players={players} space={space} board={scene.board} conditionalProfileLayout={conditionalProfileFallbackLayout} onChange={updateSelected} onDuplicate={selectedElement.playerRef ? null : duplicateSelected} onDelete={deleteSelected} /></div> : null}
+        {!readOnly && selectedView ? <div className={expanded ? 'max-h-[28dvh] min-h-0 overflow-y-auto lg:max-h-none lg:w-60 lg:shrink-0 xl:w-72' : viewportFit ? 'lg:min-h-0 lg:w-60 lg:shrink-0 lg:overflow-y-auto xl:w-72' : ''}><ElementProperties element={selectedView} players={players} space={space} board={scene.board} conditionalProfile={conditionalProfileInspector} onChange={updateSelected} onDuplicate={selectedElement.playerRef ? null : duplicateSelected} onDelete={deleteSelected} /></div> : null}
       </div> : null}
       {!readOnly ? <p className={`mt-2 text-right text-[10px] font-bold ${size.exceedsLimit ? 'text-red-200' : 'text-slate-600'}`}>{size.bytes.toLocaleString('es-ES')} / 262.144 bytes</p> : null}
     </section>

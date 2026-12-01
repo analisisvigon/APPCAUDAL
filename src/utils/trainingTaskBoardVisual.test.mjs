@@ -54,6 +54,11 @@ assert.match(editor, /aria-pressed=\{showSubzoneInteractionIndicators\}[\s\S]*?E
 assert.match(editor, /setShowSubzoneInteractionIndicators\(\(current\) => !current\)/, 'el interruptor por zonas cambia su propio estado');
 assert.match(editor, /aria-pressed=\{showConditionalProfile\}[\s\S]*?Perfil condicional/, 'el perfil condicional tiene un cuarto interruptor');
 assert.match(editor, /setShowConditionalProfile\(\(current\) => !current\)/, 'el perfil condicional conmuta de forma independiente');
+assert.match(editor, /useState\('coach'\)/, 'el perfil inicia en modo Entrenador');
+assert.match(editor, /aria-label="Modo del perfil condicional"/, 'el selector de modo está dentro del panel');
+assert.match(editor, /aria-label="Objetivo de entrenamiento"/, 'el objetivo es opcional y se elige con botones');
+assert.match(editor, /conditionalProfileMode === 'advanced'/, 'el modo avanzado conserva su panel en el lienzo');
+assert.match(editor, /TRAINING_TASK_CONDITIONAL_GOALS\.map/, 'Entrenador muestra objetivos sin añadir otro interruptor de barra');
 assert.match(editor, /TRAINING_TASK_CONDITIONAL_SOURCES\.map/, 'el icono informativo muestra las referencias científicas');
 assert.match(editor, /\(showInteractionIndicators \|\| showSubzoneInteractionIndicators \|\| showConditionalProfile\)/, 'los indicadores comparten el cálculo derivado sin acoplar los controles');
 assert.match(editor, /calculateTrainingTaskInteractionSummary/, 'el editor deriva los indicadores con el cálculo común existente');

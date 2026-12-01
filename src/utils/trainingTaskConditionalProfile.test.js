@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import {
   calculateTrainingTaskConditionalProfile,
+  getTrainingTaskConditionalCoachView,
   getTrainingTaskConditionalProfilePanelLayout,
   getTrainingTaskConditionalProfilePanelPlacement,
+  TRAINING_TASK_CONDITIONAL_GOALS,
   TRAINING_TASK_CONDITIONAL_REFERENCES,
   TRAINING_TASK_CONDITIONAL_SOURCES,
 } from './trainingTaskConditionalProfile.js';
@@ -170,6 +172,139 @@ const movedProfile = calculateTrainingTaskConditionalProfile({
   interactionSummary: movedSummary,
 });
 assert.equal(movedProfile.playerCount, 5, 'el perfil se recalcula al mover una ficha fuera del espacio');
+
+const coachGeneral = getTrainingTaskConditionalCoachView({
+  profile: possession,
+  space,
+  bounds: { width: 105, height: 60 },
+});
+assert.equal(coachGeneral.dimensions, '30 × 20 m');
+assert.equal(coachGeneral.playerCount, 6);
+assert.equal(coachGeneral.spacePerPlayer, '100 m²/jugador');
+assert.ok(coachGeneral.interpretation.includes('descripción geométrica'));
+assert.equal(coachGeneral.goal, null);
+assert.equal(coachGeneral.recommendation, '', 'sin objetivo seleccionado solo aparece la interpretación general');
+assert.equal(coachGeneral.proposal, null);
+assert.doesNotMatch(
+  `${coachGeneral.interpretation} ${coachGeneral.recommendation}`,
+  /\b(?:EII|HSR|VHSR)\b/,
+  'el modo entrenador evita siglas técnicas',
+);
+assert.equal(TRAINING_TASK_CONDITIONAL_GOALS.length, 4);
+assert.ok(getTrainingTaskConditionalCoachView({
+  profile: possession,
+  goalKey: 'short-play',
+  space,
+  bounds: { width: 105, height: 60 },
+}).recommendation.includes('aumenta jugadores'));
+assert.ok(getTrainingTaskConditionalCoachView({
+  profile: possession,
+  goalKey: 'mobility',
+  space,
+  bounds: { width: 105, height: 60 },
+}).recommendation.includes('orientación y las reglas'));
+
+const eightPlayerSpace = { id: 'eight-player-space', type: 'zone', x: 10, y: 15, width: 40, height: 30 };
+const eightPlayers = [
+  ...[12, 20, 30, 40].map((x, index) => player(`home-${index}`, x, 20, 'team-1')),
+  ...[12, 20, 30, 40].map((x, index) => player(`away-${index}`, x, 40, 'team-2')),
+];
+const eightPlayerProfile = profile(eightPlayers, { selectedSpace: eightPlayerSpace });
+const coachHighSpeed = getTrainingTaskConditionalCoachView({
+  profile: eightPlayerProfile,
+  goalKey: 'high-speed',
+  space: eightPlayerSpace,
+  bounds: { width: 105, height: 60 },
+});
+assert.equal(eightPlayerProfile.areaPerFieldPlayer, 150);
+assert.equal(coachHighSpeed.proposal.type, 'dimensions');
+assert.equal(coachHighSpeed.proposal.dimensions, '54 × 30 m', 'la propuesta alcanza aproximadamente 200 m² por jugador');
+assert.equal(coachHighSpeed.proposal.placementNote, '', 'la propuesta cabe sin cambiar la posición actual');
+assert.doesNotMatch(
+  `${coachHighSpeed.recommendation} ${coachHighSpeed.proposal.text}`,
+  /\b(?:EII|HSR|VHSR)\b/,
+);
+
+const coachSprint = getTrainingTaskConditionalCoachView({
+  profile: eightPlayerProfile,
+  goalKey: 'sprint',
+  space: eightPlayerSpace,
+  bounds: { width: 105, height: 60 },
+});
+assert.equal(coachSprint.proposal.dimensions, '98 × 30 m');
+assert.ok(coachSprint.proposal.dimensions, 'las propuestas de sprint superan estrictamente los 365 m² por jugador');
+
+const compactTerrain = { id: 'compact-terrain', type: 'zone', x: 0, y: 0, width: 20, height: 20 };
+const compactPlayers = [
+  ...[2, 6, 10, 14].map((x, index) => player(`compact-home-${index}`, x, 5, 'team-1')),
+  ...[2, 6, 10, 14].map((x, index) => player(`compact-away-${index}`, x, 15, 'team-2')),
+];
+const compactProfile = profile(compactPlayers, { selectedSpace: compactTerrain });
+const constrainedProposal = getTrainingTaskConditionalCoachView({
+  profile: compactProfile,
+  goalKey: 'high-speed',
+  space: compactTerrain,
+  bounds: { width: 50, height: 25 },
+});
+assert.equal(constrainedProposal.proposal.type, 'player-count');
+assert.ok(constrainedProposal.proposal.text.includes('5 o menos jugadores de campo'));
+assert.match(constrainedProposal.proposal.dimensions, /^50 × 20 m$/);
+const rotatedConstrainedProposal = getTrainingTaskConditionalCoachView({
+  profile: compactProfile,
+  goalKey: 'high-speed',
+  space: { ...compactTerrain, type: 'preset_space', x: 15, y: 2.5, rotation: 90 },
+  bounds: { width: 50, height: 25 },
+});
+assert.equal(rotatedConstrainedProposal.proposal.type, 'player-count');
+assert.match(rotatedConstrainedProposal.proposal.dimensions, /^25 × 20 m$/);
+
+const compatibleWideSpace = { ...space, width: 105, height: 24 };
+const compatibleWideProfile = profile(possessionPlayers, { selectedSpace: compatibleWideSpace });
+const alreadyReachedView = getTrainingTaskConditionalCoachView({
+  profile: compatibleWideProfile,
+  goalKey: 'high-speed',
+  space: compatibleWideSpace,
+  bounds: { width: 105, height: 60 },
+});
+assert.equal(alreadyReachedView.proposal.type, 'already-reached');
+assert.doesNotMatch(alreadyReachedView.recommendation, /ampliar|más espacio/);
+
+const unknownCoach = getTrainingTaskConditionalCoachView({
+  profile: unknownType,
+  goalKey: 'high-speed',
+  space,
+  bounds: { width: 105, height: 60 },
+});
+assert.equal(unknownCoach.proposal.type, 'unavailable', 'los formatos desconocidos no producen propuestas científicas');
+assert.match(unknownCoach.recommendation, /no se confirma una referencia aplicable/i);
+const noPlayerCoach = getTrainingTaskConditionalCoachView({
+  profile: noPlayers,
+  goalKey: 'sprint',
+  space,
+  bounds: { width: 105, height: 60 },
+});
+assert.equal(noPlayerCoach.spacePerPlayer, '—');
+assert.match(getTrainingTaskConditionalCoachView({
+  profile: noPlayers,
+  goalKey: 'short-play',
+  space,
+  bounds: { width: 105, height: 60 },
+}).recommendation, /coloca jugadores/i);
+
+const narrowTerrain = { id: 'narrow-terrain', type: 'zone', x: 0, y: 0, width: 8, height: 14 };
+const narrowPlayers = [
+  ...[1, 3, 5, 7].map((x, index) => player(`narrow-home-${index}`, x, 3, 'team-1')),
+  ...[1, 3, 5, 7].map((x, index) => player(`narrow-away-${index}`, x, 11, 'team-2')),
+];
+const narrowProfile = profile(narrowPlayers, { selectedSpace: narrowTerrain });
+const complementaryProposal = getTrainingTaskConditionalCoachView({
+  profile: narrowProfile,
+  goalKey: 'sprint',
+  space: narrowTerrain,
+  bounds: { width: 20, height: 15 },
+});
+assert.equal(complementaryProposal.proposal.type, 'complementary-task');
+assert.match(complementaryProposal.proposal.text, /carreras lineales con recorridos amplios/);
 
 const compatibleLayout = getTrainingTaskConditionalProfilePanelLayout(possession, { width: 105, height: 60 }, 'es-ES');
 assert.equal(compatibleLayout.title.text, 'PERFIL CONDICIONAL');
