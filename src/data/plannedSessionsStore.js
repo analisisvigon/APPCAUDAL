@@ -218,9 +218,9 @@ export const loadPlayerRealizedTrainingStats = async (client, playerId, clubTeam
   return { ready: true, summary: summarizePlayerRealizedTraining(rows) };
 };
 
-export const loadPlayerSessionAvailability = async (client, playerId, clubTeamSeasonId, beforeDate) => {
+export const loadPlayerSessionAvailability = async (client, playerId, clubTeamSeasonId, throughDate) => {
   if (!playerId || !clubTeamSeasonId) return summarizePlayerSessionAvailability();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(beforeDate || '')) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(throughDate || '')) {
     throw new Error('La fecha de corte del resumen de entrenamientos no es válida.');
   }
 
@@ -228,13 +228,13 @@ export const loadPlayerSessionAvailability = async (client, playerId, clubTeamSe
     .select(`id,session_date,planning_state${SESSION_RETIREMENT_BACKEND_VERIFIED ? ',cancelled_at,retired_at' : ''}`)
     .eq('club_team_season_id', clubTeamSeasonId)
     .eq('planning_state', 'confirmed')
-    .lt('session_date', beforeDate);
+    .lte('session_date', throughDate);
   if (SESSION_RETIREMENT_BACKEND_VERIFIED) {
     sessionsQuery = sessionsQuery.is('cancelled_at', null).is('retired_at', null);
   }
   const sessions = unwrap(await sessionsQuery) || [];
   const eligibleSessions = sessions.filter((row) => row.id && row.planning_state === 'confirmed' &&
-    row.session_date < beforeDate &&
+    row.session_date <= throughDate &&
     (!SESSION_RETIREMENT_BACKEND_VERIFIED || (!row.cancelled_at && !row.retired_at)));
   if (!eligibleSessions.length) return summarizePlayerSessionAvailability();
 

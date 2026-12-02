@@ -75,6 +75,7 @@ import {
   SESSION_RETIREMENT_BACKEND_VERIFIED,
 } from './data/plannedSessionsStore.js';
 import { resolvePlannedSessionPlayerId } from './utils/plannedSessionPlayers.js';
+import { getLocalSessionDateKey } from './utils/playerSessionAvailability.js';
 import SetPieceResponsibilityPanel, { SetPieceResponsibilityBadge } from './components/tactical/SetPieceResponsibilityPanel';
 import PlayerNumberName from './components/player/PlayerNumberName';
 import { getPlayerAvatarSource } from './utils/playerAvatarPresentation';
@@ -23540,8 +23541,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
     }
 
     let isCurrent = true;
-    const now = new Date();
-    const beforeDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const throughDate = getLocalSessionDateKey();
     const clubTeamSeasonId = rosterAccess.context?.id || '';
     setPlayerSessionAvailability(null);
     setPlayerSessionAvailabilityError('');
@@ -23551,7 +23551,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
       return undefined;
     }
     setPlayerSessionAvailabilityLoading(true);
-    loadPlayerSessionAvailability(supabase, selectedPlannedSessionPlayerId, clubTeamSeasonId, beforeDate)
+    loadPlayerSessionAvailability(supabase, selectedPlannedSessionPlayerId, clubTeamSeasonId, throughDate)
       .then((summary) => {
         if (isCurrent) setPlayerSessionAvailability(summary);
       })
@@ -23577,8 +23577,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
     }
 
     let isCurrent = true;
-    const now = new Date();
-    const throughDate = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const throughDate = getLocalSessionDateKey();
     setPlayerRealizedTraining(null);
     setPlayerRealizedTrainingError('');
     if (!selectedPlannedSessionPlayerId) {

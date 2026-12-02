@@ -1,5 +1,13 @@
 import assert from 'node:assert/strict';
-import { summarizePlayerSessionAvailability } from './playerSessionAvailability.js';
+import {
+  getLocalSessionDateKey,
+  summarizePlayerSessionAvailability,
+} from './playerSessionAvailability.js';
+
+assert.equal(getLocalSessionDateKey(new Date(2026, 11, 2, 23, 59, 59)), '2026-12-02',
+  'la fecha de sesión sigue el día local sin convertir fechas de solo día a UTC');
+assert.equal(getLocalSessionDateKey(new Date(2026, 11, 3, 0, 0, 0)), '2026-12-03',
+  'el corte local cambia al llegar a la medianoche');
 
 const rosterRows = [
   { session_id: 'available-session' },

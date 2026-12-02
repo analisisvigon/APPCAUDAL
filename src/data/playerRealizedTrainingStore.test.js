@@ -5,6 +5,7 @@ import {
   confirmPlannedSessionRealization,
   loadPlannedSessionRealization,
   loadPlayerRealizedTrainingStats,
+  loadPlayerSessionAvailability,
 } from './plannedSessionsStore.js';
 
 const rpcCalls = [];
@@ -17,16 +18,21 @@ let confirmError = null;
 class Query {
   constructor(table) {
     this.table = table;
+    this.filters = [];
   }
   select(columns) { queryCalls.push([this.table, 'select', columns]); return this; }
-  eq(column, value) { queryCalls.push([this.table, 'eq', column, value]); return this; }
-  lte(column, value) { queryCalls.push([this.table, 'lte', column, value]); return this; }
-  is(column, value) { queryCalls.push([this.table, 'is', column, value]); return this; }
-  in(column, values) { queryCalls.push([this.table, 'in', column, values]); return this; }
-  maybeSingle() {
-    return Promise.resolve({ data: tableRows[this.table]?.[0] || null, error: tableErrors[this.table] || null });
+  eq(column, value) { queryCalls.push([this.table, 'eq', column, value]); this.filters.push((row) => row[column] === value); return this; }
+  lt(column, value) { queryCalls.push([this.table, 'lt', column, value]); this.filters.push((row) => row[column] < value); return this; }
+  lte(column, value) { queryCalls.push([this.table, 'lte', column, value]); this.filters.push((row) => row[column] <= value); return this; }
+  is(column, value) { queryCalls.push([this.table, 'is', column, value]); this.filters.push((row) => row[column] === value); return this; }
+  in(column, values) { queryCalls.push([this.table, 'in', column, values]); this.filters.push((row) => values.includes(row[column])); return this; }
+  filteredRows() {
+    return (tableRows[this.table] || []).filter((row) => this.filters.every((filter) => filter(row)));
   }
-  then(resolve) { resolve({ data: tableRows[this.table] || [], error: tableErrors[this.table] || null }); }
+  maybeSingle() {
+    return Promise.resolve({ data: this.filteredRows()[0] || null, error: tableErrors[this.table] || null });
+  }
+  then(resolve) { resolve({ data: this.filteredRows(), error: tableErrors[this.table] || null }); }
 }
 
 const client = {
@@ -101,12 +107,17 @@ await assert.rejects(loadPlannedSessionRealization(client, 'session-a'), /no coi
 
 tableRows = {
   planned_training_sessions: [
-    { id: 'session-a' }, { id: 'session-a' }, { id: 'session-b' },
+    { id: 'session-a', club_team_season_id: 'cts-a', planning_state: 'confirmed',
+      session_date: '2026-03-10', cancelled_at: null, retired_at: null },
+    { id: 'session-a', club_team_season_id: 'cts-a', planning_state: 'confirmed',
+      session_date: '2026-03-10', cancelled_at: null, retired_at: null },
+    { id: 'session-b', club_team_season_id: 'cts-a', planning_state: 'confirmed',
+      session_date: '2026-03-10', cancelled_at: null, retired_at: null },
   ],
   planned_session_realized_player_statuses: [
-    { session_id: 'session-a', status: 'available' },
-    { session_id: 'session-b', status: 'adapted' },
-    { session_id: 'session-b', status: 'adapted' },
+    { session_id: 'session-a', player_id: 'player-a', status: 'available' },
+    { session_id: 'session-b', player_id: 'player-a', status: 'adapted' },
+    { session_id: 'session-b', player_id: 'player-a', status: 'adapted' },
   ],
 };
 queryCalls.length = 0;
@@ -127,6 +138,96 @@ assert.ok(queryCalls.some((call) => call[0] === 'planned_session_realized_player
   call[1] === 'eq' && call[2] === 'player_id' && call[3] === 'player-a'));
 assert.ok(!queryCalls.some((call) => call[0] === 'planned_session_realized_guest_snapshots_v1'),
   'los invitados nunca se incorporan a las estadísticas individuales de Plantilla');
+
+const today = '2026-12-02';
+tableRows = {
+  planned_training_sessions: [
+    ...['2026-11-28', '2026-11-29', '2026-11-30', '2026-12-01'].map((session_date, index) => ({
+      id: `past-${index + 1}`, club_team_season_id: 'cts-a', planning_state: 'confirmed',
+      session_date, cancelled_at: null, retired_at: null,
+    })),
+    { id: 'today-realized', club_team_season_id: 'cts-a', planning_state: 'confirmed',
+      session_date: today, cancelled_at: null, retired_at: null },
+    { id: 'today-planned', club_team_season_id: 'cts-a', planning_state: 'confirmed',
+      session_date: today, cancelled_at: null, retired_at: null },
+    { id: 'future-realized', club_team_season_id: 'cts-a', planning_state: 'confirmed',
+      session_date: '2026-12-03', cancelled_at: null, retired_at: null },
+    { id: 'today-draft', club_team_season_id: 'cts-a', planning_state: 'draft',
+      session_date: today, cancelled_at: null, retired_at: null },
+    { id: 'other-cts-today', club_team_season_id: 'cts-other', planning_state: 'confirmed',
+      session_date: today, cancelled_at: null, retired_at: null },
+    { id: 'today-cancelled', club_team_season_id: 'cts-a', planning_state: 'confirmed',
+      session_date: today, cancelled_at: '2026-12-02T10:00:00Z', retired_at: null },
+    { id: 'today-retired', club_team_season_id: 'cts-a', planning_state: 'confirmed',
+      session_date: today, cancelled_at: null, retired_at: '2026-12-02T10:00:00Z' },
+  ],
+  planned_session_realized_player_statuses: [
+    ...['past-1', 'past-2', 'past-3', 'past-4', 'today-realized'].map((session_id, index) => ({
+      session_id,
+      player_id: 'player-a',
+      status: index === 4 ? 'adapted' : 'available',
+    })),
+    { session_id: 'today-cancelled', player_id: 'player-a', status: 'available' },
+    { session_id: 'today-retired', player_id: 'player-a', status: 'available' },
+  ],
+  planned_session_player_roster: [
+    ...['past-1', 'past-2', 'past-3', 'past-4', 'today-realized', 'today-planned']
+      .map((session_id) => ({ session_id, player_id: 'player-a' })),
+  ],
+  planned_session_player_availability: [
+    ...['past-1', 'past-2', 'past-3', 'past-4', 'today-realized', 'today-planned']
+      .map((session_id) => ({ session_id, player_id: 'player-a', status: 'available' })),
+  ],
+};
+queryCalls.length = 0;
+const fiveRealized = await loadPlayerRealizedTrainingStats(client, 'player-a', 'cts-a', today);
+assert.equal(fiveRealized.summary.total, 5, 'cuatro sesiones previas y una realizada hoy cuentan como cinco');
+assert.equal(fiveRealized.summary.completed, 5);
+assert.equal(fiveRealized.summary.states.find(({ key }) => key === 'adapted').count, 1);
+assert.ok(queryCalls.some((call) => call[0] === 'planned_training_sessions' &&
+  call[1] === 'lte' && call[2] === 'session_date' && call[3] === today),
+'el corte de realizadas incluye el día actual');
+const fourRealized = await loadPlayerRealizedTrainingStats(client, 'player-a', 'cts-a', '2026-12-01');
+assert.equal(fourRealized.summary.total, 4,
+  'una sesión de hoy solamente planificada no se contabiliza como realizada antes de hoy');
+const originalRealizedRows = tableRows.planned_session_realized_player_statuses;
+tableRows.planned_session_realized_player_statuses = originalRealizedRows
+  .filter(({ session_id }) => session_id !== 'today-realized');
+const onlyFourPrevious = await loadPlayerRealizedTrainingStats(client, 'player-a', 'cts-a', today);
+assert.equal(onlyFourPrevious.summary.total, 4,
+  'cuatro realizadas y una planificada hoy siguen siendo cuatro realizadas');
+tableRows.planned_session_realized_player_statuses = originalRealizedRows;
+
+tableRows.planned_training_sessions.push({
+  id: 'today-second-realized', club_team_season_id: 'cts-a', planning_state: 'confirmed',
+  session_date: today, cancelled_at: null, retired_at: null,
+});
+tableRows.planned_session_realized_player_statuses.push({
+  session_id: 'today-second-realized', player_id: 'player-a', status: 'available',
+});
+const twoSameDay = await loadPlayerRealizedTrainingStats(client, 'player-a', 'cts-a', today);
+assert.equal(twoSameDay.summary.total, 6, 'dos sesiones realizadas en una misma fecha se cuentan por separado');
+tableRows.planned_training_sessions.pop();
+tableRows.planned_session_realized_player_statuses.pop();
+
+const correctedRows = [...tableRows.planned_session_realized_player_statuses];
+tableRows.planned_session_realized_player_statuses = correctedRows.map((row) =>
+  row.session_id === 'today-realized' ? { ...row, status: 'injured' } : row);
+const corrected = await loadPlayerRealizedTrainingStats(client, 'player-a', 'cts-a', today);
+assert.equal(corrected.summary.total, 5, 'una corrección mantiene la sesión realizada');
+assert.equal(corrected.summary.completed, 4, 'una corrección de estado actualiza participación');
+assert.equal(corrected.summary.states.find(({ key }) => key === 'injured').count, 1);
+tableRows.planned_session_realized_player_statuses = correctedRows;
+
+queryCalls.length = 0;
+const availability = await loadPlayerSessionAvailability(client, 'player-a', 'cts-a', today);
+assert.equal(availability.total, 6, 'la disponibilidad planificada incluye las sesiones confirmadas hasta hoy');
+assert.ok(queryCalls.some((call) => call[0] === 'planned_training_sessions' &&
+  call[1] === 'lte' && call[2] === 'session_date' && call[3] === today),
+'la consulta de disponibilidad incluye hoy, pero nunca fechas futuras');
+assert.ok(queryCalls.some((call) => call[0] === 'planned_training_sessions' &&
+  call[1] === 'eq' && call[2] === 'club_team_season_id' && call[3] === 'cts-a'),
+'los filtros mantienen aislado el equipo y temporada activos');
 
 tableRows.planned_training_sessions = [];
 const empty = await loadPlayerRealizedTrainingStats(client, 'player-a', 'cts-a', '2026-03-10');

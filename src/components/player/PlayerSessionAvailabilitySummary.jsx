@@ -14,7 +14,7 @@ export default function PlayerSessionAvailabilitySummary({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h3 className="text-sm font-black uppercase tracking-[0.16em] text-white">Disponibilidad en sesiones</h3>
-          <p className="mt-1 text-xs text-slate-400">Estados guardados en sesiones confirmadas anteriores a hoy del equipo y temporada activos; no confirma asistencia efectiva.</p>
+          <p className="mt-1 text-xs text-slate-400">Disponibilidad planificada en sesiones confirmadas hasta hoy del equipo y temporada activos; no confirma que la sesión se haya realizado ni la asistencia efectiva.</p>
         </div>
         {summary ? (
           <span className="rounded-xl border border-white/10 bg-white/[0.05] px-3 py-1.5 text-xs font-bold text-slate-300">

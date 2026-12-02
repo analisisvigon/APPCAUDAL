@@ -8,6 +8,10 @@ export const PLAYER_SESSION_AVAILABILITY_COLORS = {
   first_team: '#60a5fa',
 };
 
+export const getLocalSessionDateKey = (date = new Date()) => (
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+);
+
 export const summarizePlayerSessionAvailability = (rosterRows = [], availabilityRows = []) => {
   const sessionIds = new Set(rosterRows.map((row) => row.session_id).filter(Boolean));
   const statusBySession = new Map();
