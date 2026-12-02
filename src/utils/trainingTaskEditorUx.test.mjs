@@ -11,6 +11,13 @@ for (const section of ['Información', 'Organización', 'Contenido', 'Diseño', 
   assert.match(sectionSource, new RegExp(`'${section}'`), `la navegación incluye ${section}`);
 }
 assert.match(sectionSource, /grid-cols-2[\s\S]*sm:grid-cols-3[\s\S]*xl:grid-cols-6/, 'la navegación evita scroll horizontal y adapta sus columnas');
+const organizationSource = sectionSource.slice(
+  sectionSource.indexOf('<SectionHeading eyebrow="2 · Organización"'),
+  sectionSource.indexOf('<TaskSectionPanel active={activeSection} section="content"'),
+);
+assert.ok(organizationSource.indexOf('label="Largo (m)"') < organizationSource.indexOf('label="Ancho (m)"'), 'Largo aparece antes que Ancho');
+assert.match(organizationSource, /grid gap-3 sm:grid-cols-2 xl:grid-cols-4/, 'la fila de dimensiones conserva la cuadrícula responsive del formulario');
+assert.equal((organizationSource.match(/className=\{inputClass\}/g) || []).length, 5, 'series, duración y las dos dimensiones conservan la misma altura y ancho de control');
 assert.match(sectionSource, /role="tab" aria-selected=\{active === key\} aria-controls=/, 'cada apartado expone estado y relación accesibles');
 assert.match(sectionSource, /role="tabpanel" aria-labelledby=/, 'el contenido activo está asociado a su control');
 
