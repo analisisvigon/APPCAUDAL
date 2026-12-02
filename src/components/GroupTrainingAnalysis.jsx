@@ -77,12 +77,12 @@ function MicrocycleChart({ rows }) {
   </div>;
 }
 
-function DistributionDonut({ title, rows, total, colorFor }) {
+function DistributionDonut({ title, rows, total, colorFor, emptyMessage }) {
   const visible = rows.filter(row => row.count > 0).sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
   let offset = 0;
   return <section className="min-w-0 rounded-xl border border-white/[0.08] bg-slate-950/20 p-3 sm:p-4">
     <h4 className="text-sm font-bold text-white">{title}</h4>
-    {!total || !visible.length ? <p className="mt-4 text-sm text-slate-400">No hay datos para representar en esta distribución.</p> : <div className="mt-3 grid items-center gap-4 sm:grid-cols-[145px_1fr]">
+    {!total || !visible.length ? <p className="mt-4 text-sm text-slate-400">{emptyMessage}</p> : <div className="mt-3 grid items-center gap-4 sm:grid-cols-[145px_1fr]">
       <div className="mx-auto w-36">
         <svg viewBox="0 0 100 100" role="img" aria-label={`Distribución de ${title.toLowerCase()}`}>
           <circle cx="50" cy="50" r="36" fill="none" stroke="rgba(148,163,184,0.12)" strokeWidth="15" />
@@ -113,15 +113,17 @@ function DistributionDonut({ title, rows, total, colorFor }) {
   </section>;
 }
 
-function TaskTypesPanel({ rows, total, quality, freeActivities, unclassifiedActivities, client, ctsId, canWrite, permissionError, onSaved }) {
+function TaskTypesPanel({
+  rows, total, quality, freeActivities, unclassifiedActivities, client, ctsId,
+  canWrite, permissionError, onSaved, classifying, onToggleClassification, onShowUnclassified,
+}) {
   const [metric, setMetric] = useState('count');
-  const [classifying, setClassifying] = useState(false);
   const sorted = [...rows].sort((a, b) => b[metric] - a[metric] || a.label.localeCompare(b.label));
   const maximum = Math.max(1, ...sorted.map(row => row[metric]));
   const classifiedCount = Math.max(0, total - quality.missingType);
   const readOnlyUnclassified = unclassifiedActivities.filter(item => item.readOnly);
 
-  return <section className={panel}>
+  return <section id="unclassified-activities" className={panel}>
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div>
         <h3 className="text-lg font-black">Tipologías de tareas</h3>
@@ -136,7 +138,7 @@ function TaskTypesPanel({ rows, total, quality, freeActivities, unclassifiedActi
             className={`rounded-lg px-3 py-2 text-xs font-bold ${metric === value ? 'bg-caudal-electric text-slate-950' : 'text-slate-300 hover:bg-white/10'}`}
             onClick={() => setMetric(value)}>{label}</button>)}
         </div>
-        <button type="button" aria-expanded={classifying} onClick={() => setClassifying(value => !value)}
+        <button type="button" aria-expanded={classifying} onClick={onToggleClassification}
           className="min-h-10 rounded-xl border border-white/15 px-3 py-2 text-xs font-bold text-slate-200 hover:bg-white/10">
           {classifying ? 'Cerrar clasificación' : 'Clasificar actividades'}
         </button>
@@ -176,18 +178,28 @@ function TaskTypesPanel({ rows, total, quality, freeActivities, unclassifiedActi
     {quality.missingType > 0 && <div className="mt-4 rounded-xl border border-amber-300/20 bg-amber-300/[0.07] p-3 text-xs text-amber-100">
       <p className="font-bold">{quality.missingType} {quality.missingType === 1 ? 'actividad sin tipología válida' : 'actividades sin tipología válida'} · {number(quality.unclassifiedMinutes)} min asociados.</p>
       <p className="mt-1 text-amber-100/80">No se incluyen en el ranking hasta que tengan una tipología válida.{quality.unclassifiedUnknownMinutes ? ` Minutos indeterminados en ${quality.unclassifiedUnknownMinutes} actividades.` : ''}</p>
+      <button type="button" onClick={onShowUnclassified} className="mt-2 rounded-lg border border-amber-100/40 px-3 py-2 font-bold hover:bg-amber-100/10">
+        Ver y corregir actividades
+      </button>
     </div>}
 
     {classifying && <div className="mt-4 border-t border-white/10 pt-4">
       {permissionError && <p role="alert" className="mb-3 text-sm text-red-200">{permissionError}</p>}
-      <FreeActivityClassificationList activities={freeActivities} client={client} ctsId={ctsId} canWrite={canWrite} onSaved={onSaved} />
+      {freeActivities.length > 0 && <FreeActivityClassificationList activities={freeActivities} client={client} ctsId={ctsId} canWrite={canWrite} onSaved={onSaved} />}
+      {!canWrite && <p className="mb-3 rounded-lg border border-amber-300/20 bg-amber-300/[0.06] p-3 text-xs text-amber-100">Consulta de solo lectura: la clasificación requiere permiso vigente y una temporada abierta.</p>}
       {readOnlyUnclassified.length > 0 && <div className="mt-3 rounded-xl border border-white/10 bg-slate-950/20 p-3">
         <h4 className="text-sm font-bold">Actividades históricas sin tipología válida</h4>
-        <p className="mt-1 text-xs text-slate-400">Se muestran para localizar los registros. Sus snapshots no son editables desde el mecanismo actual de clasificación.</p>
+        <p className="mt-1 text-xs text-slate-400">Se muestran para localizar los registros. Sus snapshots no son editables desde el mecanismo actual. Corregirlos requeriría un registro de correcciones separado y auditable, sin reescribir el snapshot.</p>
         <ul className="mt-2 space-y-2 text-xs text-slate-300">
-          {readOnlyUnclassified.map(item => <li key={`${item.sessionId}:${item.id}`} className="rounded-lg bg-white/[0.03] px-3 py-2">
-            <span className="font-semibold">{item.displayName}</span>
-            <span className="text-slate-400"> · {item.date} · {item.mc == null ? 'Sin MC' : `MC ${item.mc}`} · {item.typeLabel}</span>
+          {readOnlyUnclassified.map(item => <li key={`${item.sessionId}:${item.id}`}>
+            <details className="rounded-lg bg-white/[0.03] px-3 py-2">
+              <summary className="cursor-pointer font-semibold">{item.date} · {item.sessionNumber == null ? 'Sesión sin número' : `Sesión n.º ${item.sessionNumber}`} · {item.displayName}</summary>
+              <div className="mt-2 space-y-1 text-slate-400">
+                <p>Duración: {item.minutes == null ? `No determinada${item.slotMinutes == null ? '' : ` · franja: ${item.slotMinutes} min`}` : `${item.minutes} min · ${item.minuteSource}`}</p>
+                <p>Clasificación actual: {item.typeLabel} · {item.phaseLabel} · {item.momentLabel}</p>
+                <p>Este registro pertenece a un snapshot histórico y no se modifica desde aquí.</p>
+              </div>
+            </details>
           </li>)}
         </ul>
       </div>}
@@ -195,7 +207,7 @@ function TaskTypesPanel({ rows, total, quality, freeActivities, unclassifiedActi
   </section>;
 }
 
-function QualityPanel({ quality, classificationPermissionError, activityCount }) {
+function QualityPanel({ quality, classificationPermissionError, activityCount, onShowUnclassified }) {
   const hasIssues = quality.pendingReview + quality.missingType + quality.missingPhase + quality.missingMoment
     + quality.indeterminate + quality.invalidDuration + quality.invalidSlots > 0;
   return <details className={panel}>
@@ -206,6 +218,10 @@ function QualityPanel({ quality, classificationPermissionError, activityCount })
     <div className="mt-4 border-t border-white/10 pt-4">
       {classificationPermissionError && <p role="alert" className="mb-3 text-sm text-red-200">{classificationPermissionError}</p>}
       <p className="mb-3 text-xs leading-5 text-slate-400">La revisión manual solo contabiliza actividades con estado de revisión. La tipología válida se evalúa sobre todas las actividades; por eso ambos totales pueden diferir.</p>
+      {quality.missingType > 0 && <button type="button" onClick={onShowUnclassified}
+        className="mb-3 rounded-xl border border-amber-300/30 px-3 py-2 text-xs font-bold text-amber-100 hover:bg-amber-300/10">
+        Ver actividades sin tipología válida ({quality.missingType})
+      </button>}
       <ul className="grid gap-x-6 gap-y-2 text-xs sm:grid-cols-2 lg:grid-cols-3">
         {[
           ['Pendientes de revisión manual', quality.pendingReview],
@@ -239,6 +255,7 @@ export default function GroupTrainingAnalysis({
   const [state, setState] = useState({ status: 'loading' });
   const [filters, setFilters] = useState({ from: '', to: '', mc: '' });
   const [reload, setReload] = useState(0);
+  const [classifying, setClassifying] = useState(false);
   useEffect(() => {
     let cancelled = false;
     setState({ status: 'loading' });
@@ -267,6 +284,10 @@ export default function GroupTrainingAnalysis({
       items: current.data.items.map(item => item.id === id ? { ...item, statistical_classification: value } : item),
     },
   }));
+  const showUnclassified = () => {
+    setClassifying(true);
+    document.getElementById('unclassified-activities')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
 
   return <div className="space-y-4 sm:space-y-5">
     <header>
@@ -347,16 +368,21 @@ export default function GroupTrainingAnalysis({
       <TaskTypesPanel rows={stats.types} total={stats.activityCount} quality={stats.quality}
         freeActivities={stats.freeActivities}
         unclassifiedActivities={stats.unclassifiedActivities} client={client} ctsId={context.id}
-        canWrite={state.data.canClassify} permissionError={state.data.classificationPermissionError} onSaved={onSaved} />
+        canWrite={state.data.canClassify} permissionError={state.data.classificationPermissionError} onSaved={onSaved}
+        classifying={classifying} onToggleClassification={() => setClassifying(value => !value)}
+        onShowUnclassified={showUnclassified} />
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <DistributionDonut title="Fases del juego" rows={stats.phases} total={stats.activityCount}
-          colorFor={row => phaseColors[row.key] || phaseColors.none} />
-        <DistributionDonut title="Momentos del juego" rows={stats.moments} total={stats.activityCount}
-          colorFor={row => momentColors[row.key.split(':').at(-1)] || momentColors.none} />
+        <DistributionDonut title="Fases del juego" rows={stats.phases} total={stats.phaseActivityCount}
+          colorFor={row => phaseColors[row.key] || phaseColors.none}
+          emptyMessage="No hay actividades con una fase válida en estos filtros." />
+        <DistributionDonut title="Momentos del juego" rows={stats.moments} total={stats.momentActivityCount}
+          colorFor={row => momentColors[row.key.split(':').at(-1)] || momentColors.none}
+          emptyMessage="No hay actividades con fase y momento válidos en estos filtros." />
       </div>
 
-      <QualityPanel quality={stats.quality} activityCount={stats.activityCount} classificationPermissionError={state.data.classificationPermissionError} />
+      <QualityPanel quality={stats.quality} activityCount={stats.activityCount}
+        classificationPermissionError={state.data.classificationPermissionError} onShowUnclassified={showUnclassified} />
     </>}
   </div>;
 }

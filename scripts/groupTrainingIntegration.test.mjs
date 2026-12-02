@@ -21,8 +21,14 @@ assert.match(analysis, /Indicadores principales de entrenamientos/);
 assert.match(analysis, /Evolución por microciclos/);
 assert.match(analysis, /DistributionDonut title="Fases del juego"/);
 assert.match(analysis, /DistributionDonut title="Momentos del juego"/);
+assert.match(analysis, /total=\{stats\.phaseActivityCount\}/);
+assert.match(analysis, /total=\{stats\.momentActivityCount\}/);
+assert.match(analysis, /Ver y corregir actividades/);
+assert.match(analysis, /Ver actividades sin tipología válida/);
 assert.match(analysis, /<details className=\{panel\}>[\s\S]*Calidad del registro/);
 assert.match(classificationList, /all \|\| !item\.reviewed \|\| !item\.hasValidType/);
+assert.match(classificationList, /item\.sessionNumber/);
+assert.match(classificationList, /Clasificación actual/);
 // Execute the actual preference resolver after compiling JSX; no backend writes.
 const compiled = await transform(wrapper.replace(/^import .*;\r?\n/gm, ''), { loader: 'jsx', format: 'cjs' });
 const module = { exports: {} };

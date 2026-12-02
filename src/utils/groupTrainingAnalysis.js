@@ -35,6 +35,7 @@ export function aggregateGroupTraining(data, ctsId, filters = {}) {
   };
   const types = new Map(), phases = new Map(), moments = new Map(), microcycles = new Map();
   const freeActivities = [], unclassifiedActivities = [];
+  let phaseActivityCount = 0, momentActivityCount = 0;
   for (const s of sessions) bucket(microcycles, s.mc_number == null ? 'none' : String(s.mc_number), s.mc_number == null ? 'Sin MC' : `MC ${s.mc_number}`).sessions++;
   for (const sl of slots) {
     const s = sessionMap.get(sl.session_id);
@@ -60,7 +61,10 @@ export function aggregateGroupTraining(data, ctsId, filters = {}) {
     if (i.kind === 'free') {
       const reviewed = classificationIsReviewed(i.statistical_classification);
       freeActivities.push({
-        ...i, date: s.session_date, mc: s.mc_number, minutes, hasValidType,
+        ...i, date: s.session_date, sessionNumber: s.session_number, mc: s.mc_number,
+        minutes, hasValidType, typeLabel,
+        phaseLabel: phase?.label || 'Sin fase',
+        momentLabel: moment?.label || 'Sin momento',
         minuteSource: own ? 'propios' : derived ? 'derivados' : 'indeterminados',
         complete: classificationIsComplete(i.statistical_classification), reviewed,
       });
@@ -71,11 +75,15 @@ export function aggregateGroupTraining(data, ctsId, filters = {}) {
       ...i,
       date: s.session_date,
       sessionId: s.id,
+      sessionNumber: s.session_number,
       mc: s.mc_number,
       minutes,
+      slotMinutes: positive(sl.duration_minutes) ? sl.duration_minutes : null,
       minuteSource: own ? 'propios' : derived ? 'derivados' : 'indeterminados',
       hasValidType,
       typeLabel,
+      phaseLabel: phase?.label || 'Sin fase',
+      momentLabel: moment?.label || 'Sin momento',
       rawType,
       displayName: i.free_title || source.name || source.title || 'Actividad sin nombre',
       readOnly: i.kind !== 'free',
@@ -91,13 +99,20 @@ export function aggregateGroupTraining(data, ctsId, filters = {}) {
     if (!phase) quality.missingPhase++;
     if (!moment) quality.missingMoment++;
     if (hasValidType) add(bucket(types, type.key, typeDefinition.label, typeDefinition.color), { minutes, date: s.session_date });
-    add(bucket(phases, phase?.value || 'none', phase?.label || 'Sin fase'), { minutes, date: s.session_date });
-    add(bucket(moments, `${phase?.value || 'none'}:${moment?.value || 'none'}`, `${phase?.label || 'Sin fase'} · ${moment?.label || 'Sin momento'}`), { minutes, date: s.session_date });
+    if (phase) {
+      phaseActivityCount++;
+      add(bucket(phases, phase.value, phase.label), { minutes, date: s.session_date });
+    }
+    if (phase && moment) {
+      momentActivityCount++;
+      add(bucket(moments, `${phase.value}:${moment.value}`, `${phase.label} · ${moment.label}`), { minutes, date: s.session_date });
+    }
     microcycles.get(s.mc_number == null ? 'none' : String(s.mc_number)).count++;
   }
   const minutes = slots.reduce((total, s) => total + (positive(s.duration_minutes) ? s.duration_minutes : 0), 0);
   return { sessionCount: sessions.length, minutes, average: sessions.length ? minutes / sessions.length : 0,
-    activityCount: items.length, libraryCount: items.filter(i => i.kind === 'library_task').length,
+    activityCount: items.length, phaseActivityCount, momentActivityCount,
+    libraryCount: items.filter(i => i.kind === 'library_task').length,
     freeCount: items.filter(i => i.kind === 'free').length, quality,
     freeActivities, unclassifiedActivities, types: [...types.values()], phases: [...phases.values()], moments: [...moments.values()],
     microcycles: [...microcycles.values()].sort((a, b) => a.key === 'none' ? 1 : b.key === 'none' ? -1 : Number(a.key) - Number(b.key)) };

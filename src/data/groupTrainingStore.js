@@ -20,7 +20,7 @@ async function children(client, table, fields, parentKey, ids, orderKey = 'id') 
 export async function loadGroupTraining(client, ctsId) {
   if (!ctsId) throw new Error('Selecciona un equipo y temporada autorizados.');
   const sessions = await readAll(() => client.from('planned_training_sessions')
-    .select('id,club_team_season_id,session_date,mc_number').eq('club_team_season_id', ctsId));
+    .select('id,club_team_season_id,session_date,session_number,mc_number').eq('club_team_season_id', ctsId));
   const realizations = await children(client, 'planned_session_realizations', 'session_id', 'session_id', sessions.map(s => s.id), 'session_id');
   const realizedIds = new Set(realizations.map(r => r.session_id));
   const realized = sessions.filter(s => realizedIds.has(s.id));
