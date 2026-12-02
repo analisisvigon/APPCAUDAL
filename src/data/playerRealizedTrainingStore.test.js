@@ -233,4 +233,27 @@ tableRows.planned_training_sessions = [];
 const empty = await loadPlayerRealizedTrainingStats(client, 'player-a', 'cts-a', '2026-03-10');
 assert.equal(empty.summary.total, 0);
 
+tableRows = {
+  planned_training_sessions: [
+    { id: 'before-joining', club_team_season_id: 'cts-history', planning_state: 'confirmed',
+      session_date: '2025-07-01', cancelled_at: null, retired_at: null },
+    { id: 'after-joining', club_team_season_id: 'cts-history', planning_state: 'confirmed',
+      session_date: '2025-07-15', cancelled_at: null, retired_at: null },
+    { id: 'before-departure', club_team_season_id: 'cts-history', planning_state: 'confirmed',
+      session_date: '2025-12-01', cancelled_at: null, retired_at: null },
+    { id: 'other-season', club_team_season_id: 'cts-current', planning_state: 'confirmed',
+      session_date: '2025-12-01', cancelled_at: null, retired_at: null },
+  ],
+  planned_session_realized_player_statuses: [
+    { session_id: 'after-joining', player_id: 'player-a', status: 'available' },
+    { session_id: 'before-departure', player_id: 'player-a', status: 'adapted' },
+    { session_id: 'other-season', player_id: 'player-a', status: 'available' },
+  ],
+};
+const historicalSeason = await loadPlayerRealizedTrainingStats(client, 'player-a', 'cts-history', '2025-12-31');
+assert.equal(historicalSeason.summary.total, 2,
+  'la temporada histórica conserva solo los estados finales registrados dentro de su ámbito y de su periodo como jugador');
+assert.equal(historicalSeason.summary.completed, 2,
+  'las sesiones históricas previas a la baja mantienen sus estados finales');
+
 console.log('player realized training store tests passed');

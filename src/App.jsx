@@ -67,13 +67,8 @@ import {
 import PlayerPositionUsageSummary from './components/player/PlayerPositionUsageSummary';
 import PlayerMatchPositionSummary from './components/player/PlayerMatchPositionSummary';
 import PlayerAvatar from './components/player/PlayerAvatar';
-import PlayerSessionAvailabilitySummary from './components/player/PlayerSessionAvailabilitySummary.jsx';
 import PlayerRealizedTrainingSummary from './components/player/PlayerRealizedTrainingSummary.jsx';
-import {
-  loadPlayerSessionAvailability,
-  loadPlayerRealizedTrainingStats,
-  SESSION_RETIREMENT_BACKEND_VERIFIED,
-} from './data/plannedSessionsStore.js';
+import { loadPlayerRealizedTrainingStats } from './data/plannedSessionsStore.js';
 import { resolvePlannedSessionPlayerId } from './utils/plannedSessionPlayers.js';
 import { getLocalSessionDateKey } from './utils/playerSessionAvailability.js';
 import SetPieceResponsibilityPanel, { SetPieceResponsibilityBadge } from './components/tactical/SetPieceResponsibilityPanel';
@@ -6127,10 +6122,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
   const [playerProfileData, setPlayerProfileData] = useState(null);
   const [playerProfileLoading, setPlayerProfileLoading] = useState(false);
   const [playerProfileError, setPlayerProfileError] = useState('');
-  const [playerSessionAvailability, setPlayerSessionAvailability] = useState(null);
-  const [playerSessionAvailabilityLoading, setPlayerSessionAvailabilityLoading] = useState(false);
-  const [playerSessionAvailabilityError, setPlayerSessionAvailabilityError] = useState('');
-  const [playerSessionAvailabilityRefresh, setPlayerSessionAvailabilityRefresh] = useState(0);
+  const [playerRealizedTrainingRefresh, setPlayerRealizedTrainingRefresh] = useState(0);
   const [playerRealizedTraining, setPlayerRealizedTraining] = useState(null);
   const [playerRealizedTrainingLoading, setPlayerRealizedTrainingLoading] = useState(false);
   const [playerRealizedTrainingError, setPlayerRealizedTrainingError] = useState('');
@@ -23523,50 +23515,14 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
   }, [selectedPlayerProfileId]);
 
   useEffect(() => {
-    const refreshAvailability = () => setPlayerSessionAvailabilityRefresh((current) => current + 1);
-    window.addEventListener('focus', refreshAvailability);
-    window.addEventListener('planned-session-data-changed', refreshAvailability);
+    const refreshRealizedTraining = () => setPlayerRealizedTrainingRefresh((current) => current + 1);
+    window.addEventListener('focus', refreshRealizedTraining);
+    window.addEventListener('planned-session-data-changed', refreshRealizedTraining);
     return () => {
-      window.removeEventListener('focus', refreshAvailability);
-      window.removeEventListener('planned-session-data-changed', refreshAvailability);
+      window.removeEventListener('focus', refreshRealizedTraining);
+      window.removeEventListener('planned-session-data-changed', refreshRealizedTraining);
     };
   }, []);
-
-  useEffect(() => {
-    if (!selectedPlayerProfile || activeTab !== 'Plantilla') {
-      setPlayerSessionAvailability(null);
-      setPlayerSessionAvailabilityError('');
-      setPlayerSessionAvailabilityLoading(false);
-      return undefined;
-    }
-
-    let isCurrent = true;
-    const throughDate = getLocalSessionDateKey();
-    const clubTeamSeasonId = rosterAccess.context?.id || '';
-    setPlayerSessionAvailability(null);
-    setPlayerSessionAvailabilityError('');
-    if (!selectedPlannedSessionPlayerId) {
-      setPlayerSessionAvailabilityError('El jugador no tiene una identidad global válida para consultar sus sesiones.');
-      setPlayerSessionAvailabilityLoading(false);
-      return undefined;
-    }
-    setPlayerSessionAvailabilityLoading(true);
-    loadPlayerSessionAvailability(supabase, selectedPlannedSessionPlayerId, clubTeamSeasonId, throughDate)
-      .then((summary) => {
-        if (isCurrent) setPlayerSessionAvailability(summary);
-      })
-      .catch((availabilityError) => {
-        if (!isCurrent) return;
-        console.error('Error cargando disponibilidad en sesiones:', availabilityError);
-        setPlayerSessionAvailabilityError(availabilityError.message || 'No se pudo cargar la disponibilidad en sesiones.');
-      })
-      .finally(() => {
-        if (isCurrent) setPlayerSessionAvailabilityLoading(false);
-      });
-
-    return () => { isCurrent = false; };
-  }, [selectedPlayerProfileId, selectedPlannedSessionPlayerId, rosterAccess.context?.id,
-    activeTab, playerSessionAvailabilityRefresh]);
 
   useEffect(() => {
     if (!selectedPlayerProfile || activeTab !== 'Plantilla') {
@@ -23603,7 +23559,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
 
     return () => { isCurrent = false; };
   }, [selectedPlayerProfileId, selectedPlannedSessionPlayerId, rosterAccess.context?.id,
-    activeTab, playerSessionAvailabilityRefresh]);
+    activeTab, playerRealizedTrainingRefresh]);
 
   const openMatchPage = (match, section) => requestMatchPlanNavigation({
     type: selectedMatchId && String(selectedMatchId) !== String(match.id) ? 'change-match' : 'change-match-section',
@@ -31394,13 +31350,6 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
                     ) : null}
                   </section>
 
-                  <PlayerSessionAvailabilitySummary
-                    summary={playerSessionAvailability}
-                    loading={playerSessionAvailabilityLoading}
-                    error={playerSessionAvailabilityError}
-                    contextAvailable={Boolean(rosterAccess.context?.id)}
-                    lifecycleVerified={SESSION_RETIREMENT_BACKEND_VERIFIED}
-                  />
                   <PlayerRealizedTrainingSummary
                     summary={playerRealizedTraining?.summary}
                     ready={playerRealizedTraining?.ready === true}

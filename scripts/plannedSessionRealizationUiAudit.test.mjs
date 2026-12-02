@@ -30,24 +30,31 @@ assert.doesNotMatch(editor, /summarizePlayerRealizedTraining\(currentRealization
 assert.match(app, /PlannedSessionsErrorBoundary/);
 assert.match(app, /Volver a cargar Sesiones/);
 
-assert.match(app, /PlayerSessionAvailabilitySummary/);
+assert.doesNotMatch(app, /PlayerSessionAvailabilitySummary|loadPlayerSessionAvailability|playerSessionAvailability(?:Refresh|Loading|Error)/,
+  'la ficha individual no renderiza ni consulta el bloque de disponibilidad planificada');
 assert.match(app, /PlayerRealizedTrainingSummary/);
-assert.match(app, /addEventListener\('planned-session-data-changed', refreshAvailability\)/,
-  'confirmar, corregir o cambiar el ciclo de vida invalida ambos resúmenes individuales');
+assert.match(app, /addEventListener\('planned-session-data-changed', refreshRealizedTraining\)/,
+  'confirmar, corregir o cambiar el ciclo de vida invalida las estadísticas de realización');
 assert.match(app, /getLocalSessionDateKey\(\)/,
-  'ambos resúmenes usan una clave de fecha local, sin conversión UTC');
+  'el resumen de realización usa una clave de fecha local, sin conversión UTC');
 assert.match(app, /loadPlayerRealizedTrainingStats/);
 assert.match(app, /rosterAccess\.context\?\.id/);
 assert.match(app, /resolvePlannedSessionPlayerId\(selectedPlayerProfile\)/);
 assert.match(app, /loadPlayerRealizedTrainingStats\([\s\S]*selectedPlannedSessionPlayerId/);
 assert.doesNotMatch(app, /loadPlayerRealizedTrainingStats\([\s\S]{0,120}selectedPlayerProfile\.id/);
 assert.match(app, /no tiene una identidad global válida para consultar sus entrenamientos realizados/);
-assert.match(summary, /Sin sesiones marcadas como realizadas/);
+assert.match(summary, /Participación en entrenamientos/);
+assert.match(summary, /Balance de la temporada seleccionada · Sesiones realizadas y registradas/);
+assert.match(summary, /Sesiones registradas/);
+assert.match(summary, /Sesiones participadas/);
+assert.match(summary, /Entrenamiento normal/);
 assert.match(summary, /estructura de ciclo de vida/);
 assert.match(summary, /Trabajo adaptado/);
-assert.match(summary, /Convocatorias|Primer equipo/);
+assert.match(summary, /Convocado con el primer equipo/);
 assert.match(summary, /Participación/);
 assert.match(summary, /summary\.completed/);
+assert.match(summary, /states\.map\(\(state\) =>/);
+assert.match(summary, /La participación incluye el entrenamiento normal y el trabajo adaptado\./);
 assert.match(availabilitySummary, /Disponibilidad planificada en sesiones confirmadas hasta hoy/);
 assert.match(availabilitySummary, /no confirma que la sesión se haya realizado ni la asistencia efectiva/);
 

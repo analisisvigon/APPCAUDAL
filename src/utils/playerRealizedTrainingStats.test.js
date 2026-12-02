@@ -25,8 +25,28 @@ assert.deepEqual(summary.states.map(({ key, count }) => [key, count]), [
 ]);
 assert.equal(summarizePlayerRealizedTraining().total, 0);
 assert.equal(summarizePlayerRealizedTraining().participationPercentage, 0);
+assert.ok(summarizePlayerRealizedTraining().states.every(({ count, percentage }) => count === 0 && percentage === 0),
+  'sin sesiones se conservan los cinco estados en cero y no hay división por cero');
 assert.throws(() => summarizePlayerRealizedTraining([{ session_id: 'one', status: 'unknown' }]),
   /Estado final de sesión no reconocido/);
+
+const firstTeamParticipation = summarizePlayerRealizedTraining([
+  ...['one', 'two', 'three', 'four'].map((session_id) => ({ session_id, status: 'available' })),
+  { session_id: 'five', status: 'first_team' },
+]);
+assert.equal(firstTeamParticipation.total, 5);
+assert.equal(firstTeamParticipation.completed, 4);
+assert.equal(firstTeamParticipation.participationPercentage, 80,
+  'la convocatoria con el primer equipo no cuenta como participación en el equipo seleccionado');
+
+const adaptedParticipation = summarizePlayerRealizedTraining([
+  ...['one', 'two', 'three', 'four'].map((session_id) => ({ session_id, status: 'available' })),
+  { session_id: 'five', status: 'adapted' },
+]);
+assert.equal(adaptedParticipation.total, 5);
+assert.equal(adaptedParticipation.completed, 5);
+assert.equal(adaptedParticipation.participationPercentage, 100,
+  'el entrenamiento adaptado cuenta como participación');
 
 const realizedSession = summarizeSessionRealizedPlayers([
   { session_id: 'session-a', player_id: 'player-a', status: 'available' },
