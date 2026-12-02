@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { loadGroupTraining } from './groupTrainingStore.js';
+import { loadGroupTraining, saveFreeActivityClassification } from './groupTrainingStore.js';
 const calls = [];
 const db = {
   planned_training_sessions: Array.from({ length: 501 }, (_, n) => ({ id: `s${String(n).padStart(4, '0')}`, club_team_season_id: 'cts' })),
@@ -29,4 +29,10 @@ assert.ok(calls.some(c => c[1] === 'club_team_season_id' && c[2] === 'cts'));
 await assert.rejects(() => loadGroupTraining(client, ''), /Selecciona/);
 const failing = { from() { return { select() { return this; }, eq() { return this; }, order() { return this; }, async range() { return { error: new Error('RLS denied') }; } }; } };
 await assert.rejects(() => loadGroupTraining(failing, 'cts'), /RLS denied/);
+let saved;
+await saveFreeActivityClassification({ rpc: async (name, args) => { saved = [name, args]; return {}; } }, 'cts',
+  { id: 'i', statistical_classification: null }, { task_type: null, game_phase: null, game_moment: null, reviewed: true });
+assert.equal(saved[0], 'classify_free_activity_v2');
+assert.equal(saved[1].p_value.reviewed, true);
+assert.equal(saved[1].p_expected, null);
 console.log('groupTrainingStore: OK (pagination, CTS, realized-only children, errors)');

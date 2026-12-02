@@ -10,6 +10,7 @@ const result = aggregateGroupTraining(data, 'cts');
 assert.equal(result.sessionCount, 3); assert.equal(result.minutes, 240); assert.equal(result.average, 80);
 assert.equal(result.activityCount, 13); assert.equal(result.libraryCount, 3); assert.equal(result.freeCount, 10);
 assert.equal(result.quality.derived, 8); assert.equal(result.types.find(t => t.key === 'possession_games').minutes, 36);
+assert.equal(result.quality.pendingReview, 10); assert.equal(result.quality.reviewedFree, 0);
 assert.equal(result.microcycles[0].minutes, 240); assert.equal(result.phases[0].key, 'offensive');
 assert.equal(aggregateGroupTraining(data, 'other').sessionCount, 0);
 assert.equal(aggregateGroupTraining(data, 'cts', { from: '2026-12-01' }).sessionCount, 0);

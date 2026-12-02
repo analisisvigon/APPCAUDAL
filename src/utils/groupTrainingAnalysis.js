@@ -1,4 +1,5 @@
 import { getTrainingTaskTypeDefinition, TRAINING_TASK_TYPES, TRAINING_TASK_PHASES, TRAINING_TASK_MOMENTS } from './trainingTasks.js';
+import { classificationIsComplete, classificationIsReviewed } from './freeActivityClassification.js';
 
 const positive = value => typeof value === 'number' && Number.isFinite(value) && value > 0;
 const unique = rows => [...new Map(rows.map(r => [r.id, r])).values()];
@@ -25,7 +26,7 @@ export function aggregateGroupTraining(data, ctsId, filters = {}) {
   const items = unique(data.items).filter(i => slotMap.get(i.slot_id)?.session_id === i.session_id);
   const counts = new Map();
   items.forEach(i => counts.set(i.slot_id, (counts.get(i.slot_id) || 0) + 1));
-  const quality = { missingType: 0, missingPhase: 0, missingMoment: 0, withoutOwn: 0, derived: 0, indeterminate: 0, invalidDuration: 0, invalidSlots: slots.filter(s => !positive(s.duration_minutes)).length };
+  const quality = { missingType: 0, missingPhase: 0, missingMoment: 0, pendingReview: 0, reviewedFree: 0, withoutOwn: 0, derived: 0, indeterminate: 0, invalidDuration: 0, invalidSlots: slots.filter(s => !positive(s.duration_minutes)).length };
   const types = new Map(), phases = new Map(), moments = new Map(), microcycles = new Map(), freeActivities = [];
   for (const s of sessions) bucket(microcycles, s.mc_number == null ? 'none' : String(s.mc_number), s.mc_number == null ? 'Sin MC' : `MC ${s.mc_number}`).sessions++;
   for (const sl of slots) {
@@ -47,8 +48,14 @@ export function aggregateGroupTraining(data, ctsId, filters = {}) {
     const typeLabel = type.key ? TRAINING_TASK_TYPES.find(t => t.key === type.key).label : source.task_type ? `${source.task_type} (no normalizado)` : 'Sin clasificar';
     const phase = TRAINING_TASK_PHASES.find(p => p.value && p.value === source.game_phase);
     const moment = TRAINING_TASK_MOMENTS[phase?.value]?.find(m => m.value === source.game_moment);
-    if (i.kind === 'free') freeActivities.push({ ...i, date: s.session_date, mc: s.mc_number, minutes,
-      minuteSource: own ? 'propios' : derived ? 'derivados' : 'indeterminados', complete: Boolean(type.key && phase && moment) });
+    if (i.kind === 'free') {
+      const reviewed = classificationIsReviewed(i.statistical_classification);
+      freeActivities.push({ ...i, date: s.session_date, mc: s.mc_number, minutes,
+        minuteSource: own ? 'propios' : derived ? 'derivados' : 'indeterminados',
+        complete: classificationIsComplete(i.statistical_classification), reviewed });
+      if (reviewed) quality.reviewedFree++;
+      else quality.pendingReview++;
+    }
     if (!type.key) quality.missingType++;
     if (!phase) quality.missingPhase++;
     if (!moment) quality.missingMoment++;
