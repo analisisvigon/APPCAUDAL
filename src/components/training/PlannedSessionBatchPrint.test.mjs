@@ -10,6 +10,8 @@ const vite = await createServer({ configFile: false, esbuild: { jsx: 'automatic'
 try {
   const { PlannedSessionBatchPrintPages } = await vite.ssrLoadModule(
     '/src/components/training/PlannedSessionBatchPrint.jsx');
+  const { PlannedSessionPrintPages } = await vite.ssrLoadModule(
+    '/src/components/training/PlannedSessionPrint.jsx');
   const conditionalPayload = { schemaVersion: 1, board: { pitchType: 'full', elements:
     TRAINING_CONDITIONAL_MATERIALS.map((material, index) => ({
       ...createTrainingTaskBoardElement(`conditional:${material.id}`, () => `conditional-${index}`),
@@ -17,10 +19,14 @@ try {
       y: 12 + Math.floor(index / 8) * 20,
     })) } };
   const slot = (id, phase) => ({ id, phase, duration: '15', items: [{ id: `${id}-task`, kind: 'free',
-    title: `Título ${id}`, description: `Desarrollo ${id}` }] });
+    title: `Título ${id}`, description: `Desarrollo ${id}`,
+    url: id === 'activation' ? 'https://youtu.be/AbCdEf12345' : '' }] });
   const librarySlot = { id: 'library', phase: 'main', duration: '15', items: [{
     id: 'library-task', kind: 'library_task', sourceTaskId: 'source-task', minutes: '15',
-    snapshot: { snapshot_version: 1, source_task_id: 'source-task', working: {}, source: {
+    snapshot: { snapshot_version: 1, source_task_id: 'source-task', working: {}, media: [
+      { id: 'video-1', kind: 'video', source: 'url', original_url: 'https://youtu.be/Library001' },
+      { id: 'video-2', kind: 'video', source: 'url', original_url: 'https://video.example.test/library-2' },
+    ], source: {
       name: 'Biblioteca', description: 'Desarrollo original', material: 'Conos',
       exercise_rules: 'Dos toques\nGol doble', tactical_content: 'Contenido heredado',
       tactical_content_offensive: 'Atacar por fuera', tactical_content_defensive: 'Cerrar el centro',
@@ -72,6 +78,25 @@ try {
     'las imágenes de actividades libres se incluyen en el PDF conjunto con su cuadrícula');
   assert.match(markup, /planned-print-library-image[\s\S]*https:\/\/example\.test\/fotografia-completa\.webp/,
     'una tarea sin pizarra representa su fotografía completa en el PDF conjunto');
+  for (const url of ['https://youtu.be/AbCdEf12345', 'https://youtu.be/Library001',
+    'https://video.example.test/library-2']) assert.match(markup, new RegExp(`href="${url}"`));
+  assert.equal((markup.match(/>Ver vídeo del ejercicio/g) || []).length, 3,
+    'la impresión individual compartida por el lote conserva todos los vídeos sin mostrar la URL');
+  assert.equal((markup.match(/class="planned-print-sheet /g) || []).length, 4,
+    'los enlaces no crean una tercera hoja para ninguna sesión del lote');
+  const individual = session('one', 7, [slot('activation', 'activation'), librarySlot, photoSlot]);
+  const individualMarkup = renderToStaticMarkup(React.createElement(PlannedSessionPrintPages, {
+    editor: individual.editor, selected: { team_name: 'Equipo', label: '2026/27' },
+    roster: individual.roster, availability: individual.availability,
+    distribution: individual.distribution, playerDistribution: individual.distribution,
+    positionById: individual.positionById, sessionValue: individual.sessionValue,
+    fieldDimensions: individual.fieldDimensions, exerciseDimensions: individual.exerciseDimensions,
+    activityImages: individual.activityImages, libraryTaskImages: individual.libraryTaskImages,
+  }));
+  assert.match(individualMarkup, /href="https:\/\/youtu\.be\/AbCdEf12345"/);
+  assert.match(individualMarkup, /href="https:\/\/video\.example\.test\/library-2"/);
+  assert.ok((individualMarkup.match(/class="planned-print-sheet /g) || []).length <= 2,
+    'la impresión individual conserva el máximo de dos hojas');
   assert.doesNotMatch(markup, /<button|<input|<textarea/, 'las hojas no contienen controles de edición');
   const css = readFileSync('src/components/training/plannedSessionPrint.css', 'utf8');
   const historicSession = session('one', 7, [structuredClone(photoSlot)]);

@@ -8,6 +8,7 @@ import PlannedSessionRoster from './PlannedSessionRoster';
 import PlannedSessionActivityImageGrid from './PlannedSessionActivityImageGrid';
 import { SessionPlayerDistribution, SessionSpaceDistribution } from './PlannedSessionDistributionBoards';
 import { sessionPlayerCounts } from '../../utils/plannedSessionPlayers';
+import { getPlannedSessionPrintLinks } from '../../utils/plannedSessionPrintLinks.js';
 import { OWN_CLUB_IDENTITY, getOwnClubDisplayName } from '../../constants/clubIdentity';
 import './plannedSessionPrint.css';
 
@@ -54,6 +55,7 @@ function PrintTask({ item, index, hasExerciseDimensions, pitchAppearance, activi
   const historic = item.snapshot?.historic_images === true;
   const libraryImage = library && !historic && !hasBoard && parsedBoard.kind === 'empty'
     ? libraryTaskImages[item.sourceTaskId] : null;
+  const links = getPlannedSessionPrintLinks(item);
   return <div className="planned-print-task" data-print-task-id={item.id}>
     <div className="planned-print-task-name"><b>Tarea {String.fromCharCode(65 + index)}</b><strong>{value(name)}</strong></div>
     <div className="planned-print-task-content">
@@ -72,6 +74,11 @@ function PrintTask({ item, index, hasExerciseDimensions, pitchAppearance, activi
           <div key={team.key} style={{ borderLeftColor: team.colorValue || '#333' }}>
             <b>{team.colorName.toLocaleUpperCase('es')}</b> · {team.teamName}: {team.players.join(', ')}
           </div>)}</div> : null}
+        {links.length ? <div className="planned-print-video-links">{links.map((link, linkIndex) =>
+          <a key={link.url} href={link.url} target="_blank" rel="noopener noreferrer"
+            aria-label={`${link.kind === 'video' ? 'Ver vídeo' : 'Ver recurso'} del ejercicio${links.length > 1 ? ` ${linkIndex + 1}` : ''}`}>
+            {link.kind === 'video' ? 'Ver vídeo del ejercicio' : 'Ver recurso del ejercicio'}{links.length > 1 ? ` ${linkIndex + 1}` : ''}
+          </a>)}</div> : null}
       </div>
     </div>
     {seriesCount != null && minutesPerSeries != null ?
@@ -156,7 +163,7 @@ export function PlannedSessionPrintPages({ editor, selected, roster = [], guests
             exerciseDimensions={exerciseDimensions} fieldDimensions={fieldDimensions} />
           <div className="planned-print-cover-activation">{page.activation
             ? <PrintExercise slot={page.activation} number={numberOf(page.activation.id)}
-              pitchAppearance={pitchAppearance} dimensions={exerciseDimensions[page.activation.id]}
+              pitchAppearance={pitchAppearance} dimensions={exerciseDimensions?.[page.activation.id]}
               activityImages={activityImages} libraryTaskImages={libraryTaskImages} />
             : <div className="planned-print-empty-activation">ACTIVACIÓN · ejercicio en la hoja siguiente o sin planificar</div>}</div>
         </div>
@@ -164,7 +171,7 @@ export function PlannedSessionPrintPages({ editor, selected, roster = [], guests
         <h2 className="planned-print-page-title">{index === 1 ? 'PARTE PRINCIPAL · VUELTA A LA CALMA' : 'EJERCICIOS · CONTINUACIÓN'}</h2>
         <div className="planned-print-exercise-grid" data-layout={layoutOf(page.slots)}>{page.slots.map((slot) =>
           <PrintExercise key={slot.id} slot={slot} number={numberOf(slot.id)}
-            pitchAppearance={pitchAppearance} dimensions={exerciseDimensions[slot.id]} activityImages={activityImages}
+            pitchAppearance={pitchAppearance} dimensions={exerciseDimensions?.[slot.id]} activityImages={activityImages}
             libraryTaskImages={libraryTaskImages} />)}</div>
       </>}
     </article>)}

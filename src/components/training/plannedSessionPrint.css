@@ -122,6 +122,8 @@
 }
 .planned-print-teams { display: grid; gap: .7mm; margin-top: 1mm; font-size: 6.5pt; line-height: 1.15; overflow-wrap: anywhere; }
 .planned-print-teams > div { border-left: 2.5px solid #333; padding-left: 1mm; }
+.planned-print-video-links { display: flex; flex-wrap: wrap; gap: .5mm 1.5mm; margin-top: .7mm; font-size: 7pt; line-height: 1.15; }
+.planned-print-video-links a { color: #174f84; font-weight: 700; text-decoration: underline; overflow-wrap: anywhere; }
 .planned-print-task-space { padding: 0 1.5mm; border-top: 1px solid #aaa; font-size: 7pt; }
 .planned-print-exercise-foot { display: flex; justify-content: space-between; gap: 2mm; padding: .5mm 1.5mm; border-top: 1px solid #111; font-style: italic; }
 

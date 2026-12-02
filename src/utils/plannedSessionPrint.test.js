@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { planPlannedSessionPrintSheets } from './plannedSessionSheetPages.js';
+import { getPlannedSessionPrintLinks } from './plannedSessionPrintLinks.js';
 
 const exercise = (id, phase, items = 1) => ({ id, phase, duration: '12', items: Array.from({ length: items }, (_, index) => ({
   id: `${id}-${index}`, kind: 'free', title: `Tarea ${index}`, description: 'Desarrollo',
@@ -29,6 +30,18 @@ assert.equal(planPlannedSessionPrintSheets([exercise('a', 'activation')]).length
 assert.equal(planPlannedSessionPrintSheets([exercise('m', 'main')]).length, 1,
   'una única actividad breve de cualquier fase aprovecha la primera hoja');
 assert.equal(planPlannedSessionPrintSheets([]).length, 1, 'la sesión vacía no genera hojas sobrantes');
+assert.deepEqual(getPlannedSessionPrintLinks({ kind: 'free', url: 'https://youtu.be/AbCdEf12345' }),
+  [{ url: 'https://youtu.be/AbCdEf12345', kind: 'video', title: '' }]);
+assert.deepEqual(getPlannedSessionPrintLinks({ kind: 'free', url: 'http://example.test/video' }), []);
+assert.deepEqual(getPlannedSessionPrintLinks({ kind: 'free', url: 'javascript:alert(1)' }), []);
+const libraryLinks = getPlannedSessionPrintLinks({ kind: 'library_task', snapshot: { media: [
+  { kind: 'video', source: 'url', original_url: 'https://youtu.be/OneTwoThree1', title: 'Vídeo 1' },
+  { kind: 'link', source: 'url', original_url: 'https://video.example.test/apoyo' },
+  { kind: 'image', source: 'url', original_url: 'https://example.test/image.png' },
+  { kind: 'video', source: 'url', original_url: 'https://youtu.be/OneTwoThree1' },
+] } });
+assert.deepEqual(libraryLinks.map((link) => link.url),
+  ['https://youtu.be/OneTwoThree1', 'https://video.example.test/apoyo']);
 const excess = [...normal, exercise('m4', 'main')];
 assert.equal(planPlannedSessionPrintSheets(excess).length, 2,
   'el plan nunca crea una tercera hoja; el DOM decide si las dos hojas resultan legibles');
