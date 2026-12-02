@@ -408,8 +408,31 @@ export const listPlannedLibraryTasks = async (client, clubId, seriesEnabled = fa
   const tasks = unwrap(await client.from('training_tasks')
     .select(`id,club_id,name,description,objective,material,technical_content,tactical_content,observations,editor_payload,duration_minutes,space_width_m,space_length_m,task_type,game_phase,game_moment,preview_path,attachment_path,attachment_name,attachment_mime${seriesEnabled ? ',series_count,minutes_per_series' : ''}${contentEnabled ? ',exercise_rules,tactical_content_offensive,tactical_content_defensive' : ''}`)
     .eq('club_id', clubId).order('name', { ascending: true }))?.filter((row) => row.club_id === clubId) || [];
-  const images = await hydratePlannedLibraryImages(client, tasks);
-  return tasks.map((task) => ({ ...task, representationImage: images[task.id] || null }));
+  const [images, mediaRows] = await Promise.all([
+    hydratePlannedLibraryImages(client, tasks),
+    tasks.length ? Promise.resolve(client.from('training_task_media').select('*')
+      .in('task_id', tasks.map((task) => task.id)).eq('source', 'url')).then(unwrap) : [],
+  ]);
+  const mediaByTask = (mediaRows || []).reduce((groups, row) => {
+    if (['video', 'link'].includes(row.kind)) groups[row.task_id] = [...(groups[row.task_id] || []), row];
+    return groups;
+  }, {});
+  return tasks.map((task) => ({ ...task, media: mediaByTask[task.id] || [],
+    representationImage: images[task.id] || null }));
+};
+
+export const checkPlannedLibraryVideoLinksReady = async (client) => {
+  const result = await client.rpc('planned_session_library_video_links_ready_v1');
+  if (!result.error) return result.data === true;
+  if (['42883', 'PGRST202', 'PGRST205'].includes(result.error.code)) return false;
+  throw result.error;
+};
+
+export const savePlannedLibraryVideoLinks = async (client, ctsId, sessionId, revision, changes) => {
+  if (!changes.length) return;
+  unwrap(await client.rpc('save_planned_session_library_video_links_v1', {
+    p_cts_id: ctsId, p_session_id: sessionId, p_expected_revision: revision, p_changes: changes,
+  }));
 };
 
 export const createPlannedDraft = async (client, clubTeamSeasonId, sessionDate) =>

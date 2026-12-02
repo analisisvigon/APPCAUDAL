@@ -39,6 +39,39 @@ export const getPlannedLibraryValue = (item, field) =>
   Object.prototype.hasOwnProperty.call(item?.working || {}, field)
     ? item.working[field] : getPlannedLibrarySource(item)[field];
 
+const validHttpsLink = (value) => typeof value === 'string' && value.length <= 2048 &&
+  /^https:\/\/[^\s<>"']+$/.test(value);
+export const getPlannedLibraryVideoUrl = (item) => {
+  if (Object.prototype.hasOwnProperty.call(item?.working || {}, 'video_url')) {
+    return validHttpsLink(item.working.video_url) ? item.working.video_url : '';
+  }
+  const media = item?.snapshot?.media || item?.previewMedia || [];
+  return media.find((row) => row?.source === 'url' && row?.kind === 'video' &&
+    validHttpsLink(row.original_url || row.originalUrl))?.original_url ||
+    media.find((row) => row?.source === 'url' && row?.kind === 'video' &&
+      validHttpsLink(row.original_url || row.originalUrl))?.originalUrl || '';
+};
+
+export const plannedLibraryVideoLinkChanges = (editor, original) => {
+  const previous = new Map((original?.slots || []).flatMap((slot) => slot.items)
+    .filter((item) => item.kind === 'library_task').map((item) => [item.id, item]));
+  return (editor?.slots || []).flatMap((slot) => slot.items)
+    .filter((item) => item.kind === 'library_task' &&
+      Object.prototype.hasOwnProperty.call(item.working || {}, 'video_url'))
+    .flatMap((item) => {
+      const before = previous.get(item.id);
+      const beforePresent = Object.prototype.hasOwnProperty.call(before?.working || {}, 'video_url');
+      const beforeValue = beforePresent ? before.working.video_url : null;
+      const nextValue = item.working.video_url || null;
+      return beforePresent && beforeValue === nextValue ? [] : [{
+        item_id: item.id,
+        expected_present: beforePresent,
+        expected_value: beforeValue,
+        value: nextValue,
+      }];
+    });
+};
+
 export const plannedSeriesDuration = (count, minutes) => {
   const a = positiveInteger(count);
   const b = positiveInteger(minutes);
@@ -149,6 +182,7 @@ export const assertPlanned03cReload = (expected, actual, revision, allowOperatio
 
 export const createPlannedLibraryItem = (id, task) => ({
   id, kind: 'library_task', sourceTaskId: task.id, snapshot: null,
+  previewMedia: task.media || [],
   preview: Object.fromEntries([
     'name', 'description', 'objective', 'material', 'technical_content',
     'tactical_content', 'observations', 'editor_payload', 'duration_minutes',
@@ -257,6 +291,10 @@ export const getPlannedEditorIssues = (editor, season) => {
         const name = text(getPlannedLibraryValue(item, 'name'));
         if (!name.trim() || name.length > 160)
           add(`${task}: escribe un nombre de hasta 160 caracteres.`, 'name', slot.id, item.id);
+        if (Object.prototype.hasOwnProperty.call(item.working || {}, 'video_url') &&
+            item.working.video_url != null && !validHttpsLink(item.working.video_url)) {
+          add(`${task}: utiliza un enlace HTTPS de hasta 2048 caracteres.`, 'url', slot.id, item.id);
+        }
         for (const field of ['exercise_rules', 'tactical_content_offensive', 'tactical_content_defensive']) {
           if (String(getPlannedLibraryValue(item, field) ?? '').length > 10000)
             add(`${task}: el contenido supera 10000 caracteres.`, field, slot.id, item.id);
@@ -332,6 +370,7 @@ export const buildPlannedSavePayload = (editor, original) => {
       ...(!item.snapshot ? { source_task_id: item.sourceTaskId } : (() => {
         const previous = original?.slots.flatMap((row) => row.items).find((row) => row.id === item.id);
         const patch = Object.fromEntries(Object.entries(item.working || {})
+          .filter(([key]) => key !== 'video_url')
           .filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(previous?.working?.[key])));
         return Object.keys(patch).length ? { working: patch } : {};
       })()),
