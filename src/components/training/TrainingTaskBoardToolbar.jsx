@@ -50,9 +50,9 @@ function ToolIcon({ tool }) {
   if (tool === 'zone') return <svg viewBox="0 0 24 24"><rect x="5" y="6" width="14" height="12" rx="1" fill="currentColor" opacity=".2" /><rect x="5" y="6" width="14" height="12" rx="1" {...common} /></svg>;
   if (tool === 'text') return <svg viewBox="0 0 24 24"><path d="M6 6h12M12 6v13m-4 0h8" {...common} /></svg>;
 
-  const dashed = tool === 'dashed_arrow' || tool === 'dashed_line';
+  const dashed = ['curved_dashed_arrow', 'dashed_arrow', 'dashed_line'].includes(tool);
   const arrow = !['line', 'dashed_line'].includes(tool);
-  const curved = tool === 'curved_arrow';
+  const curved = ['curved_arrow', 'curved_dashed_arrow'].includes(tool);
   return <svg viewBox="0 0 24 24"><path d={curved ? 'M5 18Q8 6 18 8' : 'M4 17 19 7'} strokeDasharray={dashed ? '3 3' : undefined} {...common} />{arrow ? <path d="m14 6 5 1-1 5" {...common} /> : null}</svg>;
 }
 

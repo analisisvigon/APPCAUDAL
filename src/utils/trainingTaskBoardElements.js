@@ -27,7 +27,7 @@ export const TRAINING_BOARD_TOOL_GROUPS = Object.freeze([
     ['hoop', 'Aro'], ['goal', 'Porteria'], ['mini_goal', 'Miniporteria'],
   ] },
   { key: 'drawing', label: 'Dibujo', tools: [
-    ['arrow', 'Flecha'], ['curved_arrow', 'Curva'], ['dashed_arrow', 'Discontinua'],
+    ['arrow', 'Flecha'], ['curved_arrow', 'Curva'], ['curved_dashed_arrow', 'Curva discontinua'], ['dashed_arrow', 'Discontinua'],
     ['line', 'Linea'], ['dashed_line', 'Linea discontinua'], ['zone', 'Zona'], ['text', 'Texto'],
   ] },
 ]);
@@ -608,8 +608,10 @@ export const createTrainingTaskBoardElement = (tool, createId = createDiagramEle
   if (tool === 'hoop') return { id, type: 'hoop', x: 50, y: 36, colorKey: 'red' };
   if (tool === 'goal') return { id, type: 'goal', x: 50, y: 36, colorKey: 'white', rotation: 0, width: 10, height: 4.5 };
   if (tool === 'mini_goal') return { id, type: 'mini_goal', x: 50, y: 36, colorKey: 'white', rotation: 0, width: 6, height: 3 };
-  if (['arrow', 'curved_arrow', 'dashed_arrow', 'line', 'dashed_line'].includes(tool)) {
-    const base = { id, type: tool, x1: 34, y1: 44, x2: 62, y2: 25, colorKey: 'blue' };
+  if (['arrow', 'curved_arrow', 'curved_dashed_arrow', 'dashed_arrow', 'line', 'dashed_line'].includes(tool)) {
+    const type = tool === 'curved_dashed_arrow' ? 'curved_arrow' : tool;
+    const base = { id, type, x1: 34, y1: 44, x2: 62, y2: 25, colorKey: 'blue' };
+    if (tool === 'curved_dashed_arrow') return { ...base, controlX: 43, controlY: 22, dashed: true };
     return tool === 'curved_arrow' ? { ...base, controlX: 43, controlY: 22 } : base;
   }
   if (tool === 'zone') return { id, type: 'zone', x: 34, y: 22, width: 26, height: 18, colorKey: 'blue', opacity: 0.18, borderStyle: 'solid', label: '' };
@@ -908,7 +910,7 @@ export const drawTrainingTaskBoardElement = (tool, start, end, createId = create
     };
   }
   const trace = { ...element, x1, y1, x2, y2 };
-  if (tool !== 'curved_arrow') return trace;
+  if (!['curved_arrow', 'curved_dashed_arrow'].includes(tool)) return trace;
   return { ...trace, controlX: (x1 + x2) / 2, controlY: Math.max(0, Math.min(limit.height, (y1 + y2) / 2 - 10)) };
 };
 

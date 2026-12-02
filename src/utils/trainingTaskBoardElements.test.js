@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createDiagramHistory, duplicateDiagramElement, moveDiagramHistory, pushDiagramHistory } from './diagramEditorState.js';
-import { deleteSetPieceElement } from './setPieceEditorInteractions.js';
+import { applySetPieceArrowStyle, deleteSetPieceElement, getSetPieceArrowStyle } from './setPieceEditorInteractions.js';
 import {
   adaptLegacyTrainingBoardElement,
   createTrainingTaskBoardElement,
@@ -40,7 +40,7 @@ import { createTrainingTaskEditorSceneV1, readTrainingTaskEditorPayload, seriali
 
 let sequence = 0;
 const id = () => `training-${++sequence}`;
-const tools = ['team-1', 'team-2', 'team-3', 'neutral', 'goalkeeper', 'coach', 'ball', 'cone', 'pole', 'mannequin', 'hoop', 'goal', 'mini_goal', 'arrow', 'curved_arrow', 'dashed_arrow', 'line', 'dashed_line', 'zone', 'text'];
+const tools = ['team-1', 'team-2', 'team-3', 'neutral', 'goalkeeper', 'coach', 'ball', 'cone', 'pole', 'mannequin', 'hoop', 'goal', 'mini_goal', 'arrow', 'curved_arrow', 'dashed_arrow', 'line', 'dashed_line', 'zone', 'text', 'curved_dashed_arrow'];
 const elements = tools.map((tool) => createTrainingTaskBoardElement(tool, id));
 assert.equal(new Set(elements.map((element) => element.id)).size, tools.length, 'cada objeto recibe id estable unico');
 
@@ -131,6 +131,31 @@ const drawnZone = drawTrainingTaskBoardElement('zone', { x: 70, y: 50 }, { x: 30
 assert.deepEqual({ x: drawnZone.x, y: drawnZone.y, width: drawnZone.width, height: drawnZone.height }, { x: 30, y: 20, width: 40, height: 30 }, 'la zona se dibuja por arrastre en cualquier direccion');
 const drawnArrow = drawTrainingTaskBoardElement('arrow', { x: 9, y: 11 }, { x: 41, y: 35 }, id);
 assert.deepEqual({ x1: drawnArrow.x1, y1: drawnArrow.y1, x2: drawnArrow.x2, y2: drawnArrow.y2 }, { x1: 9, y1: 11, x2: 41, y2: 35 });
+const drawnDashedCurve = drawTrainingTaskBoardElement('curved_dashed_arrow', { x: 9, y: 11 }, { x: 41, y: 35 }, id);
+assert.deepEqual(
+  { type: drawnDashedCurve.type, dashed: drawnDashedCurve.dashed, x1: drawnDashedCurve.x1, y1: drawnDashedCurve.y1, x2: drawnDashedCurve.x2, y2: drawnDashedCurve.y2 },
+  { type: 'curved_arrow', dashed: true, x1: 9, y1: 11, x2: 41, y2: 35 },
+  'la curva discontinua utiliza el tipo compatible con el payload y conserva sus coordenadas',
+);
+assert.deepEqual({ controlX: drawnDashedCurve.controlX, controlY: drawnDashedCurve.controlY }, { controlX: 25, controlY: 13 }, 'la curva discontinua comparte la geometría de curvatura');
+assert.equal(getSetPieceArrowStyle(drawnDashedCurve), 'curved_dashed_arrow', 'la selección reconoce la variante discontinua');
+assert.equal(applySetPieceArrowStyle(drawnDashedCurve, 'curved_arrow').dashed, false, 'el inspector permite recuperar el trazo continuo');
+assert.equal(applySetPieceArrowStyle(drawnDashedCurve, 'curved_dashed_arrow').dashed, true, 'el inspector conserva el trazo discontinuo');
+assert.equal(moveTrainingBoardElement(drawnDashedCurve, 3, 4).dashed, true, 'la edición por movimiento conserva el trazo discontinuo');
+const duplicatedDashedCurve = duplicateDiagramElement(drawnDashedCurve, id);
+assert.equal(duplicatedDashedCurve.type, 'curved_arrow');
+assert.equal(duplicatedDashedCurve.dashed, true, 'duplicar conserva el estilo discontinuo');
+let dashedCurveHistory = createDiagramHistory([]);
+dashedCurveHistory = pushDiagramHistory(dashedCurveHistory, [drawnDashedCurve]);
+assert.equal(moveDiagramHistory(dashedCurveHistory, 'undo').elements.length, 0, 'undo elimina la creación de la curva');
+assert.equal(moveDiagramHistory(moveDiagramHistory(dashedCurveHistory, 'undo').history, 'redo').elements[0].dashed, true, 'redo restaura el estilo de la curva');
+assert.equal(deleteSetPieceElement([drawnDashedCurve], drawnDashedCurve.id).length, 0, 'la curva discontinua se puede borrar');
+const dashedCurvePayload = createTrainingTaskEditorSceneV1({ pitchType: 'full', elements: [drawnDashedCurve] });
+assert.deepEqual(
+  readTrainingTaskEditorPayload(serializeTrainingTaskEditorScene(dashedCurvePayload)).scene.board.elements[0],
+  drawnDashedCurve,
+  'el payload V1 guarda y recupera la curva discontinua sin cambiar su tipo',
+);
 
 assert.equal(TRAINING_TASK_SPACE_PRESETS.length, 12, 'el catalogo incluye los 12 espacios solicitados');
 const presetSpaces = TRAINING_TASK_SPACE_PRESETS.map((preset, index) => {

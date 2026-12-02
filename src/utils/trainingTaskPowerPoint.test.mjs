@@ -40,6 +40,7 @@ const task = {
         { id: 'player-2', type: 'participant', x: 76, y: 42, role: 'goalkeeper', colorKey: 'orange', label: 'P' },
         { id: 'arrow-1', type: 'arrow', x1: 20, y1: 30, x2: 54, y2: 25, colorKey: 'blue' },
         { id: 'curve-1', type: 'curved_arrow', x1: 25, y1: 48, x2: 70, y2: 38, controlX: 45, controlY: 20, colorKey: 'red' },
+        { id: 'curve-dashed-1', type: 'curved_arrow', dashed: true, x1: 25, y1: 38, x2: 70, y2: 28, controlX: 45, controlY: 10, colorKey: 'green' },
         { id: 'line-1', type: 'dashed_line', x1: 12, y1: 12, x2: 80, y2: 12, colorKey: 'yellow' },
         { id: 'zone-1', type: 'zone', x: 32, y: 22, width: 18, height: 14, colorKey: 'green', label: 'Zona de presión' },
         { id: 'text-1', type: 'text', x: 50, y: 58, label: 'Salida', colorKey: 'white' },
@@ -94,6 +95,12 @@ test('exports a synthetic "Zona neutral a la espalda" task on one editable A4 la
   assert.match(slideXml, /Evaluación POST 1/);
   assert.match(slideXml, /Buen ritmo/);
   assert.match(slideXml, /Zona de presión/);
+  const firstCurveSegments = [...slideXml.matchAll(/<p:sp>([\s\S]*?)<\/p:sp>/g)]
+    .map(([, shape]) => shape)
+    .filter((shape) => shape.includes('Pizarra - curva 1/12'));
+  assert.equal(firstCurveSegments.length, 2, 'se exportan ambas curvas como trazados editables');
+  assert.ok(firstCurveSegments.some((shape) => /<a:prstDash val="sysDash"\/>/.test(shape)), 'la exportación PowerPoint conserva el estilo discontinuo de la curva');
+  assert.ok(firstCurveSegments.some((shape) => !/val="sysDash"/.test(shape)), 'la curva continua conserva su trazo sólido');
   assert.ok(shapeCount > 40, `expected editable slide shapes, got ${shapeCount}`);
   assert.doesNotMatch(slideXml, /<p:pic>/);
   const transforms = [...slideXml.matchAll(/<a:xfrm(?:\s[^>]*)?>([\s\S]*?)<\/a:xfrm>/g)];

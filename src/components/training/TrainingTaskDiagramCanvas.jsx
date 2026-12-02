@@ -33,7 +33,7 @@ import {
 } from '../../utils/trainingTaskSpatial';
 
 const TRACE_TYPES = new Set(['arrow', 'curved_arrow', 'dashed_arrow', 'double_arrow', 'line', 'dashed_line']);
-const DRAW_TOOLS = new Set(['arrow', 'curved_arrow', 'dashed_arrow', 'line', 'dashed_line', 'zone']);
+const DRAW_TOOLS = new Set(['arrow', 'curved_arrow', 'curved_dashed_arrow', 'dashed_arrow', 'line', 'dashed_line', 'zone']);
 const MEASURABLE_ELEMENT_TYPES = new Set(['participant', 'player', 'opponent', 'ball', 'cone', 'pole', 'mannequin', 'hoop', 'goal', 'mini_goal', 'block', 'conditional_material']);
 const participantCountLabel = (count) => `${count} ${count === 1 ? 'jugador' : 'jugadores'}`;
 const snapValue = (value, snap, calibration) => snap
@@ -542,7 +542,7 @@ export default function TrainingTaskDiagramCanvas({ elements = [], pitchType = '
   };
 
   const adaptedSelected = selected ? adaptLegacyTrainingBoardElement(selected) : null;
-  const draftPath = insertionDraft && TRACE_TYPES.has(insertionDraft.tool)
+  const draftPath = insertionDraft && DRAW_TOOLS.has(insertionDraft.tool) && insertionDraft.tool !== 'zone'
     ? `M${insertionDraft.start.x} ${insertionDraft.start.y} L${insertionDraft.end.x} ${insertionDraft.end.y}`
     : '';
   const draftZone = insertionDraft?.tool === 'zone' ? {
@@ -575,7 +575,7 @@ export default function TrainingTaskDiagramCanvas({ elements = [], pitchType = '
         fill="none" stroke="#facc15" strokeWidth=".75" strokeDasharray="2 1.2" />}
     </g> : null}
     {visibleMeasurements.map((measurement) => { const from = resolveTrainingTaskMeasurementPoint(measurement.from, elements); const to = resolveTrainingTaskMeasurementPoint(measurement.to, elements); const distance = getTrainingTaskMeasurementDistance(measurement, elements); return from && to && distance != null ? <g key={measurement.id} pointerEvents="none"><line x1={from.x} y1={from.y} x2={to.x} y2={to.y} stroke="#facc15" strokeWidth=".55" strokeDasharray="1.5 1" /><circle cx={from.x} cy={from.y} r=".75" fill="#facc15" /><circle cx={to.x} cy={to.y} r=".75" fill="#facc15" /><text x={(from.x + to.x) / 2} y={(from.y + to.y) / 2 - 1} textAnchor="middle" fontSize="1.9" fontWeight="900" fill="#fff" paintOrder="stroke" stroke="#172033" strokeWidth=".55">{measurement.label || `${distance.toFixed(1)} m`}</text></g> : null; })}
-    {draftPath ? <path d={draftPath} fill="none" stroke="#38bdf8" strokeWidth=".8" strokeDasharray="2 1.5" pointerEvents="none" /> : null}
+    {draftPath ? <path d={draftPath} fill="none" stroke="#38bdf8" strokeWidth=".8" strokeDasharray={insertionDraft.tool === 'curved_dashed_arrow' ? '1.5 1' : '2 1.5'} pointerEvents="none" /> : null}
     {draftZone ? <rect {...draftZone} fill="#38bdf8" fillOpacity=".14" stroke="#38bdf8" strokeWidth=".45" strokeDasharray="2 1.5" pointerEvents="none" /> : null}
     {adaptedSelected && !readOnly ? <g className="training-board-selection">
       {TRACE_TYPES.has(adaptedSelected.type) ? <>{(() => { const control = getSetPieceCurveControlPoint(adaptedSelected); return <><TraceHandle x={adaptedSelected.x1} y={adaptedSelected.y1} onPointerDown={(event) => startDrag(event, selected, 'start')} /><TraceHandle x={adaptedSelected.x2} y={adaptedSelected.y2} onPointerDown={(event) => startDrag(event, selected, 'end')} />{adaptedSelected.type === 'curved_arrow' ? <TraceHandle x={control.x} y={control.y} filled onPointerDown={(event) => startDrag(event, selected, 'control')} /> : null}</>; })()}</> : adaptedSelected.type === 'preset_space' ? <g transform={`rotate(${Number(adaptedSelected.rotation) || 0} ${Number(adaptedSelected.x) + Number(adaptedSelected.width) / 2} ${Number(adaptedSelected.y) + Number(adaptedSelected.height) / 2})`}>

@@ -34,6 +34,9 @@ assert.match(canvas, /recordHistory: true/, 'el final del gesto crea un unico ch
 assert.match(canvas, /svgRef\.current\?\.setPointerCapture/, 'el drag captura el puntero sobre el SVG raiz estable');
 assert.doesNotMatch(canvas, /onPointerLeave=\{stop\}/, 'salir del hit area no corta prematuramente el drag');
 assert.match(canvas, /strokeWidth=\{preview \? '\.72' : '\.55'\}/, 'flechas y lineas conservan trazo fino con refuerzo controlado en preview');
+assert.match(canvas, /const dashed = \['dashed_arrow', 'dashed_line'\]\.includes\(element\.type\) \|\| element\.dashed/, 'el canvas aplica el estilo discontinuo persistido a las curvas');
+assert.match(toolbar, /'curved_dashed_arrow'/, 'la barra ofrece la variante curva discontinua');
+assert.match(editor, /option value="curved_dashed_arrow">Curva discontinua/, 'el inspector permite alternar el estilo de una curva seleccionada');
 assert.match(canvas, /stroke="transparent" strokeWidth="3\.5"/, 'los trazados conservan hit area independiente');
 assert.match(canvas, /function TraceHandle/, 'los handles separan tamano visual y tactil');
 assert.match(canvas, /backLeft.*backRight/, 'la red de porteria tiene frente y fondo asimetricos');
