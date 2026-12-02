@@ -20,7 +20,7 @@ function Activity({ item, client, ctsId, onSaved, canWrite }) {
     } finally { setBusy(false); }
   };
   return <article className="space-y-3 rounded-xl border border-white/10 p-4">
-    <p>{item.date} · {item.mc == null ? 'Sin MC' : `MC ${item.mc}`} · {item.free_title || 'Actividad libre'}</p>
+    <p>{item.date} · {item.mc == null ? 'Sin MC' : `MC ${item.mc}`} · {item.free_title || 'Actividad'}</p>
     <p className="text-xs text-slate-400">{item.minutes ?? '?'} min · {item.minuteSource}</p>
     <FreeActivityClassification value={value} onChange={setValue} disabled={busy || !canWrite || reviewed} />
     {canWrite && <div className="flex flex-wrap gap-2">{reviewed ?
@@ -40,8 +40,8 @@ function Activity({ item, client, ctsId, onSaved, canWrite }) {
 
 export default function FreeActivityClassificationList({ activities, client, ctsId, canWrite, onSaved }) {
   const [all, setAll] = useState(false);
-  const visible = activities.filter(item => all || !item.reviewed);
-  return <div className="mt-4 space-y-3"><label className="flex gap-2 text-sm"><input type="checkbox" checked={all} onChange={event => setAll(event.target.checked)} />Mostrar también clasificadas para corregirlas o vaciarlas</label>
+  const visible = activities.filter(item => all || !item.reviewed || !item.hasValidType);
+  return <div className="mt-4 space-y-3"><label className="flex gap-2 text-sm"><input type="checkbox" checked={all} onChange={event => setAll(event.target.checked)} />Mostrar también actividades ya revisadas para corregirlas</label>
     {!canWrite && <p>Consulta: no tienes permiso de escritura vigente o la temporada está cerrada.</p>}
     {!visible.length && <p>No hay actividades pendientes con estos filtros.</p>}
     {visible.map(item => <Activity key={`${item.id}:${JSON.stringify(item.statistical_classification)}`} item={item} client={client} ctsId={ctsId} canWrite={canWrite} onSaved={onSaved} />)}

@@ -4,6 +4,8 @@ import { transform } from 'esbuild';
 
 const app = readFileSync('src/App.jsx', 'utf8');
 const wrapper = readFileSync('src/components/GroupTrainingContext.jsx', 'utf8');
+const analysis = readFileSync('src/components/GroupTrainingAnalysis.jsx', 'utf8');
+const classificationList = readFileSync('src/components/FreeActivityClassificationList.jsx', 'utf8');
 const legacy = app.slice(app.indexOf("const [groupAnalysisTab"), app.indexOf('function CtsWorkspace'));
 assert.match(legacy, /groupAnalysisTab === 'training' && <GroupTrainingContext/);
 assert.match(legacy, /groupAnalysisTab === 'competition' \? \(\(\) =>/);
@@ -13,6 +15,14 @@ assert.match(wrapper, /loadPlannedContexts\(client, clubId\)/);
 assert.match(wrapper, /appcaudal-planned-cts:/);
 assert.match(wrapper, /state.scope !== scope/);
 assert.match(wrapper, /key=\{selected.id\}/);
+assert.match(wrapper, /contextOptions=\{state.rows\}/);
+assert.match(analysis, /Equipo y temporada/);
+assert.match(analysis, /Indicadores principales de entrenamientos/);
+assert.match(analysis, /Evolución por microciclos/);
+assert.match(analysis, /DistributionDonut title="Fases del juego"/);
+assert.match(analysis, /DistributionDonut title="Momentos del juego"/);
+assert.match(analysis, /<details className=\{panel\}>[\s\S]*Calidad del registro/);
+assert.match(classificationList, /all \|\| !item\.reviewed \|\| !item\.hasValidType/);
 // Execute the actual preference resolver after compiling JSX; no backend writes.
 const compiled = await transform(wrapper.replace(/^import .*;\r?\n/gm, ''), { loader: 'jsx', format: 'cjs' });
 const module = { exports: {} };

@@ -38558,11 +38558,11 @@ function CtsWorkspace({ controlledSession, identity, selectedCtsId, availableCon
           <button type="button" onClick={() => setRevision((value) => value + 1)} className="mt-4 rounded-xl border border-white/20 px-4 py-2">Reintentar</button>
         </section>}
         {snapshot.status === 'ready' && <>
-          <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-white/10 bg-white/5 p-3 text-sm">
+          {activeTab !== 'Análisis Grupal' && <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-white/10 bg-white/5 p-3 text-sm">
             <TeamLogo src={context.teamCrest} teamName={context.teamName} size="sm" />
             <span className="font-semibold">{context.teamName} · {context.seasonLabel}</span>
             <span className="ml-auto rounded-full border border-white/15 px-3 py-1 text-xs font-bold">{context.seasonStatus === 'closed' ? 'Temporada cerrada · consulta' : 'Consulta CTS'}</span>
-          </div>
+          </div>}
           {activeTab === 'Inicio' && <div className="space-y-4">
             <section className="relative overflow-hidden rounded-[1.35rem] border border-white/10 bg-[#0b1220] p-6 shadow-[0_16px_48px_rgba(0,0,0,0.24)]">
               <p className="text-xs font-black uppercase tracking-[0.2em] text-caudal-electric">NEXO CLUB · Cuerpo técnico</p>
@@ -38624,7 +38624,8 @@ function CtsWorkspace({ controlledSession, identity, selectedCtsId, availableCon
             </article>)}</div>
             {!historicalContexts.length && <p className="mt-4 rounded-2xl bg-white/5 p-5 text-slate-400">No hay otros contextos autorizados.</p>}
           </section>}
-          {activeTab === 'Análisis Grupal' && <GroupTrainingAnalysis key={context.id} client={supabase} context={context} />}
+          {activeTab === 'Análisis Grupal' && <GroupTrainingAnalysis key={context.id} client={supabase} context={context}
+            contextOptions={availableContexts} selectedContextId={selectedCtsId} onContextChange={onSelectContext} />}
           {!CTS_READ_TABS.has(activeTab) && activeTab !== 'Mi historial' && activeTab !== 'Análisis Grupal' && <section className="rounded-[1.35rem] border border-white/10 bg-[#091428]/[0.92] p-6">
             <h2 className="text-2xl font-black">{activeTab}</h2><p className="mt-3 text-slate-400">{pendingText}</p>
           </section>}

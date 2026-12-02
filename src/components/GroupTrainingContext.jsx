@@ -29,17 +29,12 @@ export default function GroupTrainingContext({ client, membership, userId, prefe
   if (state.status === 'error') return <p role="alert" className="text-red-200">{state.message}</p>;
   const selected = state.rows.find(row => row.id === state.selected);
   if (!selected) return <p>No hay equipos y temporadas autorizados para consultar entrenamientos.</p>;
-  return <div className="space-y-5">
-    <label className="grid gap-2 text-sm">Equipo y temporada
-      <select className="min-h-11 rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-white" value={selected.id} onChange={event => {
-        const id = event.target.value;
-        if (!state.rows.some(row => row.id === id)) return;
-        setState(current => ({ ...current, selected: id }));
-        try { if (storageKey) window.localStorage.setItem(storageKey, id); } catch { /* Optional preference. */ }
-      }}>
-        {state.rows.map(row => <option key={row.id} value={row.id}>{row.team_name} · {row.label}{row.status === 'closed' ? ' · Cerrada' : ''}</option>)}
-      </select>
-    </label>
-    <GroupTrainingAnalysis key={selected.id} client={client} context={{ id: selected.id, teamName: selected.team_name, seasonLabel: selected.label }} />
-  </div>;
+  const selectContext = id => {
+    if (!state.rows.some(row => row.id === id)) return;
+    setState(current => ({ ...current, selected: id }));
+    try { if (storageKey) window.localStorage.setItem(storageKey, id); } catch { /* Optional preference. */ }
+  };
+  return <GroupTrainingAnalysis key={selected.id} client={client}
+    context={{ id: selected.id, teamName: selected.team_name, seasonLabel: selected.label }}
+    contextOptions={state.rows} selectedContextId={selected.id} onContextChange={selectContext} />;
 }
