@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client';
 import AppAuthShell from './AppAuthShell';
 import { registerAppServiceWorker } from './pwa/registerPwa';
 import { PDF_GENERATOR_LOAD_ERROR_MESSAGE, recoverFromStaleChunkOnce } from './utils/pwaChunkRecovery';
+import PwaUpdateBanner from './components/pwa/PwaUpdateBanner';
 import './index.css';
 
 registerAppServiceWorker();
@@ -28,6 +29,9 @@ window.addEventListener('unhandledrejection', (event) => {
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
-    <AppAuthShell />
+    <>
+      <AppAuthShell />
+      <PwaUpdateBanner />
+    </>
   </React.StrictMode>
 );

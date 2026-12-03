@@ -45,6 +45,7 @@ import {
   loadTrainingTaskFeedback,
   updateTrainingTaskFeedback,
 } from '../../utils/trainingTaskFeedbackStore';
+import { registerUnsavedChangesSource } from '../../pwa/pwaUpdateManager';
 
 const BUCKET = TRAINING_TASK_BUCKET;
 const formatDate = (value) => value ? new Intl.DateTimeFormat('es-ES', { dateStyle: 'medium' }).format(new Date(value)) : '—';
@@ -294,6 +295,7 @@ export default function TrainingTasksSection({ membership = null, userId = '', p
   const draftDirty = useMemo(() => Boolean(draft && draftBaseline && JSON.stringify(draft) !== JSON.stringify(draftBaseline)), [draft, draftBaseline]);
   const feedbackDraftDirty = Boolean(feedbackEditingId)
     || JSON.stringify(feedbackDraft) !== JSON.stringify(feedbackDraftBaseline.current);
+  useEffect(() => registerUnsavedChangesSource('training-tasks', () => draftDirty || feedbackDraftDirty), [draftDirty, feedbackDraftDirty]);
   const clearFilters = () => { setFilters(createTrainingTaskFilters()); setShowAdvancedFilters(false); };
   const clearFilter = (key) => setFilters((current) => ({ ...current, [key]: '' }));
   const openExportDialog = () => {

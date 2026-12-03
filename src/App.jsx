@@ -136,6 +136,7 @@ import {
   resolvePlayerConnectionIdentity,
 } from './utils/playerProductionDetails';
 import { PDF_GENERATOR_LOAD_ERROR_MESSAGE, recoverFromStaleChunkOnce } from './utils/pwaChunkRecovery';
+import { registerUnsavedChangesSource } from './pwa/pwaUpdateManager';
 import {
   POST_EVENT_TYPES,
   buildPostEventTypesFromCatalog,
@@ -5566,8 +5567,22 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
   const [matchPlanDirty, setMatchPlanDirty] = useState(false);
   const matchPlanNavigationGuardRef = useRef(null);
   const [printMatchPlanDirty, setPrintMatchPlanDirty] = useState(false);
+  useEffect(() => {
+    const sources = [
+      ['planned-sessions', () => plannedSessionsDirty],
+      ['microcycles', () => microcyclesDirty],
+      ['match-plan', () => matchPlanDirty],
+      ['print-match-plan', () => printMatchPlanDirty],
+    ].map(([key, readDirty]) => registerUnsavedChangesSource(key, readDirty));
+    return () => sources.forEach((remove) => remove());
+  }, [plannedSessionsDirty, microcyclesDirty, matchPlanDirty, printMatchPlanDirty]);
   const [tacticalSavePending, setTacticalSavePending] = useState(false);
   const [rivalScoutingSavePending, setRivalScoutingSavePending] = useState(false);
+  useEffect(() => {
+    const tactical = registerUnsavedChangesSource('tactical-workspace', () => tacticalSavePending);
+    const rival = registerUnsavedChangesSource('rival-scouting', () => rivalScoutingSavePending);
+    return () => { tactical(); rival(); };
+  }, [tacticalSavePending, rivalScoutingSavePending]);
   const printMatchPlanNavigationGuardRef = useRef(null);
   const tacticalNavigationGuardRef = useRef(null);
   const rivalScoutingNavigationGuardRef = useRef(null);
