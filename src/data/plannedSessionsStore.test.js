@@ -109,8 +109,9 @@ const photoClient = { rpc: async () => ({error:{code:'0A000',message:'03C: los a
     assert.equal(name, 'import-session-photos'); assert.deepEqual(body.payload,photoPayload);
     return {data:{revision:3}};
   } } };
-assert.equal(await savePlannedSession(photoClient, photoPayload, true,
-  [{ kind: 'library_task', sourceTaskId: 'task', hasUploadedImages: true }]),3);
+await assert.rejects(savePlannedSession(photoClient, photoPayload, true,
+  [{ kind: 'library_task', sourceTaskId: 'task', hasUploadedImages: true }]),
+  error => error.code === '0A000', 'V2 no invoca la Edge Function de copias históricas');
 const youtubeCalls = [];
 const youtubeClient = { rpc: async (name) => { youtubeCalls.push(name); return { error: { code: '0A000', message: '03C: los archivos subidos requieren copia histÃ³rica verificada' } }; }, functions: { invoke: async () => { throw new Error('No debe invocarse import-session-photos'); } } };
 await assert.rejects(savePlannedSession(youtubeClient, photoPayload, true,

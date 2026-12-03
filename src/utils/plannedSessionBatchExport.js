@@ -42,10 +42,17 @@ export const loadPlannedSessionPrintData = async (client, row, clubTeamSeasonId,
     throw new Error('Los datos de la sesión no coinciden con el equipo, temporada o fecha consultados.');
   const editor = hydratePlannedEditor(data.session, data.slots, data.items);
   assertHistoricalImagesReady(editor.slots, activityImages);
+  const snapshotMediaByTask = editor.slots.flatMap((slot) => slot.items)
+    .filter((item) => item.kind === 'library_task' && !item.snapshot?.historic_images)
+    .reduce((map, item) => {
+      const media = item.snapshot?.media || [];
+      if (media.length) map[item.sourceTaskId] = media;
+      return map;
+    }, {});
   const libraryTaskImages = await loadPlannedLibraryTaskImages(client,
     editor.slots.flatMap((slot) => slot.items)
       .filter((item) => item.kind === 'library_task' && !item.snapshot?.historic_images)
-      .map((item) => item.sourceTaskId));
+      .map((item) => item.sourceTaskId), snapshotMediaByTask);
   const distribution = distributionRow ? normalizeDistribution(distributionRow) : emptyDistribution();
   const positions = distribution.specific_positions_snapshot.length
     ? distribution.specific_positions_snapshot

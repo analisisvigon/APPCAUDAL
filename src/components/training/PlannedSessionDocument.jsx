@@ -228,11 +228,13 @@ function ExerciseBlock({ slot, number, phase, canEdit, busy, issue, updateSlot, 
               </details> : null}
             </div>
             <div className="planned-sheet-representation"><b>REPRESENTACIÓN GRÁFICA</b>
-              <div className={`planned-sheet-board-visual${libraryImage ? ' planned-sheet-library-image' : ''}`}>
-                {historic && taskActivityImages.length ? <PlannedSessionActivityImageGrid images={taskActivityImages} /> : libraryImage
+              <div className={`planned-sheet-board-visual${libraryImage?.signedUrl ? ' planned-sheet-library-image' : ''}`}>
+                {historic && taskActivityImages.length ? <PlannedSessionActivityImageGrid images={taskActivityImages} /> : libraryImage?.signedUrl
                   ? <img src={libraryImage.signedUrl} alt={libraryImage.originalName || `Representación de ${getPlannedLibraryValue(task, 'name')}`} />
                   : <TrainingTaskBoardPreview payload={boardPayload} />}
               </div>
+              {libraryImage?.unavailable && !historic && !hasBoard
+                ? <small className="planned-sheet-library-image-unavailable">Imagen original no disponible.</small> : null}
               {boardTeams.length ? <div className="planned-sheet-team-lists" aria-label="Equipos y jugadores asignados en la pizarra">
                 {boardTeams.map((team) => <div className="planned-sheet-team-line" key={team.key}
                   style={{ borderLeftColor: team.colorValue || '#333' }}>

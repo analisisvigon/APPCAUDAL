@@ -40,6 +40,7 @@ import {
   loadPlannedContexts,
   loadPlannedSession,
   listPlannedLibraryTasks,
+  loadPlannedLibraryTaskImages,
   savePlannedSession,
   savePlannedLibraryVideoLinks,
   savePlannedFreeVideoLinks,
@@ -154,6 +155,7 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
   deletionScopeRef.current = `${userId}:${membership?.club_id}:${contextId}`;
   const [retirementReason, setRetirementReason] = useState('');
   const [libraryTasks, setLibraryTasks] = useState([]);
+  const [sessionLibraryTaskImages, setSessionLibraryTaskImages] = useState({});
   const [libraryLoading, setLibraryLoading] = useState(false);
   const [libraryError, setLibraryError] = useState('');
   const [seriesSupported, setSeriesSupported] = useState(false);
@@ -227,9 +229,9 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
   const [baselineSessionValue, setBaselineSessionValue] = useState('');
   const [valueSupported, setValueSupported] = useState(false);
   const selected = contexts.find((row) => row.id === contextId) || null;
-  const libraryTaskImages = Object.fromEntries(libraryTasks
+  const libraryTaskImages = { ...Object.fromEntries(libraryTasks
     .filter((task) => task.representationImage)
-    .map((task) => [task.id, task.representationImage]));
+    .map((task) => [task.id, task.representationImage])), ...sessionLibraryTaskImages };
   const localNow = new Date();
   const localToday = `${localNow.getFullYear()}-${String(localNow.getMonth() + 1).padStart(2, '0')}-${String(localNow.getDate()).padStart(2, '0')}`;
   const defaultAvailableCount = roster.filter((player) => !availability[player.player_id]).length +
@@ -689,6 +691,25 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
     }).finally(() => { if (!cancelled) setLibraryLoading(false); });
     return () => { cancelled = true; };
   }, [client, selected?.club_id, Boolean(editor), userId, seriesSupported, contentSupported]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!editor?.id) { setSessionLibraryTaskImages({}); return undefined; }
+    const libraryItems = editor.slots.flatMap((slot) => slot.items)
+      .filter((item) => item.kind === 'library_task' && item.sourceTaskId);
+    const ids = libraryItems.map((item) => item.sourceTaskId);
+    const snapshots = libraryItems.reduce((map, item) => {
+      const media = item.snapshot?.media || [];
+      if (media.length) map[item.sourceTaskId] = media;
+      return map;
+    }, {});
+    loadPlannedLibraryTaskImages(client, ids, snapshots).then((images) => {
+      if (!cancelled) setSessionLibraryTaskImages(images);
+    }).catch(() => {
+      if (!cancelled) setSessionLibraryTaskImages({});
+    });
+    return () => { cancelled = true; };
+  }, [client, editor?.id, editor?.revision]);
 
   useEffect(() => {
     let cancelled = false;

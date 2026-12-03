@@ -66,10 +66,12 @@ function PrintTask({ item, index, hasExerciseDimensions, pitchAppearance, activi
       <div className="planned-print-graphic"><b>REPRESENTACIÓN GRÁFICA</b>
         {historic && activityImages?.length ? <PlannedSessionActivityImageGrid images={activityImages} className="planned-print-activity-images" />
           : hasBoard ? <div className="planned-print-board"><TrainingTaskBoardPreview payload={payload} pitchAppearance={pitchAppearance} /></div>
-          : libraryImage ? <div className="planned-print-library-image"><img src={libraryImage.signedUrl}
+          : libraryImage?.signedUrl ? <div className="planned-print-library-image"><img src={libraryImage.signedUrl}
             alt={libraryImage.originalName || `Representación de ${value(name)}`} /></div>
           : activityImages?.length ? <PlannedSessionActivityImageGrid images={activityImages} className="planned-print-activity-images" />
           : <div className="planned-print-board-empty" aria-label="Pizarra sin contenido" />}
+        {libraryImage?.unavailable && !historic && !hasBoard
+          ? <small className="planned-print-library-image-unavailable">Imagen original no disponible.</small> : null}
         {teams.length ? <div className="planned-print-teams">{teams.map((team) =>
           <div key={team.key} style={{ borderLeftColor: team.colorValue || '#333' }}>
             <b>{team.colorName.toLocaleUpperCase('es')}</b> · {team.teamName}: {team.players.join(', ')}

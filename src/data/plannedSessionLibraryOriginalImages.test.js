@@ -1,0 +1,50 @@
+import assert from 'node:assert/strict';
+import { loadPlannedLibraryTaskImages } from './plannedSessionsStore.js';
+
+const makeQuery = (table, rows) => ({
+  select() { return this; },
+  in() { return this; },
+  eq() { return this; },
+  order() { return this; },
+  then(resolve) { resolve({ data: rows[table] || [], error: null }); },
+});
+
+const signedCalls = [];
+const client = {
+  from(table) {
+    return makeQuery(table, {
+      training_tasks: [], // El origen puede haberse eliminado después del snapshot.
+      training_task_media: [],
+    });
+  },
+  storage: { from(bucket) {
+    assert.equal(bucket, 'training-task-files');
+    return { async createSignedUrl(path) {
+      signedCalls.push(path);
+      return { data: { signedUrl: `signed:${path}` }, error: null };
+    } };
+  } },
+};
+
+const images = await loadPlannedLibraryTaskImages(client, ['task-1'], {
+  'task-1': [{ id: 'media-1', kind: 'image', source: 'upload',
+    storage_path: 'club/task/author/media-image.webp', original_name: 'ejercicio.webp' }],
+});
+assert.equal(images['task-1'].signedUrl, 'signed:club/task/author/media-image.webp',
+  'firma la referencia original solo al leer la sesión');
+assert.deepEqual(signedCalls, ['club/task/author/media-image.webp']);
+
+const unavailableClient = {
+  ...client,
+  storage: { from: () => ({ async createSignedUrl() {
+    return { data: null, error: new Error('objeto eliminado') };
+  } }) },
+};
+const unavailable = await loadPlannedLibraryTaskImages(unavailableClient, ['task-1'], {
+  'task-1': [{ id: 'media-1', kind: 'image', source: 'upload',
+    storage_path: 'club/task/author/media-image.webp' }],
+});
+assert.equal(unavailable['task-1'].unavailable, true,
+  'una imagen original ausente no impide abrir la sesión y devuelve estado explicable');
+
+console.log('planned session original image references tests passed');

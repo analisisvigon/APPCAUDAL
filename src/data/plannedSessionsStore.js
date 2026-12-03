@@ -394,20 +394,45 @@ const hydratePlannedLibraryImages = async (client, tasks) => {
           originalName: task.attachment_name || task.name }];
       }
     } catch {
-      // Una imagen inaccesible no debe impedir abrir ni imprimir la sesión.
+      // Una imagen inaccesible no debe impedir abrir ni imprimir la sesión;
+      // conservamos un estado explícito para que la interfaz pueda explicarlo.
+      if (featured?.storagePath || legacyPath) {
+        return [task.id, { id: featured?.id || `legacy-${task.id}`, signedUrl: '',
+          unavailable: true, originalName: featured?.originalName || task.attachment_name || task.name }];
+      }
     }
     return [task.id, null];
   }));
   return Object.fromEntries(entries.filter(([, image]) => image));
 };
 
-export const loadPlannedLibraryTaskImages = async (client, taskIds) => {
+export const loadPlannedLibraryTaskImages = async (client, taskIds, snapshotMediaByTask = {}) => {
   const ids = [...new Set((taskIds || []).filter(Boolean))];
   if (!ids.length) return {};
   const tasks = unwrap(await client.from('training_tasks')
     .select('id,name,preview_path,attachment_path,attachment_name,attachment_mime')
     .in('id', ids)) || [];
-  return hydratePlannedLibraryImages(client, tasks);
+  const current = await hydratePlannedLibraryImages(client, tasks);
+  const entries = { ...current };
+  await Promise.all(ids.map(async (taskId) => {
+    const snapshotImages = (snapshotMediaByTask[taskId] || [])
+      .filter((row) => row?.source === 'upload' && row?.kind === 'image' &&
+        (row.storage_path || row.storagePath));
+    if (!snapshotImages.length || entries[taskId]?.signedUrl) return;
+    const preferred = snapshotImages[0];
+    const storagePath = preferred.storage_path || preferred.storagePath;
+    try {
+      const { data, error } = await client.storage.from(TRAINING_TASK_MEDIA_BUCKET)
+        .createSignedUrl(storagePath, 3600);
+      if (error) throw error;
+      entries[taskId] = { id: preferred.id || `snapshot-${taskId}`, signedUrl: data.signedUrl,
+        originalName: preferred.original_name || preferred.originalName || taskId };
+    } catch {
+      entries[taskId] = { id: preferred.id || `snapshot-${taskId}`, signedUrl: '',
+        unavailable: true, originalName: preferred.original_name || preferred.originalName || taskId };
+    }
+  }));
+  return entries;
 };
 
 export const listPlannedLibraryTasks = async (client, clubId, seriesEnabled = false, contentEnabled = false) => {
@@ -418,15 +443,21 @@ export const listPlannedLibraryTasks = async (client, clubId, seriesEnabled = fa
   const [images, mediaRows] = await Promise.all([
     hydratePlannedLibraryImages(client, tasks),
     tasks.length ? Promise.resolve(client.from('training_task_media').select('*')
-      .in('task_id', tasks.map((task) => task.id)).eq('source', 'url')
+      .in('task_id', tasks.map((task) => task.id))
       .order('sort_order', { ascending: true }).order('created_at', { ascending: true })).then(unwrap) : [],
   ]);
   const mediaByTask = (mediaRows || []).reduce((groups, row) => {
-    if (['video', 'link'].includes(row.kind)) groups[row.task_id] = [...(groups[row.task_id] || []), row];
+    if (row.source === 'url' && ['video', 'link'].includes(row.kind))
+      groups[row.task_id] = [...(groups[row.task_id] || []), row];
+    return groups;
+  }, {});
+  const uploadedImagesByTask = (mediaRows || []).reduce((groups, row) => {
+    if (row.source === 'upload' && row.kind === 'image') groups[row.task_id] = true;
     return groups;
   }, {});
   return tasks.map((task) => ({ ...task, media: mediaByTask[task.id] || [],
-    hasUploadedImages: Boolean((String(task.attachment_mime || '').startsWith('image/') && task.attachment_path) || task.preview_path),
+    hasUploadedImages: Boolean(uploadedImagesByTask[task.id] ||
+      (String(task.attachment_mime || '').startsWith('image/') && task.attachment_path) || task.preview_path),
     representationImage: images[task.id] || null }));
 };
 
@@ -482,6 +513,9 @@ export const hasPlannedLibraryUploadedImages = (items = []) => items.some((item)
 
 export const savePlannedSession = async (client, payload, use03c = false, libraryItems = []) => {
   const response = await client.rpc('save_planned_session_classification_v2', { p_payload: payload, p_use_03c: use03c });
+  // Las imágenes de Biblioteca se conservan como referencias privadas en el
+  // snapshot. La ruta histórica import-session-photos no se invoca en V2.
+  return unwrap(response);
   if (!use03c || response.error?.code !== '0A000' ||
       !response.error.message?.includes('los archivos subidos requieren copia histórica verificada') ||
       !payload.p_slots?.some(slot => slot.items.some(item => item.kind === 'library_task' && item.source_task_id)) ||
@@ -489,7 +523,7 @@ export const savePlannedSession = async (client, payload, use03c = false, librar
     return unwrap(response);
   // The rejected 03C transaction has rolled back. Only this specific rejection
   // needs the Storage preparation path before retrying the same CAS.
-  const result = unwrap(await client.functions.invoke('import-session-photos', { body: { payload } }));
+  throw new Error('Las copias históricas de archivos de Biblioteca no están habilitadas en V2.');
   if (result?.error) throw Object.assign(new Error(result.error), { code: result.code });
   if (!Number.isInteger(result?.revision)) throw new Error('No se pudo verificar la revisión tras incorporar las imágenes.');
   return result.revision;
