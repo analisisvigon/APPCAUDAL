@@ -43,7 +43,7 @@ const validHttpsLink = (value) => typeof value === 'string' && value.length <= 2
   /^https:\/\/[^\s<>"']+$/.test(value);
 export const getPlannedLibraryVideoUrl = (item) => {
   if (Object.prototype.hasOwnProperty.call(item?.working || {}, 'video_url')) {
-    return validHttpsLink(item.working.video_url) ? item.working.video_url : '';
+    return item.working.video_url ?? '';
   }
   const media = item?.snapshot?.media || item?.previewMedia || [];
   return media.find((row) => row?.source === 'url' && row?.kind === 'video' &&
@@ -222,7 +222,8 @@ export const hydratePlannedEditor = (session, slots = [], items = []) => {
     else if (item.kind === 'library_task') list.push({
       id: item.id, kind: 'library_task',
       sourceTaskId: item.source_task_uuid_snapshot,
-      snapshot: item.task_snapshot, working: item.task_snapshot?.working || {},
+      snapshot: item.task_snapshot, working: { ...item.task_snapshot?.working,
+        ...(item.library_video_edits?.length ? { video_url: item.library_video_edits.at(-1).video_url } : {}) },
       minutes: text(item.activity_minutes), sort_order: item.sort_order,
     });
     else list.push({ id: item.id, kind: item.kind, sort_order: item.sort_order });

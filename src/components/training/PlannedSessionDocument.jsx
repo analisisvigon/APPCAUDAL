@@ -247,7 +247,7 @@ function ExerciseBlock({ slot, number, phase, canEdit, busy, issue, updateSlot, 
               disabled={!canEdit || busy || !libraryVideoLinksSupported}
               hint={!libraryVideoLinksSupported ? 'Requiere instalar la ampliación de enlaces de sesión.' : ''}
               issue={fieldIssue('url', slot.id, task.id)}
-              onChange={(value) => updateTask(slot.id, task.id, 'video_url', value)} />
+              onChange={(value) => updateTask(slot.id, task.id, 'video_url', value || null)} />
             {!exerciseDimensionsSupported ? <div className="planned-sheet-copy-space">Espacio · {getPlannedLibrarySource(task).space_width_m ?? '—'} × {getPlannedLibrarySource(task).space_length_m ?? '—'} m</div> : null}
           </div>
         </> : <>

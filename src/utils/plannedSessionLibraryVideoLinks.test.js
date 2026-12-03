@@ -33,7 +33,7 @@ assert.deepEqual(getPlannedSessionPrintLinks(edited.slots[0].items[0]).map((entr
 ]);
 
 const persistedRow = structuredClone(row);
-persistedRow.task_snapshot.working.video_url = 'https://youtu.be/local000001';
+persistedRow.library_video_edits = [{ video_url: 'https://youtu.be/local000001' }];
 const reloaded = hydratePlannedEditor(session, [slot], [persistedRow]);
 assert.equal(getPlannedLibraryVideoUrl(reloaded.slots[0].items[0]), 'https://youtu.be/local000001');
 const removed = structuredClone(reloaded);
@@ -49,7 +49,7 @@ const calls = [];
 const client = { rpc: async (name, args) => { calls.push([name, args]); return { data: name.includes('ready') ? true : null }; } };
 assert.equal(await checkPlannedLibraryVideoLinksReady(client), true);
 await savePlannedLibraryVideoLinks(client, 'cts', 'session', 4, plannedLibraryVideoLinkChanges(edited, baseline));
-assert.equal(calls[1][0], 'save_planned_session_library_video_links_v1');
+assert.equal(calls[1][0], 'save_planned_session_library_video_links_v2');
 assert.equal(calls[1][1].p_changes[0].value, 'https://youtu.be/local000001');
 
 const documentSource = readFileSync('src/components/training/PlannedSessionDocument.jsx', 'utf8');
@@ -60,4 +60,11 @@ assert.match(migration, /planned_session_realizations/);
 assert.match(migration, /club_team_season_permissions/);
 assert.match(migration, /jsonb_set\(v_working,'\{video_url\}'/);
 assert.ok(!/disable.*trigger|disable.*row level/i.test(migration));
+assert.deepEqual(reloaded.slots[0].items[0].snapshot, snapshot);
+persistedRow.library_video_edits.push({video_url:null});
+const cleared = hydratePlannedEditor(session,[slot],[persistedRow]).slots[0].items[0];
+assert.deepEqual(getPlannedSessionPrintLinks(cleared), getPlannedSessionPrintLinks(removed.slots[0].items[0]));
+const v2 = readFileSync('supabase_planned_session_library_video_links_v2.sql','utf8');
+assert.doesNotMatch(v2, /set task_snapshot|Una sesión realizada conserva/);
+assert.match(v2, /set library_video_edits/);
 console.log('planned session Library video links tests passed');

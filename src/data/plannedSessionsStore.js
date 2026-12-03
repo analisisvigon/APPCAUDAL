@@ -423,7 +423,7 @@ export const listPlannedLibraryTasks = async (client, clubId, seriesEnabled = fa
 };
 
 export const checkPlannedLibraryVideoLinksReady = async (client) => {
-  const result = await client.rpc('planned_session_library_video_links_ready_v1');
+  const result = await client.rpc('planned_session_library_video_links_ready_v2');
   if (!result.error) return result.data === true;
   if (['42883', 'PGRST202', 'PGRST205'].includes(result.error.code)) return false;
   throw result.error;
@@ -431,7 +431,7 @@ export const checkPlannedLibraryVideoLinksReady = async (client) => {
 
 export const savePlannedLibraryVideoLinks = async (client, ctsId, sessionId, revision, changes) => {
   if (!changes.length) return;
-  unwrap(await client.rpc('save_planned_session_library_video_links_v1', {
+  unwrap(await client.rpc('save_planned_session_library_video_links_v2', {
     p_cts_id: ctsId, p_session_id: sessionId, p_expected_revision: revision, p_changes: changes,
   }));
 };

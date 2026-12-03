@@ -1006,9 +1006,12 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
     let original = baseline;
     let creating = false;
     const wasNew = !working.id;
+    const onlyLibraryLinks = !wasNew && libraryVideoChanges.length > 0 &&
+      JSON.stringify(buildPlannedSavePayload(working, original)) === JSON.stringify(buildPlannedSavePayload(original, original)) &&
+      working.session_date === original.session_date;
     const materialNeedsSync = materialSupported && materialState &&
       (wasNew || materialDirty || working.header.material !== original?.header.material ||
-        JSON.stringify(working.slots) !== JSON.stringify(original?.slots));
+        (!onlyLibraryLinks && JSON.stringify(working.slots) !== JSON.stringify(original?.slots)));
     const completed = [];
     let stage = 'la sesión';
     let revision = working.revision;
@@ -1039,13 +1042,17 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
       if (editorDirty || wasNew) {
         stage = 'guardar datos generales y ejercicios';
         const use03c = hasPlannedLibraryItems(working) || hasPlannedLibraryItems(original);
-        const nextRevision = await savePlannedSession(client, buildPlannedSavePayload(working, original), use03c);
-        advance(nextRevision);
+        const nextRevision = onlyLibraryLinks ? revision :
+          await savePlannedSession(client, buildPlannedSavePayload(working, original), use03c);
+        if (!onlyLibraryLinks) {
+          advance(nextRevision);
+          completed.push('datos generales y ejercicios');
+        }
         if (libraryVideoChanges.length) {
           stage = 'guardar enlaces de Biblioteca';
           await savePlannedLibraryVideoLinks(client, selected.id, working.id, nextRevision, libraryVideoChanges);
+          completed.push('enlaces de Biblioteca');
         }
-        completed.push('datos generales y ejercicios');
         stage = 'verificar datos generales y ejercicios';
         const data = await loadPlannedSession(client, working.id, selected.id);
         const fresh = hydratePlannedEditor(data.session, data.slots, data.items);
