@@ -348,11 +348,18 @@ export const listPlannedOpponents = async (client, clubTeamSeasonId) => {
 export const loadPlannedSession = async (client, sessionId, clubTeamSeasonId) => {
   const session = unwrap(await client.from('planned_training_sessions').select('*')
     .eq('id', sessionId).eq('club_team_season_id', clubTeamSeasonId).single());
-  const [slotsResponse, itemsResponse] = await Promise.all([
+  const [slotsResponse, itemsResponse, freeLinksResponse] = await Promise.all([
     client.from('planned_session_slots').select('*').eq('session_id', sessionId),
     client.from('planned_session_items').select('*').eq('session_id', sessionId),
+    client.from('planned_session_free_video_links').select('item_id,url,sort_order').eq('session_id', sessionId).order('sort_order', { ascending: true }),
   ]);
-  return { session, slots: unwrap(slotsResponse) || [], items: unwrap(itemsResponse) || [] };
+  const freeLinks = freeLinksResponse.error ? [] : (freeLinksResponse.data || []);
+  const urlsByItem = freeLinks.reduce((map, row) => {
+    map[row.item_id] = [...(map[row.item_id] || []), row.url]; return map;
+  }, {});
+  return { session, slots: unwrap(slotsResponse) || [], items: (unwrap(itemsResponse) || []).map((item) => ({
+    ...item, free_video_links: urlsByItem[item.id] || [],
+  })) };
 };
 
 // La consulta del cliente respeta RLS de training_tasks; el filtro de club
@@ -419,6 +426,7 @@ export const listPlannedLibraryTasks = async (client, clubId, seriesEnabled = fa
     return groups;
   }, {});
   return tasks.map((task) => ({ ...task, media: mediaByTask[task.id] || [],
+    hasUploadedImages: Boolean((String(task.attachment_mime || '').startsWith('image/') && task.attachment_path) || task.preview_path),
     representationImage: images[task.id] || null }));
 };
 
@@ -431,9 +439,32 @@ export const checkPlannedLibraryVideoLinksReady = async (client) => {
 
 export const savePlannedLibraryVideoLinks = async (client, ctsId, sessionId, revision, changes) => {
   if (!changes.length) return;
-  unwrap(await client.rpc('save_planned_session_library_video_links_v2', {
+  const v3 = await client.rpc('save_planned_session_library_video_links_v3', {
+    p_cts_id: ctsId, p_session_id: sessionId, p_expected_revision: revision, p_changes: changes.map(({ item_id, expected_urls, urls }) => ({ item_id, expected_urls, urls })),
+  });
+  if (!v3.error) return v3.data;
+  if (!['42883', 'PGRST202', 'PGRST205'].includes(v3.error.code)) throw v3.error;
+  if (changes.some((change) => (change.urls || []).length > 1 || (change.expected_urls || []).length > 1)) {
+    throw new Error('La ampliación de varios vídeos de Biblioteca aún no está instalada.');
+  }
+  return unwrap(await client.rpc('save_planned_session_library_video_links_v2', {
+    p_cts_id: ctsId, p_session_id: sessionId, p_expected_revision: revision,
+    p_changes: changes.map((change) => ({ item_id: change.item_id, expected_present: change.expected_urls.length > 0,
+      expected_value: change.expected_urls[0] || null, value: change.urls[0] || null })),
+  }));
+};
+
+export const savePlannedFreeVideoLinks = async (client, ctsId, sessionId, revision, changes) => {
+  if (!changes.length) return;
+  unwrap(await client.rpc('save_planned_session_free_video_links_v1', {
     p_cts_id: ctsId, p_session_id: sessionId, p_expected_revision: revision, p_changes: changes,
   }));
+};
+export const checkPlannedFreeVideoLinksReady = async (client) => {
+  const result = await client.rpc('planned_session_free_video_links_ready_v1');
+  if (!result.error) return result.data === true;
+  if (['42883', 'PGRST202', 'PGRST205'].includes(result.error.code)) return false;
+  throw result.error;
 };
 
 export const createPlannedDraft = async (client, clubTeamSeasonId, sessionDate) =>
@@ -442,11 +473,19 @@ export const createPlannedDraft = async (client, clubTeamSeasonId, sessionDate) 
     p_session_date: sessionDate,
   }));
 
-export const savePlannedSession = async (client, payload, use03c = false) => {
+export const hasPlannedLibraryUploadedImages = (items = []) => items.some((item) => {
+  if (item?.snapshot?.historic_images === true) return false;
+  if (item?.hasUploadedImages) return true;
+  const media = item?.snapshot?.media || item?.previewMedia || [];
+  return media.some((row) => row?.source === 'upload' && ['image', 'photo'].includes(row?.kind));
+});
+
+export const savePlannedSession = async (client, payload, use03c = false, libraryItems = []) => {
   const response = await client.rpc('save_planned_session_classification_v2', { p_payload: payload, p_use_03c: use03c });
   if (!use03c || response.error?.code !== '0A000' ||
       !response.error.message?.includes('los archivos subidos requieren copia histórica verificada') ||
-      !payload.p_slots?.some(slot => slot.items.some(item => item.kind === 'library_task' && item.source_task_id)))
+      !payload.p_slots?.some(slot => slot.items.some(item => item.kind === 'library_task' && item.source_task_id)) ||
+      !hasPlannedLibraryUploadedImages(libraryItems))
     return unwrap(response);
   // The rejected 03C transaction has rolled back. Only this specific rejection
   // needs the Storage preparation path before retrying the same CAS.

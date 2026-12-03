@@ -263,6 +263,11 @@
 .planned-activity-image-row { display: grid; grid-template-columns: minmax(0,1fr) auto auto auto auto; align-items: center; gap: 2px; }
 .planned-activity-image-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .planned-activity-image-row button, .planned-activity-image-row label { border: 1px solid #abc3d5; padding: 1px 3px; background: #fff; font-size: 7pt; }
+.planned-video-links-editor { display: grid; gap: 2px; font-size: 7pt; }
+.planned-video-link-row, .planned-video-link-add { display: flex; align-items: center; gap: 3px; }
+.planned-video-link-row a { min-width: 0; flex: 1; overflow: hidden; color: #174f84; text-decoration: underline; text-overflow: ellipsis; white-space: nowrap; }
+.planned-video-link-row button, .planned-video-link-add button { border: 1px solid #abc3d5; padding: 1px 4px; background: #fff; font-size: 7pt; }
+.planned-video-link-add input { min-width: 0; flex: 1; border: 1px solid #abc3d5; padding: 2px 4px; font-size: 7pt; }
 .planned-sheet-library-task .planned-sheet-task-body { height: 60mm; min-height: 60mm; overflow: hidden; }
 .planned-sheet-library-task .planned-sheet-explanation { overflow: auto; }
 .planned-sheet-library-task .planned-sheet-representation { overflow: hidden; }

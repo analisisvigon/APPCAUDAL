@@ -39,36 +39,61 @@ export const getPlannedLibraryValue = (item, field) =>
   Object.prototype.hasOwnProperty.call(item?.working || {}, field)
     ? item.working[field] : getPlannedLibrarySource(item)[field];
 
-const validHttpsLink = (value) => typeof value === 'string' && value.length <= 2048 &&
+export const validPlannedHttpsLink = (value) => typeof value === 'string' && value.length <= 2048 &&
   /^https:\/\/[^\s<>"']+$/.test(value);
-export const getPlannedLibraryVideoUrl = (item) => {
+export const normalizePlannedVideoUrls = (values) => [...new Set((Array.isArray(values) ? values : [values])
+  .map((value) => String(value || '').trim())
+  .filter(validPlannedHttpsLink))];
+export const getPlannedLibraryVideoUrls = (item) => {
+  if (Object.prototype.hasOwnProperty.call(item?.working || {}, 'video_urls')) {
+    return normalizePlannedVideoUrls(item.working.video_urls);
+  }
   if (Object.prototype.hasOwnProperty.call(item?.working || {}, 'video_url')) {
-    return item.working.video_url ?? '';
+    const mediaUrls = (item?.snapshot?.media || item?.previewMedia || [])
+      .filter((row) => row?.source === 'url' && row?.kind === 'video')
+      .map((row) => row.original_url || row.originalUrl);
+    return normalizePlannedVideoUrls([item.working.video_url, ...mediaUrls]);
   }
   const media = item?.snapshot?.media || item?.previewMedia || [];
-  return media.find((row) => row?.source === 'url' && row?.kind === 'video' &&
-    validHttpsLink(row.original_url || row.originalUrl))?.original_url ||
-    media.find((row) => row?.source === 'url' && row?.kind === 'video' &&
-      validHttpsLink(row.original_url || row.originalUrl))?.originalUrl || '';
+  return normalizePlannedVideoUrls(media.filter((row) => row?.source === 'url' && row?.kind === 'video')
+    .map((row) => row.original_url || row.originalUrl));
 };
+export const getPlannedLibraryVideoUrl = (item) => {
+  return getPlannedLibraryVideoUrls(item)[0] || '';
+};
+export const getPlannedFreeVideoUrls = (item) => normalizePlannedVideoUrls(item?.video_urls ?? item?.url);
 
 export const plannedLibraryVideoLinkChanges = (editor, original) => {
   const previous = new Map((original?.slots || []).flatMap((slot) => slot.items)
     .filter((item) => item.kind === 'library_task').map((item) => [item.id, item]));
   return (editor?.slots || []).flatMap((slot) => slot.items)
     .filter((item) => item.kind === 'library_task' &&
-      Object.prototype.hasOwnProperty.call(item.working || {}, 'video_url'))
+      (Object.prototype.hasOwnProperty.call(item.working || {}, 'video_url') ||
+       Object.prototype.hasOwnProperty.call(item.working || {}, 'video_urls')))
     .flatMap((item) => {
       const before = previous.get(item.id);
-      const beforePresent = Object.prototype.hasOwnProperty.call(before?.working || {}, 'video_url');
-      const beforeValue = beforePresent ? before.working.video_url : null;
-      const nextValue = item.working.video_url || null;
-      return beforePresent && beforeValue === nextValue ? [] : [{
+      const expectedUrls = getPlannedLibraryVideoUrls(before);
+      const nextUrls = normalizePlannedVideoUrls(item.working.video_urls ?? item.working.video_url);
+      return JSON.stringify(expectedUrls) === JSON.stringify(nextUrls) ? [] : [{
         item_id: item.id,
-        expected_present: beforePresent,
-        expected_value: beforeValue,
-        value: nextValue,
+        expected_urls: expectedUrls,
+        urls: nextUrls,
+        expected_present: expectedUrls.length > 0,
+        expected_value: expectedUrls[0] || null,
+        value: nextUrls[0] || null,
       }];
+    });
+};
+
+export const plannedFreeVideoLinkChanges = (editor, original) => {
+  const previous = new Map((original?.slots || []).flatMap((slot) => slot.items)
+    .filter((item) => item.kind === 'free').map((item) => [item.id, item]));
+  return (editor?.slots || []).flatMap((slot) => slot.items)
+    .filter((item) => item.kind === 'free' && Array.isArray(item.video_urls))
+    .flatMap((item) => {
+      const expectedUrls = normalizePlannedVideoUrls(previous.get(item.id)?.video_urls ?? previous.get(item.id)?.url);
+      const urls = normalizePlannedVideoUrls(item.video_urls);
+      return JSON.stringify(expectedUrls) === JSON.stringify(urls) ? [] : [{ item_id: item.id, expected_urls: expectedUrls, urls }];
     });
 };
 
@@ -183,6 +208,9 @@ export const assertPlanned03cReload = (expected, actual, revision, allowOperatio
 export const createPlannedLibraryItem = (id, task) => ({
   id, kind: 'library_task', sourceTaskId: task.id, snapshot: null,
   previewMedia: task.media || [],
+  hasUploadedImages: Boolean(task.hasUploadedImages ||
+    (String(task.attachment_mime || '').startsWith('image/') && task.attachment_path) ||
+    task.preview_path),
   preview: Object.fromEntries([
     'name', 'description', 'objective', 'material', 'technical_content',
     'tactical_content', 'observations', 'editor_payload', 'duration_minutes',
@@ -216,6 +244,7 @@ export const hydratePlannedEditor = (session, slots = [], items = []) => {
       description: text(item.free_description),
       comments: text(item.free_comments),
       url: text(item.free_url),
+      video_urls: normalizePlannedVideoUrls(item.free_video_links?.length ? item.free_video_links : item.free_url),
       minutes: text(item.activity_minutes),
       sort_order: item.sort_order,
     });
@@ -223,7 +252,17 @@ export const hydratePlannedEditor = (session, slots = [], items = []) => {
       id: item.id, kind: 'library_task',
       sourceTaskId: item.source_task_uuid_snapshot,
       snapshot: item.task_snapshot, working: { ...item.task_snapshot?.working,
-        ...(item.library_video_edits?.length ? { video_url: item.library_video_edits.at(-1).video_url } : {}) },
+        ...(item.library_video_edits?.length
+          ? { video_urls: (() => {
+              const latest = item.library_video_edits.at(-1);
+              if (Array.isArray(latest.video_urls)) return normalizePlannedVideoUrls(latest.video_urls);
+              const snapshotVideos = (item.task_snapshot?.media || [])
+                .filter((media) => media?.source === 'url' && media?.kind === 'video')
+                .map((media) => media.original_url || media.originalUrl);
+              const originalPrimary = snapshotVideos[0];
+              return normalizePlannedVideoUrls([latest.video_url, ...snapshotVideos.filter((url) => url !== originalPrimary)]);
+            })() }
+          : {}) },
       minutes: text(item.activity_minutes), sort_order: item.sort_order,
     });
     else list.push({ id: item.id, kind: item.kind, sort_order: item.sort_order });
@@ -292,9 +331,12 @@ export const getPlannedEditorIssues = (editor, season) => {
         const name = text(getPlannedLibraryValue(item, 'name'));
         if (!name.trim() || name.length > 160)
           add(`${task}: escribe un nombre de hasta 160 caracteres.`, 'name', slot.id, item.id);
-        if (Object.prototype.hasOwnProperty.call(item.working || {}, 'video_url') &&
-            item.working.video_url != null && !validHttpsLink(item.working.video_url)) {
-          add(`${task}: utiliza un enlace HTTPS de hasta 2048 caracteres.`, 'url', slot.id, item.id);
+        const videoValues = Object.prototype.hasOwnProperty.call(item.working || {}, 'video_urls')
+          ? (Array.isArray(item.working.video_urls) ? item.working.video_urls : [null])
+          : [item.working?.video_url];
+        if (videoValues.length > 50 || videoValues.some((url) => url != null && !validPlannedHttpsLink(url)) ||
+            normalizePlannedVideoUrls(videoValues).length !== videoValues.filter((url) => url != null && String(url).trim()).length) {
+          add(`${task}: utiliza enlaces HTTPS válidos y no repetidos.`, 'url', slot.id, item.id);
         }
         for (const field of ['exercise_rules', 'tactical_content_offensive', 'tactical_content_defensive']) {
           if (String(getPlannedLibraryValue(item, field) ?? '').length > 10000)
@@ -371,7 +413,7 @@ export const buildPlannedSavePayload = (editor, original) => {
       ...(!item.snapshot ? { source_task_id: item.sourceTaskId } : (() => {
         const previous = original?.slots.flatMap((row) => row.items).find((row) => row.id === item.id);
         const patch = Object.fromEntries(Object.entries(item.working || {})
-          .filter(([key]) => key !== 'video_url')
+          .filter(([key]) => !['video_url', 'video_urls'].includes(key))
           .filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(previous?.working?.[key])));
         return Object.keys(patch).length ? { working: patch } : {};
       })()),

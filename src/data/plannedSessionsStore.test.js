@@ -109,7 +109,14 @@ const photoClient = { rpc: async () => ({error:{code:'0A000',message:'03C: los a
     assert.equal(name, 'import-session-photos'); assert.deepEqual(body.payload,photoPayload);
     return {data:{revision:3}};
   } } };
-assert.equal(await savePlannedSession(photoClient, photoPayload, true),3);
+assert.equal(await savePlannedSession(photoClient, photoPayload, true,
+  [{ kind: 'library_task', sourceTaskId: 'task', hasUploadedImages: true }]),3);
+const youtubeCalls = [];
+const youtubeClient = { rpc: async (name) => { youtubeCalls.push(name); return { error: { code: '0A000', message: '03C: los archivos subidos requieren copia histÃ³rica verificada' } }; }, functions: { invoke: async () => { throw new Error('No debe invocarse import-session-photos'); } } };
+await assert.rejects(savePlannedSession(youtubeClient, photoPayload, true,
+  [{ kind: 'library_task', sourceTaskId: 'task', previewMedia: [{ kind: 'video', source: 'url', original_url: 'https://youtu.be/demo' }] }]),
+  error => error.code === '0A000');
+assert.deepEqual(youtubeCalls, ['save_planned_session_classification_v2']);
 await assert.rejects(savePlannedSession({...photoClient, rpc: async () => ({error:{code:'42501'}})}, photoPayload, true),
   error => error.code === '42501');
 assert.equal(await confirmPlannedSession(client, 'session-id', 2), 2);

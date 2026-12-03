@@ -74,11 +74,11 @@ function PrintTask({ item, index, hasExerciseDimensions, pitchAppearance, activi
           <div key={team.key} style={{ borderLeftColor: team.colorValue || '#333' }}>
             <b>{team.colorName.toLocaleUpperCase('es')}</b> · {team.teamName}: {team.players.join(', ')}
           </div>)}</div> : null}
-        {links.length ? <div className="planned-print-video-links">{links.map((link, linkIndex) =>
-          <a key={link.url} href={link.url} target="_blank" rel="noopener noreferrer"
+        {links.length ? <div className="planned-print-video-links">{links.map((link, linkIndex) => <span key={link.url}>
+          {linkIndex ? ' · ' : null}<a href={link.url} target="_blank" rel="noopener noreferrer"
             aria-label={`${link.kind === 'video' ? 'Ver vídeo' : 'Ver recurso'} del ejercicio${links.length > 1 ? ` ${linkIndex + 1}` : ''}`}>
             {link.kind === 'video' ? 'Ver vídeo del ejercicio' : 'Ver recurso del ejercicio'}{links.length > 1 ? ` ${linkIndex + 1}` : ''}
-          </a>)}</div> : null}
+          </a></span>)}</div> : null}
       </div>
     </div>
     {seriesCount != null && minutesPerSeries != null ?

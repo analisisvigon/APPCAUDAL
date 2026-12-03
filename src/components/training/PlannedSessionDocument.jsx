@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import FreeActivityClassification from '../FreeActivityClassification.jsx';
 import {
   getPlannedDuration, getPlannedLibrarySource, getPlannedLibraryValue, PLANNED_PHASES,
-  getPlannedLibraryVideoUrl,
+  getPlannedLibraryVideoUrls, getPlannedFreeVideoUrls, normalizePlannedVideoUrls,
   sessionExerciseMaterials, sessionMaterialKey,
   PLANNED_MICROCYCLE_OPTIONS, isPlannedMicrocycle, plannedMicrocycleDisplay,
 } from '../../utils/plannedSessions';
@@ -77,6 +77,22 @@ function ActivityImages({ task, images, persisted, disabled, onAdd, onRemove, on
         <button type="button" disabled={disabled} onClick={() => onRemove(task.id, image)}>Quitar</button>
       </div>)}
     </div>
+  </div>;
+}
+
+function VideoLinksEditor({ urls = [], disabled, onChange }) {
+  const [draft, setDraft] = useState('');
+  const add = () => {
+    const next = normalizePlannedVideoUrls([...urls, draft]);
+    if (next.length !== urls.length) onChange(next);
+    setDraft('');
+  };
+  return <div className="planned-video-links-editor" aria-label="Vídeos del ejercicio">
+    {urls.map((url, index) => <div className="planned-video-link-row" key={url}>
+      <a href={url} target="_blank" rel="noreferrer">Vídeo {index + 1}</a>
+      <button type="button" disabled={disabled} onClick={() => onChange(urls.filter((_, position) => position !== index))}>Quitar</button>
+    </div>)}
+    {!disabled ? <div className="planned-video-link-add"><input type="url" value={draft} placeholder="https://…" aria-label="Nuevo enlace HTTPS" onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); add(); } }} /><button type="button" onClick={add} disabled={!draft.trim()}>Añadir vídeo</button></div> : null}
   </div>;
 }
 
@@ -242,12 +258,11 @@ function ExerciseBlock({ slot, number, phase, canEdit, busy, issue, updateSlot, 
             <SheetField label="Tiempo propio · min (opcional)" type="number" positiveOptionalInteger value={task.minutes}
               disabled={!canEdit || busy || hasSeries} issue={fieldIssue('minutes', slot.id, task.id)}
               onChange={(value) => updateTask(slot.id, task.id, 'minutes', value)} />
-            <SheetField label="Enlace HTTPS" type="url" value={getPlannedLibraryVideoUrl(task)}
-              className="planned-sheet-secondary-print-hidden"
-              disabled={!canEdit || busy || !libraryVideoLinksSupported}
-              hint={!libraryVideoLinksSupported ? 'Requiere instalar la ampliación de enlaces de sesión.' : ''}
-              issue={fieldIssue('url', slot.id, task.id)}
-              onChange={(value) => updateTask(slot.id, task.id, 'video_url', value || null)} />
+            <div className="planned-sheet-secondary-print-hidden"><span className="planned-sheet-field-label">Vídeos HTTPS</span>
+              <VideoLinksEditor urls={getPlannedLibraryVideoUrls(task)} disabled={!canEdit || busy || !libraryVideoLinksSupported}
+                onChange={(value) => updateTask(slot.id, task.id, 'video_urls', value)} />
+              {!libraryVideoLinksSupported ? <small>Requiere instalar la ampliación de enlaces de sesión.</small> : null}
+            </div>
             {!exerciseDimensionsSupported ? <div className="planned-sheet-copy-space">Espacio · {getPlannedLibrarySource(task).space_width_m ?? '—'} × {getPlannedLibrarySource(task).space_length_m ?? '—'} m</div> : null}
           </div>
         </> : <>
@@ -279,8 +294,10 @@ function ExerciseBlock({ slot, number, phase, canEdit, busy, issue, updateSlot, 
           <SheetField label="Tiempo propio · min (opcional)" type="number" positiveOptionalInteger value={task.minutes}
             disabled={!canEdit || busy} issue={fieldIssue('minutes', slot.id, task.id)}
             onChange={(value) => updateTask(slot.id, task.id, 'minutes', value)} />
-          <SheetField label="Enlace HTTPS" type="url" value={task.url} className="planned-sheet-secondary-print-hidden" disabled={!canEdit || busy}
-            issue={fieldIssue('url', slot.id, task.id)} onChange={(value) => updateTask(slot.id, task.id, 'url', value)} />
+          <div className="planned-sheet-secondary-print-hidden"><span className="planned-sheet-field-label">Vídeos HTTPS</span>
+            <VideoLinksEditor urls={getPlannedFreeVideoUrls(task)} disabled={!canEdit || busy}
+              onChange={(value) => { updateTask(slot.id, task.id, 'video_urls', value); updateTask(slot.id, task.id, 'url', value[0] || ''); }} />
+          </div>
         </div>
         </>}
         {canEdit && slot.items.length > 1 ? <div className="planned-sheet-task-tools">

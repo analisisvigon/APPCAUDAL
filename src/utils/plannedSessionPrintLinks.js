@@ -16,8 +16,15 @@ export function getPlannedSessionPrintLinks(item) {
         title: String(media.title || '').trim(),
       }));
   let candidates;
-  if (item?.kind !== 'library_task') candidates = [{ url: safeHttpsUrl(item?.url), kind: 'video', title: '' }];
-  else if (!Object.prototype.hasOwnProperty.call(item?.working || {}, 'video_url')) candidates = snapshotCandidates;
+  if (item?.kind !== 'library_task') {
+    const urls = Array.isArray(item?.video_urls) ? item.video_urls : [item?.url];
+    candidates = urls.map((url) => ({ url: safeHttpsUrl(url), kind: 'video', title: '' }));
+  } else if (Array.isArray(item?.working?.video_urls)) {
+    const selected = item.working.video_urls.map(safeHttpsUrl).filter(Boolean);
+    const selectedSet = new Set(selected);
+    candidates = [...selected.map((url) => ({ url, kind: 'video', title: '' })),
+      ...snapshotCandidates.filter((entry) => entry.kind === 'link' && !selectedSet.has(entry.url))];
+  } else if (!Object.prototype.hasOwnProperty.call(item?.working || {}, 'video_url')) candidates = snapshotCandidates;
   else {
     const inheritedPrimary = snapshotCandidates.findIndex((entry) => entry.kind === 'video');
     const remaining = snapshotCandidates.filter((entry, index) => index !== inheritedPrimary);

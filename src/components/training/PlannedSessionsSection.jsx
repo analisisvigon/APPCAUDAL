@@ -9,6 +9,7 @@ import {
   getPlannedEditorIssues,
   getPlannedLibraryValue,
   plannedLibraryVideoLinkChanges,
+  plannedFreeVideoLinkChanges,
   plannedSeriesDuration,
   plannedExerciseTaskDuration,
   hydratePlannedEditor,
@@ -31,6 +32,7 @@ import {
   checkPlannedTaskSeries,
   checkPlannedTaskContent,
   checkPlannedLibraryVideoLinksReady,
+  checkPlannedFreeVideoLinksReady,
   listPlannedSessions,
   listPlannedSessionsForExport,
   listPlannedLocations,
@@ -40,6 +42,7 @@ import {
   listPlannedLibraryTasks,
   savePlannedSession,
   savePlannedLibraryVideoLinks,
+  savePlannedFreeVideoLinks,
   savePlannedSessionMcV4,
   savePlannedSessionMaterial,
   loadPlannedRosterCandidates,
@@ -997,6 +1000,15 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
       setError('El MC debe ser un número entero entre 1 y 9999, o quedar sin asignar.'); return;
     }
     const libraryVideoChanges = plannedLibraryVideoLinkChanges(editor, baseline);
+    const freeVideoChanges = plannedFreeVideoLinkChanges(editor, baseline);
+    let freeLinksReady = false;
+    if (freeVideoChanges.length) {
+      try { freeLinksReady = await checkPlannedFreeVideoLinksReady(client); }
+      catch (cause) { setError(`No se pudo comprobar el almacenamiento de vídeos: ${readError(cause)}`); return; }
+      if (!freeLinksReady && freeVideoChanges.some((change) => change.urls.length > 1 || change.expected_urls.length > 1)) {
+        setError('La ampliación de varios vídeos para actividades libres aún no está instalada.'); return;
+      }
+    }
     if (libraryVideoChanges.length && !libraryVideoLinksSupported) {
       setError('La ampliación segura de enlaces para copias de Biblioteca no está instalada.'); return;
     }
@@ -1043,7 +1055,8 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
         stage = 'guardar datos generales y ejercicios';
         const use03c = hasPlannedLibraryItems(working) || hasPlannedLibraryItems(original);
         const nextRevision = onlyLibraryLinks ? revision :
-          await savePlannedSession(client, buildPlannedSavePayload(working, original), use03c);
+          await savePlannedSession(client, buildPlannedSavePayload(working, original), use03c,
+            working.slots.flatMap((slot) => slot.items));
         if (!onlyLibraryLinks) {
           advance(nextRevision);
           completed.push('datos generales y ejercicios');
@@ -1052,6 +1065,11 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
           stage = 'guardar enlaces de Biblioteca';
           await savePlannedLibraryVideoLinks(client, selected.id, working.id, nextRevision, libraryVideoChanges);
           completed.push('enlaces de Biblioteca');
+        }
+        if (freeVideoChanges.length && freeLinksReady) {
+          stage = 'guardar enlaces de actividades libres';
+          await savePlannedFreeVideoLinks(client, selected.id, working.id, nextRevision, freeVideoChanges);
+          completed.push('enlaces de actividades libres');
         }
         stage = 'verificar datos generales y ejercicios';
         const data = await loadPlannedSession(client, working.id, selected.id);
