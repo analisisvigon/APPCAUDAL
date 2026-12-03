@@ -42,6 +42,16 @@ const libraryLinks = getPlannedSessionPrintLinks({ kind: 'library_task', snapsho
 ] } });
 assert.deepEqual(libraryLinks.map((link) => link.url),
   ['https://youtu.be/OneTwoThree1', 'https://video.example.test/apoyo']);
+const localLibraryLinks = getPlannedSessionPrintLinks({ kind: 'library_task',
+  working: { video_url: 'https://youtu.be/LocalVideo01' }, snapshot: { media: [
+    { kind: 'video', source: 'url', original_url: 'https://youtu.be/OneTwoThree1' },
+    { kind: 'video', source: 'url', original_url: 'https://video.example.test/secondary' },
+  ] } });
+assert.deepEqual(localLibraryLinks.map((link) => link.url),
+  ['https://youtu.be/LocalVideo01', 'https://video.example.test/secondary']);
+assert.deepEqual(getPlannedSessionPrintLinks({ kind: 'library_task', working: { video_url: null }, snapshot: { media: [
+    { kind: 'video', source: 'url', original_url: 'https://youtu.be/OneTwoThree1' },
+  ] } }), [], 'el borrado local no reserva espacio ni recupera el vídeo heredado');
 const excess = [...normal, exercise('m4', 'main')];
 assert.equal(planPlannedSessionPrintSheets(excess).length, 2,
   'el plan nunca crea una tercera hoja; el DOM decide si las dos hojas resultan legibles');

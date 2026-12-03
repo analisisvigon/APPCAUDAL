@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import FreeActivityClassification from '../FreeActivityClassification.jsx';
 import {
   getPlannedDuration, getPlannedLibrarySource, getPlannedLibraryValue, PLANNED_PHASES,
+  getPlannedLibraryVideoUrl,
   sessionExerciseMaterials, sessionMaterialKey,
   PLANNED_MICROCYCLE_OPTIONS, isPlannedMicrocycle, plannedMicrocycleDisplay,
 } from '../../utils/plannedSessions';
@@ -130,7 +131,7 @@ function ExerciseBlock({ slot, number, phase, canEdit, busy, issue, updateSlot, 
   swapTasks, moveTaskToSlot, targets, fieldIssue, libraryTasks, libraryLoading,
   libraryError, selectLibraryTask, switchToFreeTask, openBoard,
   exerciseDimensionsSupported, exerciseDimensions, onExerciseDimensionChange, exerciseDimensionIssue,
-  seriesSupported, contentSupported, activityImages, persistedItemIds,
+  seriesSupported, contentSupported, libraryVideoLinksSupported, activityImages, persistedItemIds,
   libraryTaskImages,
   onAddActivityImages, onRemoveActivityImage, onReplaceActivityImage, onMoveActivityImage }) {
   if (!slot) return <div className="planned-sheet-exercise planned-sheet-exercise-empty">
@@ -241,6 +242,12 @@ function ExerciseBlock({ slot, number, phase, canEdit, busy, issue, updateSlot, 
             <SheetField label="Tiempo propio · min (opcional)" type="number" positiveOptionalInteger value={task.minutes}
               disabled={!canEdit || busy || hasSeries} issue={fieldIssue('minutes', slot.id, task.id)}
               onChange={(value) => updateTask(slot.id, task.id, 'minutes', value)} />
+            <SheetField label="Enlace HTTPS" type="url" value={getPlannedLibraryVideoUrl(task)}
+              className="planned-sheet-secondary-print-hidden"
+              disabled={!canEdit || busy || !libraryVideoLinksSupported}
+              hint={!libraryVideoLinksSupported ? 'Requiere instalar la ampliación de enlaces de sesión.' : ''}
+              issue={fieldIssue('url', slot.id, task.id)}
+              onChange={(value) => updateTask(slot.id, task.id, 'video_url', value)} />
             {!exerciseDimensionsSupported ? <div className="planned-sheet-copy-space">Espacio · {getPlannedLibrarySource(task).space_width_m ?? '—'} × {getPlannedLibrarySource(task).space_length_m ?? '—'} m</div> : null}
           </div>
         </> : <>
@@ -335,7 +342,7 @@ export default function PlannedSessionDocument({ editor, selected, canEdit, busy
   boardV11Enabled, onFieldDimensionsChange, onZoneMetresChange, onFixBoardDefault,
   playerDefaultBlockReason, fieldDefaultBlockReason,
   exerciseDimensionsSupported, exerciseDimensions, printedExerciseDimensions, seriesSupported = false,
-  contentSupported = false,
+  contentSupported = false, libraryVideoLinksSupported = false,
   onExerciseDimensionChange, exerciseDimensionIssue,
   boardsError, positionById, onFormationChange, onZoneChange, onPlayerMove,
   leagueLogoUrl, sessionValue, printedSessionValue, valueSupported, onValueChange,
@@ -418,6 +425,7 @@ export default function PlannedSessionDocument({ editor, selected, canEdit, busy
       exerciseDimensionsSupported={exerciseDimensionsSupported}
       seriesSupported={seriesSupported}
       contentSupported={contentSupported}
+      libraryVideoLinksSupported={libraryVideoLinksSupported}
       exerciseDimensions={slot ? exerciseDimensions[slot.id] : null}
       onExerciseDimensionChange={onExerciseDimensionChange}
       exerciseDimensionIssue={slot ? exerciseDimensionIssue(slot.id) : ''}

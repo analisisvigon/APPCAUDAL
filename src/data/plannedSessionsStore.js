@@ -411,7 +411,8 @@ export const listPlannedLibraryTasks = async (client, clubId, seriesEnabled = fa
   const [images, mediaRows] = await Promise.all([
     hydratePlannedLibraryImages(client, tasks),
     tasks.length ? Promise.resolve(client.from('training_task_media').select('*')
-      .in('task_id', tasks.map((task) => task.id)).eq('source', 'url')).then(unwrap) : [],
+      .in('task_id', tasks.map((task) => task.id)).eq('source', 'url')
+      .order('sort_order', { ascending: true }).order('created_at', { ascending: true })).then(unwrap) : [],
   ]);
   const mediaByTask = (mediaRows || []).reduce((groups, row) => {
     if (['video', 'link'].includes(row.kind)) groups[row.task_id] = [...(groups[row.task_id] || []), row];

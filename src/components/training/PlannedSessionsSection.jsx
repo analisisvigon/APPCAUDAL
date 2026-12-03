@@ -8,6 +8,7 @@ import {
   getPlannedDuration,
   getPlannedEditorIssues,
   getPlannedLibraryValue,
+  plannedLibraryVideoLinkChanges,
   plannedSeriesDuration,
   plannedExerciseTaskDuration,
   hydratePlannedEditor,
@@ -29,6 +30,7 @@ import {
   checkPlannedMaterialAutofill,
   checkPlannedTaskSeries,
   checkPlannedTaskContent,
+  checkPlannedLibraryVideoLinksReady,
   listPlannedSessions,
   listPlannedSessionsForExport,
   listPlannedLocations,
@@ -37,6 +39,7 @@ import {
   loadPlannedSession,
   listPlannedLibraryTasks,
   savePlannedSession,
+  savePlannedLibraryVideoLinks,
   savePlannedSessionMcV4,
   savePlannedSessionMaterial,
   loadPlannedRosterCandidates,
@@ -152,6 +155,7 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
   const [libraryError, setLibraryError] = useState('');
   const [seriesSupported, setSeriesSupported] = useState(false);
   const [contentSupported, setContentSupported] = useState(false);
+  const [libraryVideoLinksSupported, setLibraryVideoLinksSupported] = useState(false);
   const [locationOptions, setLocationOptions] = useState([]);
   const [opponentOptions, setOpponentOptions] = useState([]);
   const [suggestionsError, setSuggestionsError] = useState('');
@@ -337,6 +341,12 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
     let active = true;
     checkPlannedTaskContent(client).then((ready) => { if (active) setContentSupported(ready); })
       .catch(() => { if (active) setContentSupported(false); });
+    return () => { active = false; };
+  }, [client]);
+  useEffect(() => {
+    let active = true;
+    checkPlannedLibraryVideoLinksReady(client).then((ready) => { if (active) setLibraryVideoLinksSupported(ready); })
+      .catch(() => { if (active) setLibraryVideoLinksSupported(false); });
     return () => { active = false; };
   }, [client]);
   useEffect(() => {
@@ -986,6 +996,10 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
     if (mcDirty && mcNumber !== '' && (!/^[1-9]\d{0,3}$/.test(mcNumber) || Number(mcNumber) > 9999)) {
       setError('El MC debe ser un número entero entre 1 y 9999, o quedar sin asignar.'); return;
     }
+    const libraryVideoChanges = plannedLibraryVideoLinkChanges(editor, baseline);
+    if (libraryVideoChanges.length && !libraryVideoLinksSupported) {
+      setError('La ampliación segura de enlaces para copias de Biblioteca no está instalada.'); return;
+    }
     operationRef.current = true;
     setBusy(true); setError(''); setNotice(''); setConflict(false);
     let working = editor;
@@ -1027,6 +1041,10 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
         const use03c = hasPlannedLibraryItems(working) || hasPlannedLibraryItems(original);
         const nextRevision = await savePlannedSession(client, buildPlannedSavePayload(working, original), use03c);
         advance(nextRevision);
+        if (libraryVideoChanges.length) {
+          stage = 'guardar enlaces de Biblioteca';
+          await savePlannedLibraryVideoLinks(client, selected.id, working.id, nextRevision, libraryVideoChanges);
+        }
         completed.push('datos generales y ejercicios');
         stage = 'verificar datos generales y ejercicios';
         const data = await loadPlannedSession(client, working.id, selected.id);
@@ -2138,6 +2156,7 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
           onReplaceActivityImage={replaceActivityImage} onMoveActivityImage={moveActivityImage}
           seriesSupported={seriesSupported}
           contentSupported={contentSupported}
+          libraryVideoLinksSupported={libraryVideoLinksSupported}
           mcEnabled={mcV4Supported} mcNumber={mcNumber} printedMcNumber={mcBaseline}
           mcOptions={mcOptions} onMcChange={setMcNumber}
           locationOptions={locationOptions} opponentOptions={opponentOptions} suggestionsError={suggestionsError}
