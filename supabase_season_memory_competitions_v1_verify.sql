@@ -81,7 +81,8 @@ join pg_namespace n on n.oid = p.pronamespace
 where n.nspname = 'public'
   and p.proname in ('can_read_club_team_season', 'can_write_club_team_season',
                     'guard_season_memory_standing_mutation',
-                    'guard_season_memory_match_video_mutation')
+                    'guard_season_memory_match_video_mutation',
+                    'save_season_memory_match_videos_v1')
 order by p.proname, p.oid::regprocedure::text;
 
 select event_object_schema, event_object_table, trigger_name,
@@ -100,6 +101,12 @@ where event_object_schema = 'public'
   and event_object_table in ('season_memory_standings','season_memory_match_videos')
 group by event_object_table
 order by event_object_table;
+
+select has_function_privilege('authenticated', 'public.save_season_memory_match_videos_v1(uuid,uuid,integer,timestamptz,jsonb)', 'execute') as rpc_auth_execute,
+       has_function_privilege('anon', 'public.save_season_memory_match_videos_v1(uuid,uuid,integer,timestamptz,jsonb)', 'execute') as rpc_anon_execute,
+       has_table_privilege('authenticated', 'public.season_memory_match_videos', 'insert') as direct_insert_granted,
+       has_table_privilege('authenticated', 'public.season_memory_match_videos', 'update') as direct_update_granted,
+       has_table_privilege('authenticated', 'public.season_memory_match_videos', 'delete') as direct_delete_granted;
 
 -- 3) Índice de ruta: solo los objetos reales deben ser únicos; '' puede repetirse
 -- en filas not_applicable.
@@ -171,9 +178,11 @@ select v.id, v.club_team_season_id, v.partido_id, v.reference_url,
          when p.club_team_season_id is distinct from v.club_team_season_id then 'match_cts_mismatch'
          when cts.id is null then 'missing_cts'
          when m.id is null or m.club_id is distinct from cts.club_id then 'author_club_mismatch'
-         when v.reference_url !~ '^https://[^[:space:]]+$' then 'invalid_https'
+         when v.reference_url !~ '^https://[^[:space:]/?#]+(?:[/?#][^[:space:]]*)?$'
+           or v.reference_url ~ '[[:cntrl:]<>"'']'
+           or v.reference_url ~* '^https://[^/@[:space:]]+(?::[^/@[:space:]]*)?@' then 'invalid_https'
          when v.reference_url ~* '/storage/v1/object/(sign|authenticated)/'
-           or v.reference_url ~* '(^|[?&])(token|expires?|signature|x-amz-[^=]*|x-goog-[^=]*)=' then 'signed_or_expiring_url'
+           or v.reference_url ~* '(^|[?&])(token|expire|expires|signature|x-amz-[^&=]*|x-goog-[^&=]*)(=|&|$)' then 'signed_or_expiring_url'
          else null
        end as integrity_issue
 from public.season_memory_match_videos v
@@ -184,9 +193,11 @@ where p.id is null
    or p.club_team_season_id is distinct from v.club_team_season_id
    or cts.id is null
    or m.id is null or m.club_id is distinct from cts.club_id
-   or v.reference_url !~ '^https://[^[:space:]]+$'
+   or v.reference_url !~ '^https://[^[:space:]/?#]+(?:[/?#][^[:space:]]*)?$'
+   or v.reference_url ~ '[[:cntrl:]<>"'']'
+   or v.reference_url ~* '^https://[^/@[:space:]]+(?::[^/@[:space:]]*)?@'
    or v.reference_url ~* '/storage/v1/object/(sign|authenticated)/'
-   or v.reference_url ~* '(^|[?&])(token|expires?|signature|x-amz-[^=]*|x-goog-[^=]*)=';
+   or v.reference_url ~* '(^|[?&])(token|expire|expires|signature|x-amz-[^&=]*|x-goog-[^&=]*)(=|&|$)';
 
 select club_team_season_id, partido_id, reference_url, count(*) as duplicate_count
 from public.season_memory_match_videos
@@ -213,6 +224,12 @@ select
   exists (select 1 from pg_constraint where conrelid = 'public.season_memory_match_videos'::regclass and conname = 'season_memory_match_videos_reference_url_check' and convalidated) as video_url_constraint,
   exists (select 1 from pg_index ix join pg_class i on i.oid = ix.indexrelid where ix.indrelid = 'public.season_memory_standings'::regclass and i.relname = 'season_memory_standings_path_unique' and ix.indisunique and ix.indpred is not null) as unique_real_paths,
   not exists (select 1 from pg_policies where (schemaname = 'public' and tablename in ('season_memory_standings','season_memory_match_videos') or schemaname = 'storage' and tablename = 'objects' and policyname like 'season_memory_standings_storage_%') and cmd = 'ALL') as no_for_all_policies,
+  to_regprocedure('public.save_season_memory_match_videos_v1(uuid,uuid,integer,timestamptz,jsonb)') is not null as videos_rpc,
+  has_function_privilege('authenticated', 'public.save_season_memory_match_videos_v1(uuid,uuid,integer,timestamptz,jsonb)', 'execute') as videos_rpc_auth,
+  not has_function_privilege('anon', 'public.save_season_memory_match_videos_v1(uuid,uuid,integer,timestamptz,jsonb)', 'execute') as videos_rpc_anon_blocked,
+  not has_table_privilege('authenticated', 'public.season_memory_match_videos', 'insert') as direct_video_insert_blocked,
+  not has_table_privilege('authenticated', 'public.season_memory_match_videos', 'update') as direct_video_update_blocked,
+  not has_table_privilege('authenticated', 'public.season_memory_match_videos', 'delete') as direct_video_delete_blocked,
   exists (select 1 from information_schema.triggers where event_object_schema = 'public' and event_object_table = 'season_memory_standings' and event_manipulation = 'DELETE') as standing_delete_guard,
   not exists (select 1 from pg_policies where schemaname = 'storage' and tablename = 'objects' and policyname like 'season_memory_standings_storage_%' and 'anon' = any(roles)) as storage_anon_blocked;
 
