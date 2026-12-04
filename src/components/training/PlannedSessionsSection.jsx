@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   assertPlanned03cReload,
   buildPlannedSavePayload,
@@ -79,6 +79,7 @@ import { autoPlayerLayout, distributionForSave, distributionPayloadKey, emptyDis
   reconcilePlayerLayoutWithRoster,
   reconcileSpaceZones, specificPositionMap, validateDistribution } from '../../utils/plannedSessionDistributions';
 import { parsePlannedSessionValue, readPlannedSessionValue } from '../../utils/plannedSessionValue';
+import { formatPlannedGroupDuration, groupPlannedSessions } from '../../utils/plannedSessionGroups';
 import { BOARD_V11_ENABLED, applySessionBoardSeed, initialBoardFromDefaults,
   boardDefaultBlockReason, fieldIsMeasured, sameFieldDimensions,
   seededPlayerLayout, taskZoneMetres,
@@ -134,6 +135,8 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
   const [contextId, setContextId] = useState('');
   const [contextsLoading, setContextsLoading] = useState(true);
   const [sessions, setSessions] = useState([]);
+  const [expandedMicrocycles, setExpandedMicrocycles] = useState(() => new Set());
+  const microcycleExpansionSeededRef = useRef(false);
   const [sessionsLoading, setSessionsLoading] = useState(false);
   const [sessionsLoadError, setSessionsLoadError] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
@@ -301,6 +304,7 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
   const proposed = eligibleRosterCandidates(candidates, editor?.session_date);
   const assignedMcNumbers = [...new Set(sessions.map((row) => row.mc_number)
     .filter((number) => Number.isInteger(number) && number > 0))].sort((a, b) => a - b);
+  const sessionGroups = useMemo(() => groupPlannedSessions(sessions), [sessions]);
   const nextMcNumber = (assignedMcNumbers.at(-1) || 0) + 1;
   const mcOptions = nextMcNumber <= 9999 ? [...assignedMcNumbers, nextMcNumber] : assignedMcNumbers;
   const storageKey = membership?.club_id && userId
@@ -308,6 +312,23 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
 
   useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
+  useEffect(() => {
+    microcycleExpansionSeededRef.current = false;
+    setExpandedMicrocycles(new Set());
+    setSessions([]);
+  }, [contextId]);
+  useEffect(() => {
+    if (!sessionGroups.length) return;
+    setExpandedMicrocycles((current) => {
+      const available = new Set(sessionGroups.map((group) => group.key));
+      const retained = new Set([...current].filter((key) => available.has(key)));
+      if (!microcycleExpansionSeededRef.current) {
+        microcycleExpansionSeededRef.current = true;
+        return new Set([sessionGroups[0].key]);
+      }
+      return retained;
+    });
+  }, [sessionGroups]);
   useEffect(() => {
     setEditor(null); setBaseline(null); setSessions([]); setSessionsLoadError(false);
     setDeleteTarget(null);
@@ -2013,8 +2034,26 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
         </div>
         {sessionsLoading ? <p className="mt-3 text-sm text-slate-400">Cargando sesiones…</p> : null}
         {!sessionsLoading && !sessionsLoadError && !sessions.length ? <p className="mt-3 text-sm text-slate-400">Todavía no hay sesiones planificadas para este equipo-temporada.</p> : null}
-        <div className="mt-3 grid gap-2 sm:grid-cols-2">
-          {sessions.map((row) => <div key={row.id}
+        <div className="mt-3 space-y-3">
+          <div className="flex flex-wrap justify-end gap-2">
+            <button type="button" className={`${button} border border-white/15 text-slate-200`} disabled={busy}
+              onClick={() => setExpandedMicrocycles(new Set(sessionGroups.map((group) => group.key)))}>Expandir todo</button>
+            <button type="button" className={`${button} border border-white/15 text-slate-200`} disabled={busy}
+              onClick={() => setExpandedMicrocycles(new Set())}>Contraer todo</button>
+          </div>
+          {sessionGroups.map((group) => <section key={group.key} className="overflow-hidden rounded-xl border border-white/10 bg-white/[0.025]">
+            <button type="button" className="flex min-h-14 w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-white/[0.04]"
+              aria-expanded={expandedMicrocycles.has(group.key)} onClick={() => setExpandedMicrocycles((current) => {
+                const next = new Set(current);
+                if (next.has(group.key)) next.delete(group.key); else next.add(group.key);
+                return next;
+              })}>
+              <span className="min-w-0"><strong className="block text-sm text-white">{group.label}</strong>
+                <span className="mt-1 block text-xs text-slate-400">{formatDate(group.firstDate)} — {formatDate(group.lastDate)} · {group.sessions.length} {group.sessions.length === 1 ? 'sesión' : 'sesiones'} · {formatPlannedGroupDuration(group.totalMinutes)} planificados</span></span>
+              <span aria-hidden="true" className="shrink-0 text-lg text-caudal-electric">{expandedMicrocycles.has(group.key) ? '⌃' : '⌄'}</span>
+            </button>
+            {expandedMicrocycles.has(group.key) ? <div className="grid gap-2 border-t border-white/10 p-2 sm:grid-cols-2">
+          {group.sessions.map((row) => <div key={row.id}
             className="flex min-w-0 items-start rounded-xl border border-white/10 bg-white/[0.04] transition hover:border-caudal-electric/50">
             <button type="button" onClick={() => openSession(row.id)} disabled={busy}
               className="min-w-0 flex-1 rounded-xl p-3 text-left disabled:opacity-60">
@@ -2047,6 +2086,8 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
               </div>
             </details> : null}
           </div>)}
+            </div> : null}
+          </section>)}
         </div>
       </section> : null}
 
