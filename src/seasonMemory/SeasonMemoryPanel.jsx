@@ -11,7 +11,7 @@ import SeasonMemoryCompetitions from './SeasonMemoryCompetitions.jsx';
 import SeasonMemoryTraining from './SeasonMemoryTraining.jsx';
 import SeasonMemoryGroupAnalysis from './SeasonMemoryGroupAnalysis.jsx';
 import { formatTrainingDuration } from './seasonMemoryTrainingUtils.js';
-import { composeSeasonMemoryPdf } from './seasonMemoryComposer.js';
+import { composeSeasonMemoryPdf, resolveSeasonMemoryPlayerImages } from './seasonMemoryComposer.js';
 import './seasonMemory.css';
 
 const stateMessage = { loading: 'Comprobando equipo, temporada y fuentes disponibles…', empty: 'No hay registros acreditados todavía.', ambiguous: 'No hay equipos y temporadas autorizados para consultar.', select: 'Selecciona un CTS autorizado para preparar la memoria.', error: 'No se pudieron leer los datos necesarios. Comprueba permisos y vuelve a intentarlo.' };
@@ -50,7 +50,8 @@ export default function SeasonMemoryPanel({ client, identity, sessionUserId }) {
       ]);
       const freshModel = buildRealSeasonMemory({ context: freshContext, ...freshSnapshot, includeAllIndividualPlayers: true, now: new Date() });
       const crestDataUrl = await loadCrest(freshContext.crest);
-      const pdf = composeSeasonMemoryPdf({ context: freshContext, rosterData: freshRoster, training: freshTraining, model: freshModel, crestDataUrl });
+      const playerImages = await resolveSeasonMemoryPlayerImages(freshRoster.historical);
+      const pdf = composeSeasonMemoryPdf({ context: freshContext, rosterData: freshRoster, training: freshTraining, model: freshModel, crestDataUrl, playerImages });
       const blob = new Blob([pdf.output('arraybuffer')], { type: 'application/pdf' });
       const url = URL.createObjectURL(blob); const link = document.createElement('a');
       link.href = url; link.download = `Memoria_${String(freshContext.displayName || freshContext.teamName).replace(/[^\wÀ-ÿ]+/g, '_')}_${freshContext.seasonLabel.replace('/', '-')}.pdf`;
