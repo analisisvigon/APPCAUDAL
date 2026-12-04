@@ -522,14 +522,41 @@ export const savePlannedSession = async (client, payload, use03c = false, librar
     .filter((item) => item.kind === 'library_task' && item.source_task_id &&
       item.working && Object.keys(item.working).length);
   if (initialDoseItems.length) {
+    const libraryById = new Map((libraryItems || []).map((item) => [item.id, item]));
+    const missingSource = initialDoseItems.find((item) => !libraryById.has(item.id));
+    if (missingSource) {
+      throw Object.assign(new Error('No se pudo verificar la dosificación original de la tarea de Biblioteca.'),
+        { code: '22023' });
+    }
+    const originalDuration = (payloadItem) => {
+      const sourceItem = libraryById.get(payloadItem.id);
+      const source = sourceItem?.snapshot?.source || sourceItem?.preview || {};
+      const sourceDuration = Number(source.duration_minutes);
+      if (Number.isInteger(sourceDuration) && sourceDuration > 0) return sourceDuration;
+      const count = Number(source.series_count);
+      const perSeries = Number(source.minutes_per_series);
+      const product = count > 0 && perSeries > 0 ? count * perSeries : 0;
+      return Number.isInteger(product) && product > 0 ? product : Number(payloadItem.activity_minutes) || 0;
+    };
+    const initialById = new Map(initialDoseItems.map((item) => [item.id, item]));
     const bootstrapPayload = {
       ...payload,
       p_slots: payload.p_slots.map((slot) => ({
         ...slot,
+        // The first RPC must satisfy the original snapshot contract. A new
+        // task therefore uses its Library duration, and the slot is widened
+        // only provisionally (simultaneous tasks use max, never a sum).
+        duration_minutes: Math.max(Number(slot.duration_minutes) || 0,
+          ...(slot.items || []).filter((item) => item.kind === 'library_task' && item.source_task_id)
+            .map(originalDuration)),
         items: (slot.items || []).map((item) => {
-          if (!initialDoseItems.includes(item)) return item;
+          if (!initialById.has(item.id)) {
+            return item.kind === 'library_task' && item.source_task_id
+              ? { ...item, activity_minutes: originalDuration(item) || item.activity_minutes }
+              : item;
+          }
           const { working, ...withoutWorking } = item;
-          return withoutWorking;
+          return { ...withoutWorking, activity_minutes: originalDuration(item) || withoutWorking.activity_minutes };
         }),
       })),
     };

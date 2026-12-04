@@ -65,23 +65,50 @@ const dosageClient = { rpc: async (name, args) => {
   return { data: dosageCalls.length === 1 ? 7 : 8, error: null };
 } };
 const dosageItem = {
-  id: 'new-item', sort_order: 0, kind: 'library_task', activity_minutes: 15,
-  source_task_id: 'task-id', working: { series_count: 3, minutes_per_series: 5, duration_minutes: 15 },
+  id: 'new-item', sort_order: 0, kind: 'library_task', activity_minutes: 20,
+  source_task_id: 'task-id', working: { series_count: 2, minutes_per_series: 10, duration_minutes: 20 },
 };
+const dosageLibraryItem = { id: 'new-item', kind: 'library_task', sourceTaskId: 'task-id', snapshot: null,
+  preview: { duration_minutes: 30, series_count: 1, minutes_per_series: 30 }, working: dosageItem.working };
 const dosagePayload = {
   p_session_id: 'session-dose', p_expected_revision: 6, p_session_date: '2026-10-18',
   p_header: {}, p_slots: [{ id: 'slot-dose', phase: 'main', sort_order: 0,
     duration_minutes: 20, items: [dosageItem] }],
   p_requested_number: null, p_removed_slot_ids: [], p_removed_item_ids: [],
 };
-assert.equal(await savePlannedSession(dosageClient, dosagePayload, true), 8);
+assert.equal(await savePlannedSession(dosageClient, dosagePayload, true, [dosageLibraryItem]), 8);
 assert.equal(dosageCalls.length, 2, 'la dosificación previa al snapshot usa dos RPC con CAS');
 assert.equal(dosageCalls[0].args.p_payload.p_slots[0].items[0].working, undefined,
   'el bootstrap crea primero el snapshot sin parche');
+assert.equal(dosageCalls[0].args.p_payload.p_slots[0].items[0].activity_minutes, 30,
+  'el primer RPC utiliza la duración original de Biblioteca');
+assert.equal(dosageCalls[0].args.p_payload.p_slots[0].duration_minutes, 30,
+  'la franja provisional cubre la duración original');
 assert.equal(dosageCalls[1].args.p_payload.p_expected_revision, 7);
+assert.equal(dosageCalls[1].args.p_payload.p_slots[0].items[0].activity_minutes, 20);
+assert.equal(dosageCalls[1].args.p_payload.p_slots[0].duration_minutes, 20);
 assert.equal(dosageCalls[1].args.p_payload.p_slots[0].items[0].source_task_id, undefined,
   'el segundo paso actualiza la copia, no vuelve a incorporar la tarea');
 assert.deepEqual(dosageCalls[1].args.p_payload.p_slots[0].items[0].working, dosageItem.working);
+const simultaneousItem = { id: 'simultaneous-item', sort_order: 1, kind: 'library_task', activity_minutes: 14,
+  source_task_id: 'sim-task', working: { series_count: 2, minutes_per_series: 7, duration_minutes: 14 } };
+const simultaneousCalls = [];
+const simultaneousClient = { rpc: async (name, args) => {
+  simultaneousCalls.push(args.p_payload); return { data: simultaneousCalls.length === 1 ? 12 : 13, error: null };
+} };
+await savePlannedSession(simultaneousClient, { ...dosagePayload,
+  p_slots: [{ ...dosagePayload.p_slots[0], items: [dosageItem, simultaneousItem] }],
+}, true, [dosageLibraryItem, { id: 'simultaneous-item', preview: { duration_minutes: 20 }, working: simultaneousItem.working }]);
+assert.equal(simultaneousCalls[0].p_slots[0].duration_minutes, 30,
+  'actividades simultáneas usan el máximo original, no la suma');
+let firstStepCalls = 0;
+const failingFirstStepClient = { rpc: async () => {
+  firstStepCalls += 1;
+  return { data: null, error: { code: '40001', message: 'Revisión obsoleta' } };
+} };
+await assert.rejects(savePlannedSession(failingFirstStepClient, dosagePayload, true, [dosageLibraryItem]),
+  (error) => error.code === '40001');
+assert.equal(firstStepCalls, 1, 'si falla la incorporación no se ejecuta el segundo paso');
 
 let retryCalls = 0;
 const failingSecondStepClient = { rpc: async () => {
@@ -90,7 +117,7 @@ const failingSecondStepClient = { rpc: async () => {
     retryCalls === 2 ? { data: null, error: { code: '22023', message: 'Duracion por series incoherente' } } :
       { data: 11, error: null };
 } };
-await assert.rejects(savePlannedSession(failingSecondStepClient, dosagePayload, true),
+await assert.rejects(savePlannedSession(failingSecondStepClient, dosagePayload, true, [dosageLibraryItem]),
   (error) => error.code === '22023', 'un fallo del segundo paso no se oculta');
 const retryPayload = {
   ...dosagePayload, p_expected_revision: 10,
