@@ -106,9 +106,13 @@ export async function loadSeasonMemoryPlayers(client, context) {
 
 export function summarizeSeasonMemoryTraining(rows, player) {
   const eligible = rows.filter((row) => row.player_id === player.globalPlayerId && (!player.periods.length || player.periods.some((period) => (!period.start || row.session_date >= period.start) && (!period.end || row.session_date <= period.end))));
-  const bySession = new Map(); eligible.forEach((row) => { if (!bySession.has(row.session_id)) bySession.set(row.session_id, row.status); });
   const counts = { available: 0, adapted: 0, absent: 0, injured: 0, first_team: 0 };
-  bySession.forEach((status) => { if (Object.hasOwn(counts, status)) counts[status] += 1; });
+  const bySession = new Map(); eligible.forEach((row) => { if (Object.hasOwn(counts, row.status) && !bySession.has(row.session_id)) bySession.set(row.session_id, row.status); });
+  bySession.forEach((status) => { counts[status] += 1; });
   const total = bySession.size; const participated = counts.available + counts.adapted;
   return { total, participated, participationPercentage: total ? participated / total * 100 : null, counts };
 }
+
+export const formatSeasonMemoryPercentage = (value) => value == null
+  ? '—'
+  : new Intl.NumberFormat('es-ES', { maximumFractionDigits: 1 }).format(value) + ' %';

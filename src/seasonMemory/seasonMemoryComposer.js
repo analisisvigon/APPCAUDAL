@@ -2,6 +2,7 @@ import { jsPDF } from 'jspdf';
 import { MEMORY_DOCUMENT_THEME } from './pdfTheme.js';
 import { formatTrainingDuration } from './seasonMemoryTrainingUtils.js';
 import { orderSeasonMemoryPlayers } from './seasonMemoryPlayerOrdering.js';
+import { formatSeasonMemoryPercentage, summarizeSeasonMemoryTraining } from './realRosterData.js';
 import { buildPlayerPositionMapModel } from '../utils/playerPositionMap.js';
 
 const PAGE = { portrait: { width: 210, height: 297 }, landscape: { width: 297, height: 210 } };
@@ -21,14 +22,18 @@ function addPlayerPositionMap(pdf, usage, page) {
 const text = (pdf, value, x, y, options = {}) => { pdf.setFont('helvetica', options.bold ? 'bold' : 'normal'); pdf.setFontSize(options.size || 9); pdf.setTextColor(...(options.color || C.ink)); pdf.text(String(value ?? ''), x, y, { align: options.align || 'left', maxWidth: options.maxWidth }); };
 const wrap = (pdf, value, x, y, width, options = {}) => { pdf.setFont('helvetica', options.bold ? 'bold' : 'normal'); pdf.setFontSize(options.size || 9); pdf.setTextColor(...(options.color || C.ink)); const rows = pdf.splitTextToSize(String(value ?? ''), width); rows.forEach((row, i) => pdf.text(row, x, y + i * (options.leading || 5))); return y + rows.length * (options.leading || 5); };
 const rect = (pdf, x, y, w, h, color, radius = 0) => { pdf.setFillColor(...color); radius ? pdf.roundedRect(x, y, w, h, radius, radius, 'F') : pdf.rect(x, y, w, h, 'F'); };
-const safeUrl = (value) => { try { const url = new URL(String(value || '')); return url.protocol === 'https:' ? url.toString() : null; } catch { return null; } };
-const trainingForPlayer = (rows = [], player) => {
-  const eligible = rows.filter((row) => row.player_id === player.globalPlayerId && (!player.periods?.length || player.periods.some((period) => (!period.start || row.session_date >= period.start) && (!period.end || row.session_date <= period.end))));
-  const bySession = new Map(); eligible.forEach((row) => { if (!bySession.has(row.session_id)) bySession.set(row.session_id, row.status); });
-  const counts = { available: 0, adapted: 0, absent: 0, injured: 0, first_team: 0 }; bySession.forEach((status) => { if (Object.hasOwn(counts, status)) counts[status] += 1; });
-  const total = bySession.size; const participated = counts.available + counts.adapted;
-  return { total, participated, participationPercentage: total ? participated / total * 100 : null, counts };
+const addContainedImage = (pdf, dataUrl, x, y, width, height) => {
+  if (!dataUrl) return;
+  try {
+    const properties = pdf.getImageProperties(dataUrl);
+    const scale = Math.min(width / properties.width, height / properties.height);
+    const imageWidth = properties.width * scale;
+    const imageHeight = properties.height * scale;
+    const format = dataUrl.startsWith('data:image/png') ? 'PNG' : 'JPEG';
+    pdf.addImage(dataUrl, format, x + (width - imageWidth) / 2, y + (height - imageHeight) / 2, imageWidth, imageHeight, undefined, 'FAST');
+  } catch { /* marcador neutro cuando la imagen no es utilizable */ }
 };
+const safeUrl = (value) => { try { const url = new URL(String(value || '')); return url.protocol === 'https:' ? url.toString() : null; } catch { return null; } };
 async function loadImageData(url) {
   if (typeof url !== 'string' || !url.trim()) return null;
   if (url.startsWith('data:image/')) return url;
@@ -45,7 +50,6 @@ function addIndex(pdf, sections, context) { addHeader(pdf, 'Índice general'); t
 function addSummary(pdf, context, roster, training, model) { newPage(pdf, 'Resumen de temporada'); text(pdf, 'Resumen de temporada', M, 42, { size: 21, bold: true }); text(pdf, `${context?.displayName || 'Equipo'} · ${context?.seasonLabel || ''}`, M, 51, { size: 8, color: C.muted }); const cards = [['Jugadores activos', roster?.active?.length ?? '—'], ['Jugadores acreditados', roster?.historical?.length ?? '—'], ['Sesiones realizadas', training?.realizedCount ?? '—'], ['Volumen de entrenamiento', training?.minutes == null ? '—' : formatTrainingDuration(training.minutes)], ['Partidos disputados', model?.totals?.played ?? '—'], ['Competiciones', model?.competitions?.length ?? '—']]; cards.forEach(([label, value], i) => { const x = M + (i % 2) * 91; const y = 66 + Math.floor(i / 2) * 34; rect(pdf, x, y, 85, 25, C.soft, 3); text(pdf, label.toUpperCase(), x + 5, y + 8, { size: 6.5, bold: true, color: C.muted }); text(pdf, value, x + 5, y + 19, { size: 13, bold: true }); }); rect(pdf, M, 174, 182, 66, [249, 250, 251], 3); text(pdf, 'ALCANCE DOCUMENTAL', M + 7, 187, { size: 7, bold: true, color: C.muted }); wrap(pdf, 'La memoria reúne exclusivamente registros acreditados del CTS seleccionado. Los datos ausentes se muestran como no disponibles y no se convierten en ceros.', M + 7, 198, 168, { size: 8, color: C.ink, leading: 5 }); if (!model?.totals?.played) wrap(pdf, 'No existen partidos disputados acreditados en este CTS.', M + 7, 226, 168, { size: 8, bold: true, color: C.muted }); addFooter(pdf, context); }
 function addChapterCover(pdf, context, number, title, description) { newPage(pdf, title); rect(pdf, 0, 23, 210, 274, C.dark); text(pdf, number, M, 150, { size: 64, bold: true, color: [75, 85, 99] }); text(pdf, title.toUpperCase(), M, 190, { size: 22, bold: true, color: C.paper }); wrap(pdf, description, M, 202, 175, { size: 9, color: [203, 213, 225], leading: 5 }); text(pdf, `${context?.displayName || 'Equipo'} · ${context?.seasonLabel || ''}`, M, 266, { size: 8, color: [203, 213, 225] }); }
 function addRoster(pdf, context, roster, images = {}) { const rows = roster?.active || []; if (rows.length > 28) throw new Error('La plantilla supera la capacidad legible de una página A4.'); newPage(pdf, '01 · Plantilla'); text(pdf, `Plantilla activa · ${rows.length}`, M, 42, { size: 18, bold: true }); const groups = [['goalkeeper', 'Porteros'], ['defender', 'Defensas'], ['midfielder', 'Centrocampistas'], ['forward', 'Delanteros']].map(([key, label]) => ({ key, label, rows: rows.filter((player) => player.primaryNaturalPosition === key) })).filter((group) => group.rows.length); let cursor = 58; groups.forEach((group) => { text(pdf, `${group.label} · ${group.rows.length}`, M, cursor, { size: 7, bold: true, color: C.muted }); cursor += 5; group.rows.forEach((player, groupIndex) => { const col = groupIndex % 2; const x = M + col * 91; const y = cursor; rect(pdf, x, y - 7, 85, 14, groupIndex % 2 ? C.paper : C.soft, 1); const image = images[player.globalPlayerId]; if (image) { try { pdf.addImage(image, image.startsWith('data:image/png') ? 'PNG' : 'JPEG', x + 2, y - 5, 10, 10, undefined, 'FAST'); } catch { /* recurso opcional */ } } text(pdf, player.shirtName || player.name, x + 14, y - 1, { size: 7, bold: true, maxWidth: 42 }); text(pdf, `${player.number || '—'} · ${player.ageYears == null ? 'Edad —' : `${player.ageYears} años`}`, x + 82, y - 1, { size: 6, color: C.muted, align: 'right' }); text(pdf, `${player.foot || 'Pie no indicado'} · ${player.specificPositionLabel || 'Posición no indicada'}`, x + 14, y + 4, { size: 5.5, color: C.muted, maxWidth: 65 }); if (col === 1) cursor += 17; }); if (group.rows.length % 2) cursor += 17; }); addFooter(pdf, context); }
-function addPlayer(pdf, context, player, index, total, trainingRows = [], images = {}) { newPage(pdf, `02 · Jugadores · ${index + 1}/${total}`); const image = images[player.globalPlayerId]; if (image) { try { pdf.addImage(image, 'JPEG', 163, 31, 32, 32, undefined, 'FAST'); } catch { /* recurso opcional */ } } text(pdf, player.shirtName || player.name, M, 43, { size: 20, bold: true }); text(pdf, `${player.number || 'Dorsal no indicado'} · ${player.specificPositionLabel || 'Posición no indicada'} · ${player.foot || 'Pie no indicado'}`, M, 53, { size: 8, color: C.muted }); const t = trainingForPlayer(trainingRows, player); const rows = [['Edad', player.ageYears == null ? '—' : `${player.ageYears} años`], ['Sesiones computables', t.total], ['Participadas', t.participated], ['Asistencia', t.participationPercentage == null ? '—' : `${t.participationPercentage.toFixed(1)} %`], ['Adaptadas', t.counts.adapted], ['Ausencias', t.counts.absent], ['Lesiones', t.counts.injured], ['Primer equipo', t.counts.first_team], ['Partidos', player.competition?.played ?? '—'], ['Minutos', player.competition?.minutes?.value ?? '—'], ['Titularidades', player.competition?.starts?.value ?? '—'], ['Goles', player.competition?.goals?.value ?? '—'], ['Asistencias', player.competition?.assists?.value ?? '—'], ['Amarillas', player.competition?.yellow?.value ?? '—'], ['Rojas', player.competition?.red?.value ?? '—']]; rows.forEach(([label, value], i) => { const x = M + (i % 2) * 91; const y = 70 + Math.floor(i / 2) * 18; rect(pdf, x, y, 85, 13, C.soft, 2); text(pdf, label, x + 4, y + 5.5, { size: 6.2, color: C.muted }); text(pdf, value, x + 81, y + 10, { size: 8.5, bold: true, align: 'right' }); }); text(pdf, player.periods?.length ? `Pertenencia: ${player.periods.map((period) => `${period.start || 'inicio'} → ${period.end || 'actual'}`).join(' · ')}` : 'Periodo de pertenencia no indicado', M, 222, { size: 7, color: C.muted }); addFooter(pdf, context); }
 function addCompetitionChapter(pdf, context, model) { addChapterCover(pdf, context, '03', 'Competiciones', 'Resultados, clasificaciones y partidos acreditados.'); const competitions = model?.competitions || []; newPage(pdf, '03 · Competiciones'); text(pdf, 'Competiciones', M, 42, { size: 20, bold: true }); competitions.forEach((comp, i) => { const y = 58 + i * 18; rect(pdf, M, y - 8, 182, 13, i % 2 ? C.paper : C.soft, 1); text(pdf, comp.name, M + 4, y, { size: 8, bold: true }); text(pdf, `${comp.totals.played} PJ · ${comp.totals.wins} V · ${comp.totals.draws} E · ${comp.totals.losses} D`, 192, y, { size: 7, color: C.muted, align: 'right' }); }); (model?.matches || []).forEach((match) => { newPage(pdf, 'Ficha de partido'); text(pdf, `${match.date} · ${match.competition?.name || 'Competición'}`, M, 42, { size: 12, bold: true }); text(pdf, `${match.isHome ? context?.teamName : match.opponent}  ${match.result ? `${match.result.goalsFor}-${match.result.goalsAgainst}` : 'Resultado no disponible'}  ${match.isHome ? match.opponent : context?.teamName}`, M, 58, { size: 12, bold: true }); const card = (model?.matchCards || []).find((item) => item.id === match.id); const videos = (card?.videos || []).map((video) => ({ ...video, url: safeUrl(video.url) })).filter((video) => video.url); if (videos.length) { text(pdf, 'Vídeos seleccionados', M, 86, { size: 8, bold: true }); videos.forEach((video, index) => { const y = 96 + index * 8; text(pdf, video.label || `Vídeo ${index + 1}`, M, y, { size: 8, color: [37, 99, 235] }); pdf.link(M, y - 5, 120, 7, { url: video.url }); }); } else text(pdf, 'Sin vídeos seleccionados.', M, 86, { size: 8, color: C.muted }); wrap(pdf, 'Ficha de partido generada con los datos acreditados disponibles. Los acontecimientos sin dato validado no se inventan.', M, videos.length ? 110 + videos.length * 8 : 98, 182, { size: 8, color: C.muted }); }); }
 function trainingDate(value) {
   if (!value) return 'Sin fecha';
@@ -144,6 +148,12 @@ const memoryDate = (value) => {
   const [year, month, day] = String(value || '').slice(0, 10).split('-');
   return year && month && day ? `${day}/${month}/${year}` : '';
 };
+const memoryPeriod = (period) => {
+  const start = memoryDate(period?.start);
+  const end = memoryDate(period?.end);
+  if (!start && !end) return 'Fecha de incorporación no registrada';
+  return `${start || 'Fecha de incorporación no registrada'} a ${end || 'actual'}`;
+};
 
 // Composición específica de las fichas 7B.2B; mantiene separado el render
 // histórico de los capítulos ya existentes.
@@ -172,9 +182,9 @@ function addRosterV2(pdf, context, roster, images = {}, crestDataUrl = null) {
       const col = index % 4; const row = Math.floor(index / 4); const x = M + col * 45.5; const y = cursor + row * 28;
       rect(pdf, x, y, 42.5, 24, index % 2 ? C.paper : C.soft, 1.5);
       const image = images[player.globalPlayerId];
-      if (image) { try { pdf.addImage(image, image.startsWith('data:image/png') ? 'PNG' : 'JPEG', x + 1.5, y + 2, 18, 18, undefined, 'FAST'); } catch { /* marcador neutro */ } }
+      addContainedImage(pdf, image, x + 1.5, y + 2, 18, 18);
       text(pdf, player.shirtName || player.name, x + 21, y + 6, { size: 5.4, bold: true, maxWidth: 20 });
-      text(pdf, `#${player.number || '—'} · ${player.ageYears == null ? 'Edad —' : `${player.ageYears} años`}`, x + 21, y + 12, { size: 4.5, color: C.muted, maxWidth: 20 });
+      text(pdf, `${player.number ? `#${player.number}` : 'Sin dorsal'} · ${player.ageYears == null ? 'Edad —' : `${player.ageYears} años`}`, x + 21, y + 12, { size: 4.5, color: C.muted, maxWidth: 20 });
       text(pdf, player.specificPositionLabel || 'Sin posición', x + 21, y + 19, { size: 4.2, color: C.muted, maxWidth: 20 });
     });
     cursor += Math.ceil(group.rows.length / 4) * 28 + 3;
@@ -185,17 +195,18 @@ function addRosterV2(pdf, context, roster, images = {}, crestDataUrl = null) {
 function addPlayerV2(pdf, context, player, index, total, trainingRows = [], images = {}) {
   newPage(pdf, `02 · Jugadores · ${index + 1}/${total}`);
   const image = images[player.globalPlayerId];
-  if (image) { try { pdf.addImage(image, image.startsWith('data:image/png') ? 'PNG' : 'JPEG', 163, 31, 32, 32, undefined, 'FAST'); } catch { /* marcador neutro */ } }
+  addContainedImage(pdf, image, 163, 31, 32, 32);
   text(pdf, player.shirtName || player.name, M, 43, { size: 20, bold: true });
-  text(pdf, `${player.number ? `Dorsal ${player.number}` : 'Dorsal no indicado'} · ${player.specificPositionLabel || 'Posición no indicada'} · ${player.foot || 'Pie no indicado'}`, M, 53, { size: 8, color: C.muted });
+  text(pdf, `${player.number ? `Dorsal ${player.number}` : 'Dorsal no indicado'} · ${player.ageYears == null ? 'Edad no indicada' : `${player.ageYears} años`} · ${player.specificPositionLabel || 'Posición no indicada'} · ${player.foot || 'Pie no indicado'}`, M, 53, { size: 8, color: C.muted });
   text(pdf, `${context?.displayName || context?.teamName || 'Equipo'} · ${context?.seasonLabel || 'Temporada'}`, M, 60, { size: 7, color: C.muted });
-  if (player.periods?.length) text(pdf, `Pertenencia: ${player.periods.map((period) => `${memoryDate(period.start) || 'inicio'} → ${memoryDate(period.end) || 'actual'}`).join(' · ')}`, M, 66, { size: 6.5, color: C.muted });
-  const training = trainingForPlayer(trainingRows, player);
+  text(pdf, `Pertenencia: ${player.periods?.length ? player.periods.map(memoryPeriod).join(' · ') : 'Fecha de incorporación no registrada'}`, M, 66, { size: 6.5, color: C.muted });
+  const training = summarizeSeasonMemoryTraining(trainingRows, player);
+  const hasTraining = training.total > 0;
   const states = [['Completos', training.counts.available, [37, 99, 235]], ['Adaptados', training.counts.adapted, [245, 158, 11]], ['Ausentes', training.counts.absent, [239, 68, 68]], ['Lesionados', training.counts.injured, [190, 24, 93]], ['Primer equipo', training.counts.first_team, [124, 58, 237]]];
   text(pdf, 'ENTRENAMIENTOS REALIZADOS', M, 82, { size: 7, bold: true, color: C.muted });
   const trainingTotal = training.total; let barX = M; states.forEach(([label, count, color]) => { if (!count || !trainingTotal) return; const width = 182 * count / trainingTotal; rect(pdf, barX, 87, width, 7, color, 1); barX += width; });
-  states.forEach(([label, count], stateIndex) => text(pdf, `${label} ${count}`, M + (stateIndex % 3) * 61, 101 + Math.floor(stateIndex / 3) * 7, { size: 5.3, color: C.muted }));
-  const trainingRowsPdf = [['Sesiones computables', training.total], ['Participadas', training.participated], ['Participación', training.participationPercentage == null ? '—' : `${training.participationPercentage.toFixed(1)} %`], ['Adaptadas', training.counts.adapted], ['Ausencias', training.counts.absent], ['Lesiones', training.counts.injured]];
+  states.forEach(([label, count, color], stateIndex) => { const x = M + (stateIndex % 3) * 61; const y = 101 + Math.floor(stateIndex / 3) * 7; pdf.setFillColor(...color); pdf.roundedRect(x, y - 3.5, 3, 3, .5, .5, 'F'); text(pdf, `${label} ${hasTraining ? count : '—'}`, x + 5, y, { size: 5.3, color: C.muted }); });
+  const trainingRowsPdf = [['Sesiones computables', hasTraining ? training.total : '—'], ['Participadas', hasTraining ? training.participated : '—'], ['Participación', formatSeasonMemoryPercentage(hasTraining ? training.participationPercentage : null)], ['Adaptadas', hasTraining ? training.counts.adapted : '—'], ['Ausencias', hasTraining ? training.counts.absent : '—'], ['Lesiones', hasTraining ? training.counts.injured : '—']];
   trainingRowsPdf.forEach(([label, value], rowIndex) => { const x = M + (rowIndex % 2) * 91; const y = 116 + Math.floor(rowIndex / 2) * 16; rect(pdf, x, y, 85, 12, C.soft, 2); text(pdf, label, x + 4, y + 5, { size: 5.7, color: C.muted }); text(pdf, value, x + 81, y + 9, { size: 8, bold: true, align: 'right' }); });
   const competition = player.competition;
   if (!competition?.played) { text(pdf, 'COMPETICIÓN', M, 174, { size: 7, bold: true, color: C.muted }); text(pdf, 'Sin partidos disputados acreditados en este CTS.', M, 183, { size: 7, color: C.muted }); }

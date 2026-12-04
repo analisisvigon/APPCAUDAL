@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { selectAccreditedSeasonPlayers, summarizeSeasonMemoryTraining } from './realRosterData.js';
+import { formatSeasonMemoryPercentage, selectAccreditedSeasonPlayers, summarizeSeasonMemoryTraining } from './realRosterData.js';
 
 const ctsRows = [
   ...Array.from({ length: 24 }, (_, index) => ({ club_team_season_id: 'cts-current', player_id: `current-${index}`, has_departed: false, joined_on: null, left_on: null, voided_at: null })),
@@ -32,4 +32,7 @@ assert.equal(summary.counts.first_team, 1);
 assert.equal(summary.counts.absent, 0, 'una fila posterior a la baja no entra en el denominador');
 assert.equal(summary.participationPercentage, 66.66666666666666);
 assert.equal(summarizeSeasonMemoryTraining([], player).participationPercentage, null, 'sin cobertura no se muestra cero inventado');
+assert.equal(formatSeasonMemoryPercentage(83.333), '83,3 %');
+assert.equal(formatSeasonMemoryPercentage(100), '100 %');
+assert.equal(summarizeSeasonMemoryTraining([{ session_id: 'unknown', player_id: 'player-1', status: 'pending', session_date: '2026-09-01' }], player).total, 0, 'un estado desconocido no entra en el denominador ni se convierte en ausencia');
 console.log('realRosterData: entrenamiento histórico y deduplicación OK');
