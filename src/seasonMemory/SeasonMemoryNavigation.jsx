@@ -1,76 +1,34 @@
 import React from 'react';
 import { MEMORY_DOCUMENT_THEME } from './pdfTheme.js';
+import { formatTrainingDuration } from './seasonMemoryTrainingUtils.js';
 
 const chapters = [
-  ['cover', 'Portada'],
-  ['summary', 'Resumen'],
-  ['roster', '01. Plantilla'],
-  ['players', '02. Jugadores'],
-  ['competitions', '03. Competiciones'],
-  ['sessions', '04. Sesiones de entrenamiento'],
-  ['group', '05. Análisis grupal'],
+  ['cover', 'Portada'], ['summary', 'Resumen'], ['roster', '01. Plantilla'],
+  ['players', '02. Jugadores'], ['competitions', '03. Competiciones'],
+  ['sessions', '04. Sesiones de entrenamiento'], ['group', '05. Análisis grupal'],
 ];
-
 export const SEASON_MEMORY_CHAPTERS = chapters;
 
 export function SeasonMemoryHeader({ context, updatedAt, onExport, exportDisabled, exportLabel = 'Exportar informe de partidos' }) {
-  return <header className="rounded-2xl border border-white/10 bg-[#0b1220] p-4 text-white shadow-[0_16px_48px_rgba(0,0,0,0.2)]">
-    <div className="flex flex-wrap items-center justify-between gap-4">
-      <div className="flex min-w-0 items-center gap-3">
-        {context?.crest ? <img src={context.crest} alt="" className="h-12 w-12 rounded-xl object-contain" /> : <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-white/10 text-xs font-black text-slate-400">NEXO</div>}
-        <div className="min-w-0">
-          <p className="text-[10px] font-black uppercase tracking-[0.18em] text-caudal-electric">Memoria de temporada</p>
-          <h2 className="truncate text-xl font-black">{context?.displayName || 'Equipo'}</h2>
-          <p className="text-xs text-slate-400">{context?.seasonLabel || 'Selecciona un CTS'}{updatedAt ? ` · Actualizada ${new Date(updatedAt).toLocaleString('es-ES')}` : ''}</p>
-        </div>
-      </div>
-      <button type="button" disabled={exportDisabled} onClick={onExport}
-        className="rounded-xl border border-caudal-electric/40 bg-caudal-electric/10 px-4 py-2 text-xs font-bold text-caudal-electric disabled:cursor-not-allowed disabled:opacity-40">
-        {exportLabel}
-      </button>
-    </div>
-  </header>;
+  return <header className="rounded-2xl border border-white/10 bg-[#0b1220] p-4 text-white shadow-[0_16px_48px_rgba(0,0,0,0.2)]"><div className="flex flex-wrap items-center justify-between gap-4"><div className="flex min-w-0 items-center gap-3">{context?.crest ? <img src={context.crest} alt="" className="h-12 w-12 rounded-xl object-contain" /> : <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-white/10 text-xs font-black text-slate-400">NEXO</div>}<div className="min-w-0"><p className="text-[10px] font-black uppercase tracking-[0.18em] text-caudal-electric">Memoria de temporada</p><h2 className="truncate text-xl font-black">{context?.displayName || 'Equipo'}</h2><p className="text-xs text-slate-400">{context?.seasonLabel || 'Selecciona un CTS'}{updatedAt ? ` · Actualizada ${new Date(updatedAt).toLocaleString('es-ES')}` : ''}</p></div></div><button type="button" disabled={exportDisabled} onClick={onExport} className="rounded-xl border border-caudal-electric/40 bg-caudal-electric/10 px-4 py-2 text-xs font-bold text-caudal-electric disabled:cursor-not-allowed disabled:opacity-40">{exportLabel}</button></div></header>;
 }
+export function SeasonMemoryTabs({ active, onChange }) { return <nav aria-label="Capítulos de Memoria de temporada" className="flex gap-2 overflow-x-auto pb-1">{chapters.map(([key, label]) => <button key={key} type="button" aria-current={active === key ? 'page' : undefined} onClick={() => onChange(key)} className={`shrink-0 rounded-xl border px-3 py-2 text-xs font-bold transition ${active === key ? 'border-caudal-electric/50 bg-caudal-electric text-slate-950' : 'border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/10'}`}>{label}</button>)}</nav>; }
 
-export function SeasonMemoryTabs({ active, onChange }) {
-  return <nav aria-label="Capítulos de Memoria de temporada" className="flex gap-2 overflow-x-auto pb-1">
-    {chapters.map(([key, label]) => <button key={key} type="button" aria-current={active === key ? 'page' : undefined}
-      onClick={() => onChange(key)} className={`shrink-0 rounded-xl border px-3 py-2 text-xs font-bold transition ${active === key
-        ? 'border-caudal-electric/50 bg-caudal-electric text-slate-950' : 'border-white/10 bg-white/[0.04] text-slate-300 hover:bg-white/10'}`}>
-      {label}
-    </button>)}
-  </nav>;
-}
-
-export function SeasonMemoryCover({ context, updatedAt }) {
-  return <><section className="season-memory-document-cover flex min-h-[440px] flex-col items-center justify-center rounded-2xl p-8 text-center text-white" style={{ '--memory-accent': MEMORY_DOCUMENT_THEME.accent }}>
-    {context?.crest ? <img src={context.crest} alt={`Escudo de ${context.displayName || 'equipo'}`} className="mb-6 h-28 w-28 object-contain" /> : <div className="mb-6 flex h-28 w-28 items-center justify-center rounded-3xl bg-white/10 text-sm font-black text-slate-400">NEXO CLUB</div>}
-    <p className="text-xs font-black uppercase tracking-[0.3em] text-caudal-electric">Memoria de temporada</p>
-    <h1 className="mt-3 text-3xl font-black sm:text-4xl">{context?.displayName || 'Equipo'}</h1>
-    <p className="mt-2 text-lg text-slate-300">{context?.seasonLabel || 'Temporada no seleccionada'}</p>
-    <p className="mt-6 text-xs text-slate-500">Lectura actualizada {updatedAt ? new Date(updatedAt).toLocaleString('es-ES') : 'al seleccionar el contexto'}</p>
-  </section><SeasonMemoryGeneralIndex /></>;
+export function SeasonMemoryCover({ context }) {
+  return <><section className="season-memory-document-cover season-memory-document-page flex flex-col items-center justify-center p-8 text-center text-white" style={{ '--memory-accent': MEMORY_DOCUMENT_THEME.accent }}>{context?.crest ? <img src={context.crest} alt={`Escudo de ${context.displayName || 'equipo'}`} className="mb-6 h-32 w-32 object-contain" /> : <div className="mb-6 flex h-32 w-32 items-center justify-center rounded-3xl bg-white/10 text-sm font-black text-slate-400">NEXO CLUB</div>}<p className="text-xs font-black uppercase tracking-[0.3em] text-white/70">Documentación deportiva</p><h1 className="mt-3 text-3xl font-black sm:text-4xl">MEMORIA DE TEMPORADA</h1><h2 className="mt-3 text-xl font-semibold text-white/90">{context?.displayName || 'Equipo'}</h2><p className="mt-2 text-lg text-white/70">{context?.seasonLabel || 'Temporada no seleccionada'}</p><p className="mt-8 text-[10px] font-bold uppercase tracking-[0.2em] text-white/50">NEXO CLUB · Dossier institucional</p></section><SeasonMemoryGeneralIndex /></>;
 }
 
 export function SeasonMemoryGeneralIndex() {
-  return <section className="season-memory-document-index rounded-2xl p-5" aria-label="Índice general de la Memoria">
-    <div><p className="text-[10px] font-black uppercase tracking-[0.2em]">Dossier documental</p><h3 className="mt-1 text-xl font-black">Índice general</h3></div>
-    <ol className="mt-4 grid gap-2 sm:grid-cols-2">{chapters.filter(([key]) => !['cover', 'summary'].includes(key)).map(([key, label], index) => <li key={key} className="flex items-center justify-between border-b border-slate-200 py-2 text-sm"><span><b className="mr-3 text-slate-400">{String(index + 1).padStart(2, '0')}</b>{label}</span><span className="text-xs text-slate-400">Página pendiente</span></li>)}</ol>
-  </section>;
+  return <section className="season-memory-document-index season-memory-document-page rounded-2xl p-5" aria-label="Índice general de la Memoria"><div><p className="text-[10px] font-black uppercase tracking-[0.2em]">Dossier documental</p><h3 className="mt-1 text-xl font-black">Índice general</h3></div><ol className="mt-4 grid gap-2">{chapters.filter(([key]) => key !== 'cover').map(([key, label], index) => <li key={key} className="flex items-center justify-between border-b border-slate-200 py-2 text-sm"><span><b className="mr-3 text-slate-400">{key === 'summary' ? '' : label.match(/^\d+/)?.[0] || ''}</b>{label.replace(/^\d+\.\s*/, '')}</span><span className="text-xs text-slate-300" aria-hidden="true">&nbsp;</span></li>)}</ol></section>;
 }
 
-export function SeasonMemoryChapterCover({ number, title, description }) {
-  return <section className="flex min-h-[260px] flex-col justify-end rounded-2xl border border-white/10 bg-gradient-to-br from-[#101d32] to-[#0b1220] p-6 text-white">
-    <p className="text-sm font-black tracking-[0.22em] text-caudal-electric">{number}</p>
-    <h2 className="mt-2 text-2xl font-black">{title}</h2>
-    {description ? <p className="mt-2 max-w-2xl text-sm text-slate-400">{description}</p> : null}
-    <p className="mt-5 text-xs font-bold uppercase tracking-[0.16em] text-slate-500">Capítulo preparado para la memoria completa</p>
-  </section>;
+export function SeasonMemorySummaryDocument({ context, rosterData, training, model }) {
+  const totals = model?.totals || {};
+  const metric = (label, value) => <div className="season-memory-summary-metric"><span>{label}</span><b>{value ?? '—'}</b></div>;
+  return <section className="season-memory-summary-document season-memory-document-page" aria-label="Resumen documental de temporada"><header><p>MEMORIA DE TEMPORADA</p><h2>{context?.displayName || 'Equipo'}</h2><span>{context?.seasonLabel || 'Temporada'}</span></header><div className="season-memory-summary-block"><h3>Plantilla</h3>{metric('Jugadores activos', rosterData?.active?.length)}{metric('Jugadores acreditados', rosterData?.historical?.length)}</div><div className="season-memory-summary-block"><h3>Entrenamiento</h3>{metric('Microciclos realizados', training?.microcycles)}{metric('Sesiones realizadas', training?.realizedCount)}{metric('Volumen total', training?.minutes != null ? formatTrainingDuration(training.minutes) : null)}{metric('Duración media', training?.realizedCount ? formatTrainingDuration(training.minutes / training.realizedCount) : null)}</div><div className="season-memory-summary-block"><h3>Competición</h3>{metric('Competiciones', model?.competitions?.length)}{metric('Partidos disputados', totals.played)}{metric('Victorias / Empates / Derrotas', model ? `${totals.wins} / ${totals.draws} / ${totals.losses}` : null)}{metric('Goles a favor / en contra', model ? `${totals.goalsFor} / ${totals.goalsAgainst}` : null)}</div><footer>{context?.displayName || 'Equipo'} · {context?.seasonLabel || 'Temporada'} · NEXO CLUB</footer></section>;
 }
 
-export function unavailableLabel(status) {
-  if (status === 'error') return 'Error de carga';
-  if (status === 'partial') return 'Datos parciales';
-  if (status === 'ready') return 'Datos disponibles';
-  return 'Sin registros';
+export function SeasonMemoryChapterCover({ number, title, description, context }) {
+  return <details className="season-memory-chapter-preview" open><summary className="cursor-pointer list-none rounded-xl border border-white/10 bg-white/[0.04] px-4 py-3 text-xs font-bold text-slate-200">Ver portada del capítulo</summary><section className="season-memory-document-cover season-memory-document-page mt-3 flex flex-col justify-end p-8 text-white" style={{ '--memory-accent': MEMORY_DOCUMENT_THEME.accent }}>{context?.crest ? <img src={context.crest} alt="" className="mb-auto h-20 w-20 object-contain" /> : null}<p className="mt-auto text-7xl font-black tracking-[-0.06em] text-white/20">{number}</p><h2 className="mt-2 text-3xl font-black uppercase">{title}</h2>{description ? <p className="mt-2 max-w-2xl text-sm text-white/70">{description}</p> : null}<p className="mt-6 text-xs font-bold uppercase tracking-[0.16em] text-white/50">{context?.displayName || 'Equipo'} · {context?.seasonLabel || 'Temporada'}</p></section></details>;
 }
+export function unavailableLabel(status) { if (status === 'error') return 'Error de carga'; if (status === 'partial') return 'Datos parciales'; if (status === 'ready') return 'Datos disponibles'; return 'Sin registros'; }
