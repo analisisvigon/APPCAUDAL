@@ -1,6 +1,7 @@
 import { resolveSeasonMemoryContexts } from './realModel.js';
 import { loadRealIndividualSnapshot } from './realIndividualData.js';
 import { loadRealPerformanceSnapshot } from './realPerformanceData.js';
+import { SESSION_RETIREMENT_BACKEND_VERIFIED } from '../data/plannedSessionsStore.js';
 
 const unwrap = (response, label) => {
   if (response?.error) throw new Error(`No se pudieron leer ${label}.`);
@@ -91,26 +92,66 @@ export async function loadRealSeasonMemorySnapshot(client, context, {
  * individual training dossiers remain owned by the existing engines.
  */
 export async function loadRealTrainingSummary(client, context) {
+  const notebook = await loadRealTrainingNotebook(client, context);
+  return { status: notebook.status, realizedCount: notebook.realizedCount, minutes: notebook.minutes,
+    microcycles: notebook.microcycles.length, sessions: notebook.sessions, groups: notebook.groups };
+}
+
+/**
+ * Read-only training notebook. Realization rows are the source of truth;
+ * planning_state is only an additional integrity check. Slot durations are
+ * counted once per slot, so simultaneous activities do not duplicate minutes.
+ */
+export async function loadRealTrainingNotebook(client, context) {
   if (!context?.id) throw new Error('CTS no acreditado.');
+  const sessionColumns = `id,club_team_season_id,session_date,starts_at,planning_state,session_number,mc_number${SESSION_RETIREMENT_BACKEND_VERIFIED ? ',cancelled_at,retired_at' : ''}`;
   const sessions = await readAll(() => client.from('planned_training_sessions')
-    .select('id,club_team_season_id,session_date,planning_state,mc_number')
+    .select(sessionColumns)
     .eq('club_team_season_id', context.id)
     .gte('session_date', context.startsOn)
     .lte('session_date', context.endsOn)
-    .order('session_date', { ascending: true }), 'sesiones de entrenamiento');
-  const sessionIds = sessions.map((row) => row.id).filter(Boolean);
-  if (!sessionIds.length) return { status: 'ready', realizedCount: 0, minutes: 0, microcycles: 0 };
+    .order('session_date', { ascending: true }).order('starts_at', { ascending: true })
+    .order('session_number', { ascending: true }).order('id', { ascending: true }), 'sesiones de entrenamiento');
+  const ids = sessions.map((row) => row.id).filter(Boolean);
+  if (!ids.length) return { status: 'ready', realizedCount: 0, minutes: 0, microcycles: [], sessions: [], groups: [] };
   const realizations = await readAll(() => client.from('planned_session_realizations')
-    .select('session_id').in('session_id', sessionIds), 'realizaciones de entrenamiento');
-  const realizedIds = new Set(realizations.map((row) => row.session_id).filter(Boolean));
-  const realized = sessions.filter((row) => realizedIds.has(row.id) && row.planning_state === 'confirmed');
-  if (!realized.length) return { status: 'ready', realizedCount: 0, minutes: 0, microcycles: 0 };
-  const slots = await readAll(() => client.from('planned_session_slots')
-    .select('session_id,duration_minutes').in('session_id', realized.map((row) => row.id)), 'franjas de entrenamiento');
-  const minutes = slots.reduce((total, row) => {
-    const value = Number(row.duration_minutes);
-    return Number.isFinite(value) && value > 0 ? total + value : total;
-  }, 0);
-  const microcycles = new Set(realized.map((row) => row.mc_number).filter((value) => value !== null && value !== undefined)).size;
-  return { status: 'ready', realizedCount: realized.length, minutes, microcycles };
+    .select('session_id,realized_at').in('session_id', ids), 'realizaciones de entrenamiento');
+  const realizedIds = [...new Set(realizations.map((row) => row.session_id).filter(Boolean))];
+  const [slots, items] = await Promise.all([
+    readAll(() => client.from('planned_session_slots').select('session_id,duration_minutes').in('session_id', realizedIds), 'franjas de entrenamiento'),
+    readAll(() => client.from('planned_session_items').select('session_id').in('session_id', realizedIds), 'ejercicios de entrenamiento'),
+  ]);
+  return buildTrainingNotebook({ sessions, realizations, slots, items });
+}
+
+export function buildTrainingNotebook({ sessions = [], realizations = [], slots = [], items = [] }) {
+  const realizedById = new Map(realizations.filter((row) => row.session_id).map((row) => [row.session_id, row]));
+  const realized = sessions.filter((row) => realizedById.has(row.id)
+    && row.planning_state === 'confirmed' && !row.cancelled_at && !row.retired_at)
+    .map((row) => ({ ...row, realization: realizedById.get(row.id) }));
+  if (!realized.length) return { status: 'ready', realizedCount: 0, minutes: 0, microcycles: [], sessions: [], groups: [] };
+  const minutesBySession = new Map();
+  for (const slot of slots) {
+    const value = Number(slot.duration_minutes);
+    if (Number.isFinite(value) && value > 0) minutesBySession.set(slot.session_id, (minutesBySession.get(slot.session_id) || 0) + value);
+  }
+  const itemsBySession = new Map();
+  for (const item of items) itemsBySession.set(item.session_id, (itemsBySession.get(item.session_id) || 0) + 1);
+  const rows = realized.map((row) => ({ ...row, minutes: minutesBySession.get(row.id) || 0, taskCount: itemsBySession.get(row.id) || 0 }));
+  const groupsByKey = new Map();
+  for (const row of rows) {
+    const key = row.mc_number == null ? 'unassigned' : `mc:${row.mc_number}`;
+    if (!groupsByKey.has(key)) groupsByKey.set(key, { key, mcNumber: row.mc_number ?? null, sessions: [], minutes: 0, from: row.session_date, to: row.session_date });
+    const group = groupsByKey.get(key);
+    group.sessions.push(row); group.minutes += row.minutes;
+    if (row.session_date < group.from) group.from = row.session_date;
+    if (row.session_date > group.to) group.to = row.session_date;
+  }
+  const groups = [...groupsByKey.values()].sort((a, b) => {
+    if (a.key === 'unassigned') return 1;
+    if (b.key === 'unassigned') return -1;
+    return a.sessions[0].session_date.localeCompare(b.sessions[0].session_date) || Number(a.mcNumber) - Number(b.mcNumber);
+  });
+  return { status: 'ready', realizedCount: rows.length, minutes: rows.reduce((total, row) => total + row.minutes, 0),
+    microcycles: groups.filter((group) => group.mcNumber != null).map((group) => group.mcNumber), sessions: rows, groups };
 }
