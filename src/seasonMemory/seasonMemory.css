@@ -9,8 +9,35 @@
 .season-memory-document-index { background: #fff; color: #111827; }
 .season-memory-document-index ol { grid-template-columns: 1fr; }
 .season-memory-document-index li { border-color: #e2e8f0; }
+.season-memory-index-header { display: flex; align-items: center; gap: .75rem; padding: .8rem; background: #111827; color: #fff; }
+.season-memory-index-header img, .season-memory-index-header > span { width: 2.75rem; height: 2.75rem; object-fit: contain; display: grid; place-items: center; font-size: .65rem; font-weight: 900; background: #374151; border-radius: .65rem; }
+.season-memory-index-header p { margin: 0; font-size: .55rem; letter-spacing: .16em; font-weight: 800; opacity: .7; }
+.season-memory-index-header strong, .season-memory-index-header small { display: block; }
+.season-memory-index-header strong { font-size: .95rem; }
+.season-memory-index-header small { margin-top: .15rem; font-size: .65rem; opacity: .7; }
+.season-memory-index-list { display: grid; grid-template-rows: repeat(6, minmax(0, 1fr)); min-height: 205mm; margin: 1.25rem 0 0; padding: 0; list-style: none; }
+.season-memory-index-list li { display: flex; align-items: center; gap: 1rem; border-bottom: 1px solid #d1d5db; }
+.season-memory-index-list li > b { min-width: 2.2rem; color: #6b7280; font-size: 1.25rem; }
+.season-memory-index-list li span { display: block; }
+.season-memory-index-list li strong, .season-memory-index-list li small { display: block; }
+.season-memory-index-list li strong { font-size: .9rem; }
+.season-memory-index-list li small { margin-top: .2rem; color: #6b7280; font-size: .7rem; }
+.season-memory-document-index footer { margin-top: 1rem; padding: .65rem; background: #111827; color: #fff; font-size: .6rem; text-align: center; }
+.season-memory-summary-document { background: #fff; color: #111827; padding: 12mm; }
+.season-memory-summary-document > header { padding: 1rem; background: #111827; color: #fff; }
+.season-memory-summary-document > header p { margin: 0; font-size: .6rem; letter-spacing: .16em; opacity: .7; }
+.season-memory-summary-document > header h2 { margin: .35rem 0; font-size: 1.4rem; }
+.season-memory-summary-document > header span { font-size: .75rem; opacity: .75; }
+.season-memory-summary-block { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; margin-top: .75rem; padding: .7rem; border: 1px solid #d1d5db; }
+.season-memory-summary-block h3 { grid-column: 1 / -1; margin: 0; font-size: .85rem; }
+.season-memory-summary-metric { display: flex; justify-content: space-between; gap: .5rem; padding: .35rem .45rem; background: #f3f4f6; font-size: .7rem; }
+.season-memory-summary-metric b { white-space: nowrap; }
+.season-memory-summary-document footer { margin-top: 1rem; color: #6b7280; font-size: .65rem; text-align: center; }
+.season-memory-document-action > summary { display: inline-block; }
 
 @media print {
+  @page season-memory-document { size: A4 portrait; margin: 0; }
+  .season-memory-document-page { page: season-memory-document; width: 210mm; height: 297mm; max-width: none; aspect-ratio: auto; margin: 0; break-after: page; }
   .season-memory-print-roster { min-height: 257mm; page-break-after: always; color: #0f172a; background: #fff; }
   .season-memory-print-roster article { break-inside: avoid; }
   .season-memory-player-dossier { min-height: 257mm; page-break-after: always; color: #0f172a; background: #fff; }
