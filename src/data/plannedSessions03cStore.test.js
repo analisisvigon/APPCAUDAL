@@ -83,4 +83,22 @@ assert.equal(dosageCalls[1].args.p_payload.p_slots[0].items[0].source_task_id, u
   'el segundo paso actualiza la copia, no vuelve a incorporar la tarea');
 assert.deepEqual(dosageCalls[1].args.p_payload.p_slots[0].items[0].working, dosageItem.working);
 
+let retryCalls = 0;
+const failingSecondStepClient = { rpc: async () => {
+  retryCalls += 1;
+  return retryCalls === 1 ? { data: 10, error: null } :
+    retryCalls === 2 ? { data: null, error: { code: '22023', message: 'Duracion por series incoherente' } } :
+      { data: 11, error: null };
+} };
+await assert.rejects(savePlannedSession(failingSecondStepClient, dosagePayload, true),
+  (error) => error.code === '22023', 'un fallo del segundo paso no se oculta');
+const retryPayload = {
+  ...dosagePayload, p_expected_revision: 10,
+  p_slots: dosagePayload.p_slots.map((slot) => ({ ...slot,
+    items: slot.items.map(({ source_task_id: _sourceTaskId, ...item }) => item) })),
+};
+assert.equal(await savePlannedSession(failingSecondStepClient, retryPayload, true), 11,
+  'tras recargar, el reintento actualiza la copia existente sin duplicarla');
+assert.equal(retryCalls, 3);
+
 console.log('planned sessions 03C store tests passed (mocks, sin Supabase)');

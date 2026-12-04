@@ -42,9 +42,31 @@ const seriesEdited = { ...seriesSaved, slots: [{ ...seriesSaved.slots[0], durati
     working: { series_count: 3, duration_minutes: 18 } }] }] };
 assert.deepEqual(getPlannedEditorIssues(seriesEdited, season), []);
 assert.deepEqual(buildPlannedSavePayload(seriesEdited, seriesSaved).p_slots[0].items[0].working,
-  { series_count: 3, duration_minutes: 18 }, 'PATCH conserva minutos por serie del snapshot');
+  { series_count: 3, duration_minutes: 18, minutes_per_series: 6 },
+  'PATCH completa los valores de series del snapshot');
 assert.equal(buildPlannedSavePayload(seriesEdited, seriesSaved).p_slots[0].items[0].activity_minutes, 18);
 assert.equal(getPlannedDuration(seriesEdited.slots), 18);
+const staleManualDuration = { ...seriesEdited, slots: [{ ...seriesEdited.slots[0], duration: '54',
+  items: [{ ...seriesEdited.slots[0].items[0], minutes: '54',
+    working: { series_count: 3, minutes_per_series: 6, duration_minutes: 54 } }] }] };
+const stalePayload = buildPlannedSavePayload(staleManualDuration, seriesSaved);
+assert.equal(stalePayload.p_slots[0].items[0].activity_minutes, 18,
+  'el payload corrige el tiempo propio al producto de series');
+assert.deepEqual(stalePayload.p_slots[0].items[0].working,
+  { series_count: 3, minutes_per_series: 6, duration_minutes: 18 },
+  'el payload nunca envía una duración por series incoherente');
+const reducedDose = { ...seriesEdited, slots: [{ ...seriesEdited.slots[0], items: [{
+  ...seriesEdited.slots[0].items[0], minutes: '10',
+  working: { series_count: 2, minutes_per_series: 5, duration_minutes: 10 },
+}] }] };
+assert.equal(buildPlannedSavePayload(reducedDose, seriesSaved).p_slots[0].items[0].activity_minutes, 10,
+  'una reducción válida conserva el producto de series');
+const increasedDose = { ...seriesEdited, slots: [{ ...seriesEdited.slots[0], items: [{
+  ...seriesEdited.slots[0].items[0], minutes: '32',
+  working: { series_count: 4, minutes_per_series: 8, duration_minutes: 32 },
+}] }] };
+assert.equal(buildPlannedSavePayload(increasedDose, seriesSaved).p_slots[0].items[0].activity_minutes, 32,
+  'un aumento válido conserva el producto de series');
 assert.ok(getPlannedEditorIssues({ ...seriesEdited, slots: [{ ...seriesEdited.slots[0], items: [{
   ...seriesEdited.slots[0].items[0], minutes: '17',
 }] }] }, season).some((issue) => issue.field === 'minutes'));

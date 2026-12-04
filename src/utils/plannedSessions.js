@@ -120,6 +120,38 @@ export const plannedExerciseTaskDurationPreservingManual = (items, current = '')
   return !manual || Number(manual) < Number(calculated) ? calculated : String(current);
 };
 
+const plannedLibraryDosePatch = (item, previous = null) => {
+  const raw = Object.fromEntries(Object.entries(item.working || {})
+    .filter(([key]) => !['video_url', 'video_urls'].includes(key))
+    .filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(previous?.working?.[key])));
+  const count = getPlannedLibraryValue(item, 'series_count');
+  const perSeries = getPlannedLibraryValue(item, 'minutes_per_series');
+  const total = plannedSeriesDuration(count, perSeries);
+  const hasDosePatch = ['series_count', 'minutes_per_series', 'duration_minutes']
+    .some((key) => Object.prototype.hasOwnProperty.call(item.working || {}, key));
+  if (total && (hasDosePatch || Number(item.minutes) !== total)) {
+    // Keep all three values aligned even when only one input was changed.
+    // The RPC validates the product against activity_minutes and rejects a
+    // stale duration before writing the snapshot.
+    raw.series_count = Number(count);
+    raw.minutes_per_series = Number(perSeries);
+    raw.duration_minutes = total;
+  }
+  return raw;
+};
+
+const plannedLibraryActivityMinutes = (item) => {
+  const count = getPlannedLibraryValue(item, 'series_count');
+  const perSeries = getPlannedLibraryValue(item, 'minutes_per_series');
+  const total = plannedSeriesDuration(count, perSeries);
+  const hasDosePatch = ['series_count', 'minutes_per_series', 'duration_minutes']
+    .some((key) => Object.prototype.hasOwnProperty.call(item.working || {}, key));
+  if (total && (hasDosePatch || Number(item.minutes) !== total)) return total;
+  if (Object.prototype.hasOwnProperty.call(item.working || {}, 'duration_minutes') &&
+      positiveInteger(item.working.duration_minutes)) return Number(item.working.duration_minutes);
+  return item.minutes === '' ? null : Number(item.minutes);
+};
+
 export const parseSessionMaterial = (value) => {
   const found = new Set();
   const materials = [];
@@ -420,22 +452,17 @@ export const buildPlannedSavePayload = (editor, original) => {
       id: item.id,
       sort_order: index,
       kind: 'library_task',
-      activity_minutes: item.minutes === '' ? null : Number(item.minutes),
+      activity_minutes: plannedLibraryActivityMinutes(item),
       ...(!item.snapshot ? {
         source_task_id: item.sourceTaskId,
         // The first save creates the immutable snapshot.  Keep only the
         // per-session dosage patch here; the store bootstraps the snapshot
         // and applies this patch in a CAS-safe follow-up RPC.
-        ...(Object.keys(item.working || {}).some((key) =>
-          ['series_count', 'minutes_per_series', 'duration_minutes'].includes(key))
-          ? { working: Object.fromEntries(Object.entries(item.working || {})
-            .filter(([key]) => ['series_count', 'minutes_per_series', 'duration_minutes'].includes(key))) }
-          : {}),
+        ...(Object.keys(plannedLibraryDosePatch(item)).length
+          ? { working: plannedLibraryDosePatch(item) } : {}),
       } : (() => {
         const previous = original?.slots.flatMap((row) => row.items).find((row) => row.id === item.id);
-        const patch = Object.fromEntries(Object.entries(item.working || {})
-          .filter(([key]) => !['video_url', 'video_urls'].includes(key))
-          .filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(previous?.working?.[key])));
+        const patch = plannedLibraryDosePatch(item, previous);
         return Object.keys(patch).length ? { working: patch } : {};
       })()),
     } : ({
