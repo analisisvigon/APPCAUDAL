@@ -72,7 +72,7 @@ function assertRenderedSessionIdentity(documentNode, session) {
  * React print cards used by Sesiones. The DOM is temporary and is never used
  * as a second persistence or rendering model.
  */
-export async function fillSeasonMemoryTrainingPages({ pdf, sessions = [], context, pageMap }) {
+export async function fillSeasonMemoryTrainingPages({ pdf, sessions = [], context, pageMap, leagueLogoUrl = '' }) {
   if (!sessions.length) return pdf;
   if (typeof document === 'undefined') throw new Error('La exportación de fichas requiere un navegador.');
   if (!pageMap?.get) throw new Error('No se pudo determinar la paginación real de las sesiones.');
@@ -90,6 +90,7 @@ export async function fillSeasonMemoryTrainingPages({ pdf, sessions = [], contex
         ...session,
         key: session.id,
         selected: seasonMemoryTrainingSelectedContext(context),
+        leagueLogoUrl,
         pages,
         pitchAppearance: 'green',
       })));

@@ -106,7 +106,7 @@
 .planned-print-task-name { display: flex; align-items: baseline; gap: 2mm; min-height: 7mm; padding: 1.5mm 2mm; border-bottom: 1px solid #d5dce2; background: #f8f9fa; overflow-wrap: anywhere; }
 .planned-print-task-name b { flex: none; border-left: 1mm solid #315d7e; padding: 0 1mm; color: #596674; }
 .planned-print-task-name strong { color: #14283a; font-size: 12pt; line-height: 1.2; }
-.planned-print-task-content { display: grid; grid-template-columns: 60% 40%; flex: 1; min-width: 0; }
+.planned-print-task-content { display: grid; grid-template-columns: 60% 40%; flex: 1 1 auto; min-width: 0; min-height: 0; }
 .planned-print-development { min-width: 0; padding: 2mm 3mm; border-right: 1px solid #d5dce2; font-size: 10pt; line-height: 1.4; overflow-wrap: anywhere; white-space: pre-wrap; }
 .planned-print-development > b, .planned-print-graphic > b { display: block; margin-bottom: 1mm; color: #596674; font-size: 7pt; font-weight: 800; letter-spacing: .06em; text-align: left; }
 .planned-print-development p { margin: 0; white-space: pre-wrap; }
@@ -138,8 +138,8 @@
 .planned-print-teams > div { border-left: 2.5px solid #333; padding-left: 1mm; }
 .planned-print-video-links { display: flex; flex-wrap: wrap; gap: .5mm 1.5mm; margin-top: .7mm; font-size: 7pt; line-height: 1.15; }
 .planned-print-video-links a { color: #174f84; font-weight: 700; text-decoration: underline; overflow-wrap: anywhere; }
-.planned-print-task-space { padding: 0 1.5mm; border-top: 1px solid #aaa; font-size: 7pt; }
-.planned-print-exercise-foot { display: flex; justify-content: space-between; gap: 2mm; padding: .5mm 1.5mm; border-top: 1px solid #111; font-style: italic; }
+.planned-print-task-space { flex: 0 0 auto; min-height: 4mm; box-sizing: border-box; padding: 0 1.5mm; border-top: 1px solid #aaa; font-size: 7pt; }
+.planned-print-exercise-foot { display: flex; flex: 0 0 auto; min-height: 5mm; box-sizing: border-box; justify-content: space-between; gap: 2mm; padding: .5mm 1.5mm; border-top: 1px solid #111; font-style: italic; }
 
 /* Página con nombre exclusivo: no cambia la orientación de otros módulos. */
 @media print {

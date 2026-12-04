@@ -8,7 +8,7 @@ import { seasonMemoryTrainingSelectedContext } from './seasonMemoryTrainingPdf.j
 
 const dateLabel = (value) => value ? new Date(`${value}T12:00:00`).toLocaleDateString('es-ES') : 'Sin fecha';
 
-export default function SeasonMemoryTraining({ client, context, training }) {
+export default function SeasonMemoryTraining({ client, context, training, leagueLogoUrl = '' }) {
   const [from, setFrom] = useState(context?.startsOn || '');
   const [to, setTo] = useState(context?.endsOn || '');
   const [selectedGroup, setSelectedGroup] = useState('all');
@@ -82,6 +82,6 @@ export default function SeasonMemoryTraining({ client, context, training }) {
     {error ? <p role="alert" className="text-xs text-red-200">{error}</p> : null}
     <div className="mb-2 flex gap-2"><button type="button" className="rounded-lg border border-white/15 px-2 py-1 text-xs font-bold text-slate-300" onClick={() => document.querySelectorAll('.season-memory-training-group').forEach((node) => { node.open = true; })}>Desplegar todos</button><button type="button" className="rounded-lg border border-white/15 px-2 py-1 text-xs font-bold text-slate-300" onClick={() => document.querySelectorAll('.season-memory-training-group').forEach((node) => { node.open = false; })}>Plegar todos</button></div>
     <div className="space-y-3">{(training.groups || []).map((group) => { const groupRows = group.sessions.filter((row) => (!from || row.session_date >= from) && (!to || row.session_date <= to)); return <details key={group.key} open={group.key === latestGroupKey} className="season-memory-training-group rounded-xl border border-white/10 bg-white/[0.025] p-3"><summary className="cursor-pointer list-none text-sm font-black">{group.mcNumber == null ? 'Sin microciclo acreditado' : `Microciclo ${group.mcNumber}`} <span className="ml-2 text-xs font-normal text-slate-400">{dateLabel(group.from)} – {dateLabel(group.to)} · {groupRows.length} sesiones · {formatTrainingDuration(groupRows.reduce((total, row) => total + row.minutes, 0))}</span><button type="button" className="float-right rounded-lg border border-caudal-electric/40 px-2 py-1 text-xs font-bold text-caudal-electric" onClick={(event) => { event.preventDefault(); printRows(groupRows); }}>Imprimir microciclo</button></summary><div className="mt-3 space-y-2">{groupRows.map((row) => <div key={row.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 px-3 py-2 text-sm"><div><strong>{row.session_number ? `Sesión nº ${row.session_number}` : 'Sesión sin número'}</strong><span className="ml-2 text-slate-400">{dateLabel(row.session_date)} · {formatTrainingDuration(row.minutes)} · {row.taskCount} tareas</span></div><button type="button" className="rounded-lg border border-caudal-electric/40 px-2 py-1 text-xs font-bold text-caudal-electric" onClick={() => printRows([row], false)}>Consultar / imprimir</button></div>)}</div></details>; })}</div>
-    {printState ? <PlannedSessionBatchPrint sessions={printState.sessions} selected={seasonMemoryTrainingSelectedContext(context)} printRef={printRef} indexData={printState.indexData} /> : null}
+    {printState ? <PlannedSessionBatchPrint sessions={printState.sessions} selected={seasonMemoryTrainingSelectedContext(context)} leagueLogoUrl={leagueLogoUrl} printRef={printRef} indexData={printState.indexData} /> : null}
   </section>;
 }

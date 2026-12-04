@@ -30559,7 +30559,8 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
         {activeTab === 'Inicio' ? (
           <main className="space-y-3 pb-8 sm:space-y-4">
             <SeasonMemoryPanel key={`${session?.user?.id || ''}:${identity?.membership?.club_id || ''}`}
-              client={supabase} identity={identity} sessionUserId={session?.user?.id || ''} />
+              client={supabase} identity={identity} sessionUserId={session?.user?.id || ''}
+              leagueLogoUrl={competitions.find((competition) => competition.key === 'league')?.logoUrl || ''} />
             {import.meta.env.DEV ? (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-[#0b1220] px-4 py-3">
                 <div>
