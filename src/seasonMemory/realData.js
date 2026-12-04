@@ -55,6 +55,9 @@ export async function loadRealSeasonMemorySnapshot(client, context, {
     client.from('partidos').select('id', { count: 'exact', head: true })
       .is('club_team_season_id', null),
   ]);
+  const videoSelectionResponse = matches.length
+    ? await client.from('season_memory_match_videos').select('id,club_team_season_id,partido_id,reference_url,title,source_kind,source_id,event_minute,video_seconds,included,sort_order').eq('club_team_season_id', context.id).order('sort_order', { ascending: true })
+    : { data: [], error: null };
   if (unlinked.error || !Number.isInteger(unlinked.count)) {
     throw new Error('No se pudo verificar el número de partidos sin vínculo CTS.');
   }
@@ -77,7 +80,8 @@ export async function loadRealSeasonMemorySnapshot(client, context, {
       }
     }
   }
-  return { matches, catalog, unlinkedCount: unlinked.count, individual, individualError,
+  const matchIds = new Set(matches.map((row) => row.id));
+  return { matches, catalog, videoSelections: videoSelectionResponse.error ? [] : (videoSelectionResponse.data || []).filter((row) => matchIds.has(row.partido_id)), unlinkedCount: unlinked.count, individual, individualError,
     performance, performanceError };
 }
 

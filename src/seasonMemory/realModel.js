@@ -168,7 +168,7 @@ function aggregateMetrics(matches) {
 }
 
 export function buildRealSeasonMemory({ context, matches = [], catalog = [], unlinkedCount = 0,
-  individual, individualError = null, performance = null, performanceError = null,
+  individual, individualError = null, performance = null, performanceError = null, videoSelections = [],
   includeAllIndividualPlayers = false, competitionId = 'all', now = new Date() }) {
   if (!context?.id || !context?.teamId || !context?.clubId || !context?.seasonId) {
     throw new Error('Temporada y equipo no acreditados.');
@@ -226,7 +226,7 @@ export function buildRealSeasonMemory({ context, matches = [], catalog = [], unl
     ? buildRealIndividualMemory({ context, matches: selected, competitions, source: individual,
       includeAllPlayers: includeAllIndividualPlayers }) : null;
   const matchCards = buildRealMatchCards({ context, matches: selected, individual: individualMemory,
-    source: individual });
+    source: individual, videoSelections });
   const physical = competitionId === 'all'
     ? buildRealPerformanceMemory({ context, source: performance }) : null;
   const groupAnalysis = buildRealGroupMemory({ matches: selected, source: individual, matchCards });

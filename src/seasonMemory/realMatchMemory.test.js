@@ -64,9 +64,9 @@ const source = { players,
     { id: id(812), partido_id: id(12), jugador_id: players[1].id,
       type: 'Centro', video_seconds: 450, minute: '7' }],
 };
-const build = (rows = matches, selection = 'all', data = source) => buildRealSeasonMemory({
+const build = (rows = matches, selection = 'all', data = source, options = {}) => buildRealSeasonMemory({
   context, matches: rows, catalog, individual: data, competitionId: selection,
-  now: new Date('2026-11-01T12:00:00Z') });
+  now: new Date('2026-11-01T12:00:00Z'), ...options });
 const model = build();
 const [first, second, third] = model.matchCards;
 // 1-4: campo sólo con once + sistema; faltas de sistema, once y alineación.
@@ -91,6 +91,12 @@ assert.equal(model.competitions.length, 2);
 assert.deepEqual(build(matches, `catalog:${copaId}`).matchCards.map((card) => card.id), [id(12)]);
 // 15-19: vídeo real, varios, rechazo de URL temporal, localhost y protocolo inseguro.
 assert.equal(first.videos.length, 5);
+const curated = build(matches, 'all', source, { videoSelections: [
+  { id: 'selection-goal', partido_id: id(10), reference_url: 'https://videos.example.org/goals/701.mp4', title: 'Gol revisado', included: false, sort_order: 2 },
+  { id: 'selection-manual', partido_id: id(10), reference_url: 'https://videos.example.org/manual/1.mp4', title: 'Acción destacada', included: true, sort_order: 0 },
+] });
+assert.equal(curated.matchCards[0].videos.some((item) => item.url.endsWith('/goals/701.mp4')), false, 'una exclusión persistida no se restaura');
+assert.equal(curated.matchCards[0].videos[0].label, 'Acción destacada', 'la selección conserva orden y título');
 assert.ok(first.videos.some((item) => item.label.includes('2:15') && item.url.endsWith('#t=135')));
 assert.equal(second.videos.length, 0);
 assert.equal(second.rejectedVideos, 1);

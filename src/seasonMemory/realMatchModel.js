@@ -17,7 +17,7 @@ const ownMetric = (value, max) => {
 };
 const forMatch = (rows, id) => unique(rows).filter((row) => row.partido_id === id);
 
-export function buildRealMatchCards({ context, matches = [], individual, source = {} }) {
+export function buildRealMatchCards({ context, matches = [], individual, source = {}, videoSelections = [] }) {
   const players = new Map(unique(source.players).filter((row) => uuid(row.id)
     && row.stage?.id === row.membership_id && row.stage.team_id === context.teamId
     && row.stage.player_id === row.global_player_id)
@@ -91,9 +91,10 @@ export function buildRealMatchCards({ context, matches = [], individual, source 
     const notes = [raw.post_notes, raw.post_reality, raw.post_fulfilled, raw.post_not_fulfilled,
       raw.post_why, raw.post_next_adjustment, raw.post_repeat, raw.post_improve,
       raw.post_train_week].map(clean).filter(Boolean);
-    const videos = goals.filter((row) => row.video).map((row) => ({ url: row.video,
+    const baseVideos = goals.filter((row) => row.video).map((row) => ({ url: row.video,
       label: row.scorer ? `Gol ${row.scorer}` : row.team === 'own' ? 'Gol a favor' : 'Gol del rival',
       minute: row.minuteText || row.minute }));
+    const videos = baseVideos;
     const postVideo = persistentVideoUrl(raw.post_video_link);
     if (postVideo) {
       videos.push({ url: postVideo, label: 'Vídeo del partido (POST)', minute: null });
@@ -106,10 +107,20 @@ export function buildRealMatchCards({ context, matches = [], individual, source 
           minute: null });
       }
     }
+    const selections = videoSelections.filter((row) => row.partido_id === match.id && persistentVideoUrl(row.reference_url));
+    const selectionByUrl = new Map(selections.map((row) => [persistentVideoUrl(row.reference_url), row]));
+    const selectedVideos = videos.map((video, index) => {
+      const selection = selectionByUrl.get(video.url);
+      return { ...video, label: selection?.title || video.label, selectionId: selection?.id || null, included: selection ? selection.included !== false : true, sortOrder: selection?.sort_order ?? index };
+    }).filter((video) => video.included);
+    selections.filter((row) => row.included !== false && !videos.some((video) => video.url === persistentVideoUrl(row.reference_url))).forEach((row) => {
+      selectedVideos.push({ url: persistentVideoUrl(row.reference_url), label: row.title, minute: row.event_minute || null, selectionId: row.id, sortOrder: row.sort_order });
+    });
+    selectedVideos.sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
     return { id: match.id, match, context, lineup: distinct ? lineup : [],
       lineupCoverage: distinct ? lineup.length : 0, formation: positioned ? formation : null,
       positions: positioned ? lineup.map((row) => ({ ...row, ...formationSlots[row.slot] })) : [],
-      substitutions, goals, timeline, quickTotals, stats, metrics, notes, videos,
+      substitutions, goals, timeline, quickTotals, stats, metrics, notes, videos: selectedVideos,
       rejectedVideos: forMatch(source.goals, match.id).filter((row) => clean(row.video_url)
         && !persistentVideoUrl(row.video_url)).length
         + Number(Boolean(clean(raw.post_video_link) && !postVideo)),
