@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { buildTrainingNotebook } from './realData.js';
+import { formatTrainingDuration } from './seasonMemoryTrainingUtils.js';
 
 const sessions = [
   { id: 's1', session_date: '2026-09-01', planning_state: 'confirmed', mc_number: 1 },
@@ -19,4 +20,7 @@ assert.equal(notebook.minutes, 120, 'las franjas se suman una vez, aunque conten
 assert.deepEqual(notebook.groups.map((group) => group.key), ['mc:1', 'unassigned']);
 assert.equal(notebook.groups[0].sessions.length, 2, 'el mismo microciclo puede abarcar varias semanas');
 assert.equal(notebook.sessions.find((row) => row.id === 's1').taskCount, 2);
+assert.equal(formatTrainingDuration(39), '39 min');
+assert.equal(formatTrainingDuration(65), '1 h 05 min');
+assert.equal(formatTrainingDuration(60), '1 h');
 console.log('realTrainingData: realized-only, microcycles and duration deduplication OK');

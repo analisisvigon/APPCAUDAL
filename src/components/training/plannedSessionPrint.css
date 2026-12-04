@@ -5,6 +5,17 @@
 @page nexo-session { size: 297mm 210mm; margin: 0; }
 .planned-print-sheet { page: nexo-session; box-sizing: border-box; width: 297mm; height: 210mm; min-height: 0; padding: 5mm; overflow: hidden; background: #fff; }
 .planned-print-sheet-exercises { display: flex; flex-direction: column; padding: 4mm 5mm; }
+.season-memory-training-index { color: #111827; font-family: Arial, Helvetica, sans-serif; padding: 14mm 16mm; }
+.season-memory-training-index-brand { color: #176b3a; font-size: 11pt; font-weight: 800; letter-spacing: .18em; text-transform: uppercase; }
+.season-memory-training-index h1 { margin: 8mm 0 2mm; font-size: 23pt; }
+.season-memory-training-index-context { color: #4b5563; font-size: 11pt; margin: 0 0 8mm; }
+.season-memory-training-index-group { border-top: 1px solid #d1d5db; padding: 3mm 0; }
+.season-memory-training-index-group h2 { margin: 0; font-size: 12pt; }
+.season-memory-training-index-group p { color: #4b5563; margin: 1mm 0 2mm; font-size: 9pt; }
+.season-memory-training-index table { border-collapse: collapse; width: 100%; font-size: 9pt; }
+.season-memory-training-index td { border-bottom: 1px solid #e5e7eb; padding: 1.5mm 2mm; }
+.season-memory-training-index td:last-child { color: #6b7280; text-align: right; }
+.season-memory-training-index-total { border-top: 2px solid #176b3a; display: flex; justify-content: space-between; margin-top: 6mm; padding-top: 3mm; font-size: 10pt; }
 .planned-print-sheet-exercises .planned-print-identity { height: 15mm; }
 .planned-print-sheet-exercises .planned-print-identity img,
 .planned-print-sheet-exercises .planned-print-crest-space { width: 14mm; height: 14mm; }
