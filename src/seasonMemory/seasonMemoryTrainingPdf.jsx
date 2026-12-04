@@ -7,6 +7,7 @@ import { assertPlannedSessionPrintFits } from '../utils/plannedSessionPrintLayou
 
 const LANDSCAPE_WIDTH_MM = 297;
 const LANDSCAPE_HEIGHT_MM = 210;
+const GLOBAL_FOOTER_MM = 4;
 
 const frame = () => new Promise((resolve) => {
   if (typeof window !== 'undefined' && window.requestAnimationFrame) window.requestAnimationFrame(() => window.requestAnimationFrame(resolve));
@@ -35,15 +36,15 @@ async function waitForImages(container) {
   if (broken.length) throw new Error('No se pudieron cargar todos los recursos gráficos de una ficha de Sesiones.');
 }
 
-function addLinks(pdf, sheet) {
+function addLinks(pdf, sheet, renderBox) {
   const bounds = sheet.getBoundingClientRect();
   if (!bounds.width || !bounds.height) return;
   sheet.querySelectorAll('a[href]').forEach((anchor) => {
     const rect = anchor.getBoundingClientRect();
-    const x = (rect.left - bounds.left) / bounds.width * LANDSCAPE_WIDTH_MM;
-    const y = (rect.top - bounds.top) / bounds.height * LANDSCAPE_HEIGHT_MM;
-    const width = rect.width / bounds.width * LANDSCAPE_WIDTH_MM;
-    const height = rect.height / bounds.height * LANDSCAPE_HEIGHT_MM;
+    const x = renderBox.x + (rect.left - bounds.left) / bounds.width * renderBox.width;
+    const y = renderBox.y + (rect.top - bounds.top) / bounds.height * renderBox.height;
+    const width = rect.width / bounds.width * renderBox.width;
+    const height = rect.height / bounds.height * renderBox.height;
     if (width > 0 && height > 0 && /^https:\/\//i.test(anchor.href)) pdf.link(x, y, width, height, { url: anchor.href });
   });
 }
@@ -110,8 +111,14 @@ export async function fillSeasonMemoryTrainingPages({ pdf, sessions = [], contex
         const sheet = sheets[index];
         const canvas = await html2canvas(sheet, { scale: 1.5, backgroundColor: '#ffffff', useCORS: true, logging: false, foreignObjectRendering: false });
         pdf.setPage(firstPage + index);
-        pdf.addImage(canvas.toDataURL('image/png'), 'PNG', 0, 0, LANDSCAPE_WIDTH_MM, LANDSCAPE_HEIGHT_MM, undefined, 'FAST');
-        addLinks(pdf, sheet);
+        // Reserve a physical footer strip for the global page number. The
+        // complete card is scaled uniformly into the remaining A4 area so
+        // its proportions and link coordinates remain exact.
+        const renderHeight = LANDSCAPE_HEIGHT_MM - GLOBAL_FOOTER_MM;
+        const renderWidth = LANDSCAPE_WIDTH_MM * renderHeight / LANDSCAPE_HEIGHT_MM;
+        const renderBox = { x: (LANDSCAPE_WIDTH_MM - renderWidth) / 2, y: 0, width: renderWidth, height: renderHeight };
+        pdf.addImage(canvas.toDataURL('image/png'), 'PNG', renderBox.x, renderBox.y, renderBox.width, renderBox.height, undefined, 'FAST');
+        addLinks(pdf, sheet, renderBox);
       }
     }
   } finally {

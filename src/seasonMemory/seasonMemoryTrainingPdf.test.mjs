@@ -17,6 +17,8 @@ try {
   const adapterSource = readFileSync(new URL('./seasonMemoryTrainingPdf.jsx', import.meta.url), 'utf8');
   assert.match(adapterSource, /leagueLogoUrl/,
     'la captura reutiliza el escudo superior derecho de la impresión base');
+  assert.match(adapterSource, /GLOBAL_FOOTER_MM/,
+    'la captura reserva una franja independiente para la numeración global');
   assert.match(printCss, /\.planned-print-task-content[^}]*min-height:\s*0/,
     'el contenido del ejercicio puede encogerse sin invadir el pie');
   assert.match(printCss, /\.planned-print-exercise-foot[^}]*flex:\s*0 0 auto/,

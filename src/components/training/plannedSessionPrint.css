@@ -68,8 +68,10 @@
 .planned-print-roster .planned-roster-player-adapted .planned-roster-name,
 .planned-print-roster .planned-roster-player-adapted .planned-roster-status-abbreviation { color: #986500; font-weight: 700; }
 .planned-print-roster .planned-roster-observation-text { display: block; font-size: 6pt; overflow-wrap: break-word; }
-.planned-print-roster .planned-roster-counts { display: flex; flex-wrap: wrap; gap: .5mm 2.5mm; align-items: baseline; grid-column: 1 / -1; border-top: 1px solid #111; padding: .6mm 1mm; font-size: 6.8pt; }
+.planned-print-roster .planned-roster-counts { display: flex; flex-wrap: wrap; gap: .5mm 2.5mm; align-items: baseline; grid-column: 1 / -1; border-top: 1px solid #111; padding: 1.2mm 1mm; font-size: 6.8pt; }
 .planned-print-roster .planned-roster-counts strong { font-size: 7.5pt; }
+.planned-print-roster .planned-roster-group-unassigned .planned-roster-players { padding-bottom: 1mm; }
+.planned-print-microcycle-pair > div > span { padding-bottom: 1mm; }
 .planned-print-cover-lower { display: grid; grid-template-columns: 25% 25% 50%; min-height: 94mm; }
 .planned-print-pitch { border-right: 2px dashed #555; padding: 2mm; text-align: center; }
 .planned-print-pitch strong { display: block; min-height: 8mm; font-size: 7pt; text-transform: uppercase; }
