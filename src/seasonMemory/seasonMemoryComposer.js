@@ -140,6 +140,69 @@ function addTrainingChapter(pdf, context, training, trainingCards = null) {
 }
 function addGroupChapter(pdf, context, training, model) { addChapterCover(pdf, context, '05', 'Análisis grupal', 'Balance metodológico y competitivo de los registros acreditados.'); newPage(pdf, '05 · Análisis grupal'); text(pdf, 'Análisis colectivo', M, 42, { size: 20, bold: true }); const rows = [['Sesiones realizadas', training?.realizedCount ?? '—'], ['Volumen', training?.minutes == null ? '—' : formatTrainingDuration(training.minutes)], ['Partidos', model?.totals?.played ?? '—'], ['Victorias / Empates / Derrotas', model ? `${model.totals.wins} / ${model.totals.draws} / ${model.totals.losses}` : '—']]; rows.forEach(([label, value], i) => { const y = 62 + i * 24; rect(pdf, M, y - 9, 182, 16, C.soft, 2); text(pdf, label, M + 5, y, { size: 8 }); text(pdf, value, 190, y, { size: 9, bold: true, align: 'right' }); }); addFooter(pdf, context); }
 
+const memoryDate = (value) => {
+  const [year, month, day] = String(value || '').slice(0, 10).split('-');
+  return year && month && day ? `${day}/${month}/${year}` : '';
+};
+
+// Composición específica de las fichas 7B.2B; mantiene separado el render
+// histórico de los capítulos ya existentes.
+function addRosterV2(pdf, context, roster, images = {}, crestDataUrl = null) {
+  const rows = roster?.active || [];
+  const groups = [['goalkeeper', 'Porteros'], ['defender', 'Defensas'], ['midfielder', 'Centrocampistas'], ['forward', 'Delanteros'], ['', 'Sin posición']]
+    .map(([key, label]) => ({ key, label, rows: orderSeasonMemoryPlayers(rows.filter((player) => (player.primaryNaturalPosition || '') === key)) }))
+    .filter((group) => group.rows.length);
+  const totalRows = groups.reduce((sum, group) => sum + Math.ceil(group.rows.length / 4), 0);
+  if (totalRows > 7) throw new Error('La plantilla no cabe en una página A4 vertical legible; reduce el número de jugadores o utiliza una exportación específica.');
+  newPage(pdf, '01 · Plantilla');
+  text(pdf, `Plantilla activa · ${rows.length}`, M, 42, { size: 18, bold: true });
+  text(pdf, `${context?.displayName || context?.teamName || 'Equipo'} · ${context?.seasonLabel || 'Temporada'}`, M, 51, { size: 8, color: C.muted });
+  if (crestDataUrl) {
+    try {
+      const properties = pdf.getImageProperties(crestDataUrl);
+      const scale = Math.min(24 / properties.width, 24 / properties.height);
+      pdf.addImage(crestDataUrl, 'PNG', 172 - properties.width * scale / 2, 27, properties.width * scale, properties.height * scale, undefined, 'FAST');
+    } catch { /* el escudo es opcional; la ficha sigue siendo válida */ }
+  }
+  let cursor = 61;
+  groups.forEach((group) => {
+    text(pdf, `${group.label} · ${group.rows.length}`, M, cursor, { size: 7, bold: true, color: C.muted });
+    cursor += 5;
+    group.rows.forEach((player, index) => {
+      const col = index % 4; const row = Math.floor(index / 4); const x = M + col * 45.5; const y = cursor + row * 28;
+      rect(pdf, x, y, 42.5, 24, index % 2 ? C.paper : C.soft, 1.5);
+      const image = images[player.globalPlayerId];
+      if (image) { try { pdf.addImage(image, image.startsWith('data:image/png') ? 'PNG' : 'JPEG', x + 1.5, y + 2, 18, 18, undefined, 'FAST'); } catch { /* marcador neutro */ } }
+      text(pdf, player.shirtName || player.name, x + 21, y + 6, { size: 5.4, bold: true, maxWidth: 20 });
+      text(pdf, `#${player.number || '—'} · ${player.ageYears == null ? 'Edad —' : `${player.ageYears} años`}`, x + 21, y + 12, { size: 4.5, color: C.muted, maxWidth: 20 });
+      text(pdf, player.specificPositionLabel || 'Sin posición', x + 21, y + 19, { size: 4.2, color: C.muted, maxWidth: 20 });
+    });
+    cursor += Math.ceil(group.rows.length / 4) * 28 + 3;
+  });
+  addFooter(pdf, context);
+}
+
+function addPlayerV2(pdf, context, player, index, total, trainingRows = [], images = {}) {
+  newPage(pdf, `02 · Jugadores · ${index + 1}/${total}`);
+  const image = images[player.globalPlayerId];
+  if (image) { try { pdf.addImage(image, image.startsWith('data:image/png') ? 'PNG' : 'JPEG', 163, 31, 32, 32, undefined, 'FAST'); } catch { /* marcador neutro */ } }
+  text(pdf, player.shirtName || player.name, M, 43, { size: 20, bold: true });
+  text(pdf, `${player.number ? `Dorsal ${player.number}` : 'Dorsal no indicado'} · ${player.specificPositionLabel || 'Posición no indicada'} · ${player.foot || 'Pie no indicado'}`, M, 53, { size: 8, color: C.muted });
+  text(pdf, `${context?.displayName || context?.teamName || 'Equipo'} · ${context?.seasonLabel || 'Temporada'}`, M, 60, { size: 7, color: C.muted });
+  if (player.periods?.length) text(pdf, `Pertenencia: ${player.periods.map((period) => `${memoryDate(period.start) || 'inicio'} → ${memoryDate(period.end) || 'actual'}`).join(' · ')}`, M, 66, { size: 6.5, color: C.muted });
+  const training = trainingForPlayer(trainingRows, player);
+  const states = [['Completos', training.counts.available, [37, 99, 235]], ['Adaptados', training.counts.adapted, [245, 158, 11]], ['Ausentes', training.counts.absent, [239, 68, 68]], ['Lesionados', training.counts.injured, [190, 24, 93]], ['Primer equipo', training.counts.first_team, [124, 58, 237]]];
+  text(pdf, 'ENTRENAMIENTOS REALIZADOS', M, 82, { size: 7, bold: true, color: C.muted });
+  const trainingTotal = training.total; let barX = M; states.forEach(([label, count, color]) => { if (!count || !trainingTotal) return; const width = 182 * count / trainingTotal; rect(pdf, barX, 87, width, 7, color, 1); barX += width; });
+  states.forEach(([label, count], stateIndex) => text(pdf, `${label} ${count}`, M + (stateIndex % 3) * 61, 101 + Math.floor(stateIndex / 3) * 7, { size: 5.3, color: C.muted }));
+  const trainingRowsPdf = [['Sesiones computables', training.total], ['Participadas', training.participated], ['Participación', training.participationPercentage == null ? '—' : `${training.participationPercentage.toFixed(1)} %`], ['Adaptadas', training.counts.adapted], ['Ausencias', training.counts.absent], ['Lesiones', training.counts.injured]];
+  trainingRowsPdf.forEach(([label, value], rowIndex) => { const x = M + (rowIndex % 2) * 91; const y = 116 + Math.floor(rowIndex / 2) * 16; rect(pdf, x, y, 85, 12, C.soft, 2); text(pdf, label, x + 4, y + 5, { size: 5.7, color: C.muted }); text(pdf, value, x + 81, y + 9, { size: 8, bold: true, align: 'right' }); });
+  const competition = player.competition;
+  if (!competition?.played) { text(pdf, 'COMPETICIÓN', M, 174, { size: 7, bold: true, color: C.muted }); text(pdf, 'Sin partidos disputados acreditados en este CTS.', M, 183, { size: 7, color: C.muted }); }
+  else { text(pdf, 'COMPETICIÓN ACREDITADA', M, 174, { size: 7, bold: true, color: C.muted }); [['Partidos', competition.played], ['Minutos', competition.minutes?.value ?? '—'], ['Titularidades', competition.starts?.value ?? '—'], ['Suplente', competition.bench?.value ?? '—'], ['Goles', competition.goals?.value ?? '—'], ['Asistencias', competition.assists?.value ?? '—'], ['Amarillas', competition.yellow?.value ?? '—'], ['Rojas', competition.red?.value ?? '—']].forEach(([label, value], rowIndex) => { const x = M + (rowIndex % 4) * 45.5; const y = 180 + Math.floor(rowIndex / 4) * 16; rect(pdf, x, y, 42.5, 12, C.soft, 2); text(pdf, label, x + 3, y + 5, { size: 5, color: C.muted }); text(pdf, value, x + 39, y + 9, { size: 7.5, bold: true, align: 'right' }); }); }
+  addFooter(pdf, context);
+}
+
 export function composeSeasonMemoryPdf({ context, rosterData, training, model, crestDataUrl, playerImages = {}, trainingCards = null }) {
   if (!context?.id) throw new Error('CTS no acreditado para exportar la Memoria.');
   const orderedRoster = { ...(rosterData || {}), active: orderSeasonMemoryPlayers(rosterData?.active || []), historical: orderSeasonMemoryPlayers(rosterData?.historical || []) };
@@ -149,8 +212,8 @@ export function composeSeasonMemoryPdf({ context, rosterData, training, model, c
   const indexPage = pdf.getNumberOfPages() + 1; newPage(pdf, 'Índice general');
   const sections = [{ number: '', title: 'Resumen de temporada', page: 0 }, { number: '01', title: 'Plantilla', page: 0 }, { number: '02', title: 'Jugadores', page: 0 }, { number: '03', title: 'Competiciones', page: 0 }, { number: '04', title: 'Sesiones de entrenamiento', page: 0 }, { number: '05', title: 'Análisis grupal', page: 0 }];
   sections[0].page = pdf.getNumberOfPages() + 1; addSummary(pdf, context, rosterData, training, model);
-  sections[1].page = pdf.getNumberOfPages() + 1; addChapterCover(pdf, context, '01', 'Plantilla', 'Composición e identidad del equipo.'); addRoster(pdf, context, orderedRoster, playerImages);
-  sections[2].page = pdf.getNumberOfPages() + 1; addChapterCover(pdf, context, '02', 'Jugadores', 'Seguimiento y participación individual.'); orderedRoster.historical.forEach((player, index, all) => addPlayer(pdf, context, player, index, all.length, orderedRoster.trainingRows || [], playerImages));
+  sections[1].page = pdf.getNumberOfPages() + 1; addChapterCover(pdf, context, '01', 'Plantilla', 'Composición e identidad del equipo.'); addRosterV2(pdf, context, orderedRoster, playerImages, crestDataUrl);
+  sections[2].page = pdf.getNumberOfPages() + 1; addChapterCover(pdf, context, '02', 'Jugadores', 'Seguimiento y participación individual.'); orderedRoster.historical.forEach((player, index, all) => addPlayerV2(pdf, context, player, index, all.length, orderedRoster.trainingRows || [], playerImages));
   sections[3].page = pdf.getNumberOfPages() + 1; addCompetitionChapter(pdf, context, model);
   sections[4].page = pdf.getNumberOfPages() + 1; addTrainingChapter(pdf, context, training, trainingCards);
   sections[5].page = pdf.getNumberOfPages() + 1; addGroupChapter(pdf, context, training, model);
