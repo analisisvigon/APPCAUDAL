@@ -1,6 +1,7 @@
 import { jsPDF } from 'jspdf';
 import { MEMORY_DOCUMENT_THEME } from './pdfTheme.js';
 import { formatTrainingDuration } from './seasonMemoryTrainingUtils.js';
+import { orderSeasonMemoryPlayers } from './seasonMemoryPlayerOrdering.js';
 
 const PAGE = { portrait: { width: 210, height: 297 }, landscape: { width: 297, height: 210 } };
 const M = 14;
@@ -39,14 +40,15 @@ function addGroupChapter(pdf, context, training, model) { addChapterCover(pdf, c
 
 export function composeSeasonMemoryPdf({ context, rosterData, training, model, crestDataUrl, playerImages = {} }) {
   if (!context?.id) throw new Error('CTS no acreditado para exportar la Memoria.');
+  const orderedRoster = { ...(rosterData || {}), active: orderSeasonMemoryPlayers(rosterData?.active || []), historical: orderSeasonMemoryPlayers(rosterData?.historical || []) };
   const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
   pdf.setProperties({ title: `Memoria de temporada · ${context.displayName || context.teamName} · ${context.seasonLabel}`, subject: 'Memoria de temporada NEXO CLUB', author: 'NEXO CLUB' });
   addCover(pdf, context, crestDataUrl);
   const indexPage = pdf.getNumberOfPages() + 1; newPage(pdf, 'Índice general');
   const sections = [{ number: '', title: 'Resumen de temporada', page: 0 }, { number: '01', title: 'Plantilla', page: 0 }, { number: '02', title: 'Jugadores', page: 0 }, { number: '03', title: 'Competiciones', page: 0 }, { number: '04', title: 'Sesiones de entrenamiento', page: 0 }, { number: '05', title: 'Análisis grupal', page: 0 }];
   sections[0].page = pdf.getNumberOfPages() + 1; addSummary(pdf, context, rosterData, training, model);
-  sections[1].page = pdf.getNumberOfPages() + 1; addChapterCover(pdf, context, '01', 'Plantilla', 'Composición e identidad del equipo.'); addRoster(pdf, context, rosterData, playerImages);
-  sections[2].page = pdf.getNumberOfPages() + 1; addChapterCover(pdf, context, '02', 'Jugadores', 'Seguimiento y participación individual.'); (rosterData?.historical || []).forEach((player, index, all) => addPlayer(pdf, context, player, index, all.length, rosterData?.trainingRows || [], playerImages));
+  sections[1].page = pdf.getNumberOfPages() + 1; addChapterCover(pdf, context, '01', 'Plantilla', 'Composición e identidad del equipo.'); addRoster(pdf, context, orderedRoster, playerImages);
+  sections[2].page = pdf.getNumberOfPages() + 1; addChapterCover(pdf, context, '02', 'Jugadores', 'Seguimiento y participación individual.'); orderedRoster.historical.forEach((player, index, all) => addPlayer(pdf, context, player, index, all.length, orderedRoster.trainingRows || [], playerImages));
   sections[3].page = pdf.getNumberOfPages() + 1; addCompetitionChapter(pdf, context, model);
   sections[4].page = pdf.getNumberOfPages() + 1; addTrainingChapter(pdf, context, training);
   sections[5].page = pdf.getNumberOfPages() + 1; addGroupChapter(pdf, context, training, model);
