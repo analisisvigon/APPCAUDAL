@@ -64,7 +64,13 @@ assert.ok(calls.some((item) => item[0] === 'partidos' && item[1] === 'is'
 assert.equal(context.teamName, 'Al-Madina SC');
 assert.equal(context.displayName, 'Al-Madina SC Sub-23');
 assert.throws(() => resolveSeasonMemoryContexts({ membership, links, seasons: [], teams, ownTeams }), /temporada/);
-assert.throws(() => resolveSeasonMemoryContexts({ membership, links, seasons, teams, ownTeams: [...ownTeams, { ...ownTeams[0], id: 'other' }] }), /único/);
+assert.equal(resolveSeasonMemoryContexts({ membership, links, seasons, teams, ownTeams: [...ownTeams, { ...ownTeams[0], id: 'other' }] }).length, 1,
+  'un segundo equipo propio no bloquea la selección explícita del CTS');
+assert.equal(resolveSeasonMemoryContexts({ membership,
+  links: [...links, { id: 'cts-2', club_id: clubId, team_id: 'team-2', season_id: seasonId }],
+  seasons, teams: [...teams, { id: 'team-2', club_id: clubId, code: 'SECOND' }],
+  ownTeams: [...ownTeams, { id: 'team-2', name: 'Segundo equipo', team_kind: 'own' }] }).length, 2,
+  'los CTS de equipos distintos se resuelven sin depender de un único equipo propio');
 assert.throws(() => resolveSeasonMemoryContexts({ membership: { ...membership, role: 'player' }, links, seasons, teams, ownTeams }), /acceso/);
 assert.equal(build([match('other', { club_team_season_id: 'other-cts' })]).excluded.otherContext, 1);
 assert.equal(build([match('caudal', { home_team: 'C.D. Caudal' })]).excluded.teamContradiction, 1);

@@ -76,3 +76,33 @@ export async function loadRealSeasonMemorySnapshot(client, context, { includeInd
   return { matches, catalog, unlinkedCount: unlinked.count, individual, individualError,
     performance, performanceError };
 }
+
+/**
+ * Small, read-only summary used by the Season Memory shell. It deliberately
+ * depends only on realized sessions and their slots; task classification and
+ * individual training dossiers remain owned by the existing engines.
+ */
+export async function loadRealTrainingSummary(client, context) {
+  if (!context?.id) throw new Error('CTS no acreditado.');
+  const sessions = await readAll(() => client.from('planned_training_sessions')
+    .select('id,club_team_season_id,session_date,planning_state,mc_number')
+    .eq('club_team_season_id', context.id)
+    .gte('session_date', context.startsOn)
+    .lte('session_date', context.endsOn)
+    .order('session_date', { ascending: true }), 'sesiones de entrenamiento');
+  const sessionIds = sessions.map((row) => row.id).filter(Boolean);
+  if (!sessionIds.length) return { status: 'ready', realizedCount: 0, minutes: 0, microcycles: 0 };
+  const realizations = await readAll(() => client.from('planned_session_realizations')
+    .select('session_id').in('session_id', sessionIds), 'realizaciones de entrenamiento');
+  const realizedIds = new Set(realizations.map((row) => row.session_id).filter(Boolean));
+  const realized = sessions.filter((row) => realizedIds.has(row.id) && row.planning_state === 'confirmed');
+  if (!realized.length) return { status: 'ready', realizedCount: 0, minutes: 0, microcycles: 0 };
+  const slots = await readAll(() => client.from('planned_session_slots')
+    .select('session_id,duration_minutes').in('session_id', realized.map((row) => row.id)), 'franjas de entrenamiento');
+  const minutes = slots.reduce((total, row) => {
+    const value = Number(row.duration_minutes);
+    return Number.isFinite(value) && value > 0 ? total + value : total;
+  }, 0);
+  const microcycles = new Set(realized.map((row) => row.mc_number).filter((value) => value !== null && value !== undefined)).size;
+  return { status: 'ready', realizedCount: realized.length, minutes, microcycles };
+}

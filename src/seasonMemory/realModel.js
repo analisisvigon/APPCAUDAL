@@ -23,22 +23,23 @@ export function resolveSeasonMemoryContexts({ membership, links = [], seasons = 
   }
   const clubId = membership.club_id;
   const own = ownTeams.filter((row) => row.team_kind === 'own' && trim(row.name));
-  if (own.length !== 1) throw new Error('No se pudo identificar un único equipo propio.');
-  const team = teams.find((row) => row.id === own[0].id && row.club_id === clubId);
-  if (!team) throw new Error('El equipo propio no tiene vínculo canónico con el club autorizado.');
+  const ownById = new Map(own.map((row) => [row.id, row]));
+  const teamById = new Map(teams.filter((row) => row.club_id === clubId).map((row) => [row.id, row]));
   const seasonById = new Map(seasons.filter((row) => row.club_id === clubId).map((row) => [row.id, row]));
-  const contexts = links.filter((row) => row.club_id === clubId && row.team_id === team.id)
+  const contexts = links.filter((row) => row.club_id === clubId && teamById.has(row.team_id))
     .map((row) => {
+      const team = teamById.get(row.team_id);
+      const ownTeam = ownById.get(row.team_id);
       const season = seasonById.get(row.season_id);
       if (!season || !trim(season.label) || !parseLocalMatchDate(season.starts_on)
         || !parseLocalMatchDate(season.ends_on) || season.starts_on > season.ends_on) {
         throw new Error('Hay un CTS propio con temporada incompleta o incompatible.');
       }
-      const teamName = normalizeOwnClubName(own[0].name);
+      const teamName = normalizeOwnClubName(ownTeam?.name || team.code || 'Equipo');
       return { id: row.id, clubId, teamId: team.id, teamName,
         displayName: fold(teamName) === fold(OWN_CLUB_IDENTITY.name)
           ? OWN_CLUB_IDENTITY.shortName : teamName,
-        crest: own[0].crest, seasonId: season.id, seasonLabel: season.label,
+        crest: ownTeam?.crest || null, seasonId: season.id, seasonLabel: season.label,
         startsOn: season.starts_on, endsOn: season.ends_on,
         active: season.is_active === true, status: season.status };
     });
