@@ -56,7 +56,8 @@ function summarize(player, contributions) {
   const red = metric(contributions, 'red');
   const starts = metric(contributions, 'started');
   const bench = metric(contributions, 'bench');
-  return { id: player.id, name: clean(player.name) || 'Jugador sin nombre',
+  return { id: player.id, globalPlayerId: player.global_player_id || player.globalPlayerId || player.stage?.player_id || null,
+    name: clean(player.name) || 'Jugador sin nombre',
     number: player.number, position: clean(player.position),
     retired: player.active_in_squad === false || player.retired === true,
     played: contributions.length, starts, bench,
@@ -71,7 +72,7 @@ export function rankIndividuals(rows, field, limit = 6) {
       || a.name.localeCompare(b.name, 'es') || a.id.localeCompare(b.id)).slice(0, limit);
 }
 
-export function buildRealIndividualMemory({ context, matches = [], competitions = [], source = {} }) {
+export function buildRealIndividualMemory({ context, matches = [], competitions = [], source = {}, includeAllPlayers = false }) {
   const played = matches.filter((match) => match.result);
   const byMatch = new Map(played.map((match) => [match.id, match]));
   const coverage = { unattributedStats: 0, conflictingStats: 0, unattributedGoals: 0,
@@ -140,13 +141,13 @@ export function buildRealIndividualMemory({ context, matches = [], competitions 
   }
   const rows = [...players.values()].flatMap((player) => {
     const own = contributions.get(player.id) || [];
-    return own.length ? [summarize(player, own)] : [];
+    return own.length || includeAllPlayers ? [summarize(player, own)] : [];
   }).sort(rowOrder);
   const byCompetition = competitions.map((competition) => ({ id: competition.id,
     name: competition.name, kind: competition.kind,
     rows: rows.flatMap((row) => {
       const own = row.contributions.filter((item) => item.competitionId === competition.id);
-      return own.length ? [summarize(row, own)] : [];
+      return own.length || includeAllPlayers ? [summarize(row, own)] : [];
     }).sort(rowOrder) }));
   return { rows, byCompetition, coverage, playedMatches: played.length,
     totals: { players: rows.length, starts: rows.reduce((n, row) => n + row.starts.known, 0),

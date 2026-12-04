@@ -1,0 +1,8 @@
+.season-memory-print-roster,
+.season-memory-player-dossier { break-inside: avoid; }
+
+@media print {
+  .season-memory-print-roster { min-height: 257mm; page-break-after: always; color: #0f172a; background: #fff; }
+  .season-memory-print-roster article { break-inside: avoid; }
+  .season-memory-player-dossier { min-height: 257mm; page-break-after: always; color: #0f172a; background: #fff; }
+}

@@ -27,15 +27,18 @@ async function readByIds(client, table, columns, key, ids, label, filter) {
   return result;
 }
 
-export async function loadRealIndividualSnapshot(client, context, matches) {
+export async function loadRealIndividualSnapshot(client, context, matches, options = {}) {
   if (!context?.id || !context?.teamId) throw new Error('Equipo no acreditado.');
   const matchIds = [...new Set(matches.filter((row) => row.club_team_season_id === context.id)
     .map((row) => row.id).filter(Boolean))];
-  if (!matchIds.length) return { players: [], stats: [], slots: [], substitutions: [], goals: [], quickEvents: [], postEvents: [] };
   const stages = await readPages(() => client.from('player_team_memberships')
     .select('id,player_id,team_id,start_date,end_date').eq('team_id', context.teamId).order('id', { ascending: true }),
   'pertenencias del equipo');
-  const stageById = new Map(stages.map((stage) => [stage.id, stage]));
+  const scopedStages = options.seasonRange === true
+    ? stages.filter((stage) => (!stage.start_date || stage.start_date <= context.endsOn)
+      && (!stage.end_date || stage.end_date >= context.startsOn))
+    : stages;
+  const stageById = new Map(scopedStages.map((stage) => [stage.id, stage]));
   const [players, stats, slots, substitutions, goals, quickEvents, postEvents] = await Promise.all([
     readByIds(client, 'jugadores', 'id,name,number,position,global_player_id,membership_id,active_in_squad',
       'membership_id', [...stageById.keys()], 'fichas de jugadores'),

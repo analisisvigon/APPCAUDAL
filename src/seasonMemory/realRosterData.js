@@ -1,0 +1,88 @@
+import { getNaturalPositionForSpecific, getPlayerPositionLabel, getPlayerPositionModel, getSpecificPositionLabel } from '../constants/playerPositions.js';
+import { getRosterAgeYears } from '../utils/rosterPlayerProfile.js';
+
+const unwrap = (response, label) => {
+  if (response?.error || !Array.isArray(response?.data)) throw new Error(`No se pudieron leer ${label}.`);
+  return response.data;
+};
+
+async function pages(factory, label) {
+  const rows = [];
+  for (let offset = 0; ; offset += 500) {
+    const response = await factory().range(offset, offset + 499);
+    const part = unwrap(response, label);
+    rows.push(...part);
+    if (part.length < 500) return rows;
+    if (offset > 20000) throw new Error(`Demasiados registros en ${label}.`);
+  }
+}
+
+const overlap = (stage, context) => (!stage.start_date || stage.start_date <= context.endsOn)
+  && (!stage.end_date || stage.end_date >= context.startsOn);
+
+function enrichProfile(profile, positions, membership = null, periods = []) {
+  const own = positions.filter((row) => row.player_id === profile.id);
+  const natural = own.filter((row) => row.position_type === 'natural').sort((a, b) => Number(b.is_primary) - Number(a.is_primary));
+  const specific = own.filter((row) => row.position_type === 'specific').sort((a, b) => Number(b.is_primary) - Number(a.is_primary));
+  const position = {
+    primaryNaturalPosition: natural[0]?.position_key || '',
+    secondaryNaturalPositions: natural.slice(1).map((row) => row.position_key),
+    primarySpecificPosition: specific[0]?.position_key || '',
+    secondarySpecificPositions: specific.slice(1).map((row) => row.position_key),
+  };
+  const model = getPlayerPositionModel(position);
+  const naturalKey = model.primaryNaturalPosition || getNaturalPositionForSpecific(model.primarySpecificPosition);
+  return {
+    id: profile.id, globalPlayerId: profile.id, name: profile.name || 'Jugador sin nombre',
+    shirtName: profile.shirt_name || '', photoUrl: profile.photo_url || '', image: profile.photo_url || '',
+    dob: profile.dob || '', age: profile.age || '', foot: profile.foot || '',
+    number: membership?.number ?? periods[0]?.number ?? '',
+    hasDeparted: Boolean(membership?.has_departed) || Boolean(periods.length && periods.every((period) => period.end_date)),
+    periods: periods.map((period) => ({ start: period.start_date || null, end: period.end_date || null })),
+    primaryNaturalPosition: naturalKey, secondaryNaturalPositions: model.secondaryNaturalPositions,
+    primarySpecificPosition: model.primarySpecificPosition, secondarySpecificPositions: model.secondarySpecificPositions,
+    positionLabel: getPlayerPositionLabel(model), specificPositionLabel: getSpecificPositionLabel(model.primarySpecificPosition),
+    ageYears: getRosterAgeYears(profile),
+  };
+}
+
+export async function loadSeasonMemoryPlayers(client, context) {
+  if (!context?.id || !context.teamId) throw new Error('CTS no acreditado para la plantilla.');
+  const [ctsRows, stages] = await Promise.all([
+    pages(() => client.from('club_team_season_players').select('id,club_team_season_id,player_id,joined_on,left_on,has_departed,voided_at').eq('club_team_season_id', context.id).is('voided_at', null), 'pertenencias CTS'),
+    pages(() => client.from('player_team_memberships').select('id,player_id,team_id,start_date,end_date').eq('team_id', context.teamId), 'etapas históricas'),
+  ]);
+  const scopedStages = stages.filter((stage) => overlap(stage, context));
+  const ids = [...new Set([...ctsRows, ...scopedStages].map((row) => row.player_id).filter(Boolean))];
+  if (!ids.length) return { status: 'ready', active: [], historical: [], trainingRows: [] };
+  const [profiles, positions, legacyRows] = await Promise.all([
+    pages(() => client.from('players_database').select('id,name,shirt_name,photo_url,dob,age,foot').in('id', ids), 'identidades globales'),
+    pages(() => client.from('player_positions').select('player_id,position_key,position_type,is_primary').in('player_id', ids), 'posiciones'),
+    pages(() => client.from('jugadores').select('id,membership_id,global_player_id,number').in('global_player_id', ids), 'fichas históricas').catch(() => []),
+  ]);
+  const profileById = new Map(profiles.map((row) => [row.id, row]));
+  const legacyByGlobal = new Map();
+  legacyRows.forEach((row) => { if (!legacyByGlobal.has(row.global_player_id)) legacyByGlobal.set(row.global_player_id, row); });
+  const currentIds = new Set(ctsRows.filter((row) => row.has_departed !== true && !row.left_on).map((row) => row.player_id));
+  const active = [...currentIds].filter((id) => profileById.has(id)).map((id) => enrichProfile(profileById.get(id), positions,
+    { ...ctsRows.find((row) => row.player_id === id), number: legacyByGlobal.get(id)?.number },
+    scopedStages.filter((row) => row.player_id === id)));
+  const historical = ids.filter((id) => profileById.has(id)).map((id) => enrichProfile(profileById.get(id), positions, ctsRows.find((row) => row.player_id === id), scopedStages.filter((row) => row.player_id === id).map((row) => ({ ...row, number: legacyByGlobal.get(id)?.number }))));
+  const sessionRows = await pages(() => client.from('planned_training_sessions').select('id,session_date,planning_state,mc_number').eq('club_team_season_id', context.id).gte('session_date', context.startsOn).lte('session_date', context.endsOn), 'sesiones de entrenamiento');
+  const sessionIds = sessionRows.map((row) => row.id).filter(Boolean);
+  const realizations = sessionIds.length ? await pages(() => client.from('planned_session_realizations').select('session_id').in('session_id', sessionIds), 'realizaciones') : [];
+  const realizedIds = new Set(realizations.map((row) => row.session_id));
+  const realizedSessions = new Map(sessionRows.filter((row) => realizedIds.has(row.id) && row.planning_state === 'confirmed').map((row) => [row.id, row]));
+  const statusRows = realizedIds.size ? await pages(() => client.from('planned_session_realized_player_statuses').select('session_id,player_id,status').in('session_id', [...realizedIds]), 'estados realizados') : [];
+  const trainingRows = statusRows.flatMap((row) => realizedSessions.has(row.session_id) ? [{ ...row, session_date: realizedSessions.get(row.session_id).session_date, mc_number: realizedSessions.get(row.session_id).mc_number }] : []);
+  return { status: 'ready', active, historical, trainingRows };
+}
+
+export function summarizeSeasonMemoryTraining(rows, player) {
+  const eligible = rows.filter((row) => row.player_id === player.globalPlayerId && (!player.periods.length || player.periods.some((period) => (!period.start || row.session_date >= period.start) && (!period.end || row.session_date <= period.end))));
+  const bySession = new Map(); eligible.forEach((row) => { if (!bySession.has(row.session_id)) bySession.set(row.session_id, row.status); });
+  const counts = { available: 0, adapted: 0, absent: 0, injured: 0, first_team: 0 };
+  bySession.forEach((status) => { if (Object.hasOwn(counts, status)) counts[status] += 1; });
+  const total = bySession.size; const participated = counts.available + counts.adapted;
+  return { total, participated, participationPercentage: total ? participated / total * 100 : null, counts };
+}

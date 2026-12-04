@@ -39,7 +39,11 @@ export async function loadRealSeasonMemoryContexts(client, membership) {
 
 const MATCH_COLUMNS = 'id,club_team_season_id,date,time,type,round,opponent,opponent_crest,is_home,home_team,away_team,status,home_score,away_score,goals_for,goals_against,competition_id,competition_key,possession,shots,shots_on_target,corners,yellow_cards,red_cards,stats_system,post_video_link,post_notes,post_reality,post_fulfilled,post_not_fulfilled,post_why,post_next_adjustment,post_repeat,post_improve,post_train_week';
 
-export async function loadRealSeasonMemorySnapshot(client, context, { includeIndividual = false } = {}) {
+export async function loadRealSeasonMemorySnapshot(client, context, {
+  includeIndividual = false,
+  includePerformance = false,
+  individualOptions = {},
+} = {}) {
   if (!context?.id || !context?.clubId) throw new Error('CTS no acreditado.');
   const [matches, catalog, unlinked] = await Promise.all([
     readAll(() => client.from('partidos').select(MATCH_COLUMNS)
@@ -60,12 +64,12 @@ export async function loadRealSeasonMemorySnapshot(client, context, { includeInd
   let performanceError = null;
   if (includeIndividual) {
     try {
-      individual = await loadRealIndividualSnapshot(client, context, matches);
+      individual = await loadRealIndividualSnapshot(client, context, matches, individualOptions);
     } catch {
       individualError = 'No se pudieron verificar los datos individuales.';
       performanceError = 'No se pudo acreditar el equipo de las respuestas de Rendimiento.';
     }
-    if (individual) {
+    if (individual && includePerformance) {
       try {
         performance = await loadRealPerformanceSnapshot(client, context, individual.players);
       } catch {
