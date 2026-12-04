@@ -23,8 +23,20 @@ const overlap = (stage, context) => (!stage.start_date || stage.start_date <= co
 // A CTS membership is the only authoritative evidence that a player belongs
 // to the selected team and season. Historical team stages enrich the card but
 // must never widen the dossier population.
-export function selectAccreditedSeasonPlayers(rows, contextId) {
-  return (rows || []).filter((row) => row?.club_team_season_id === contextId && row?.voided_at == null);
+export function selectAccreditedSeasonPlayers(rows, contextOrId, startsOn = null, endsOn = null) {
+  const contextId = typeof contextOrId === 'object' ? contextOrId?.id : contextOrId;
+  const seasonStart = typeof contextOrId === 'object' ? contextOrId?.startsOn : startsOn;
+  const seasonEnd = typeof contextOrId === 'object' ? contextOrId?.endsOn : endsOn;
+  return (rows || []).filter((row) => {
+    if (!row?.player_id || row.club_team_season_id !== contextId || row.voided_at != null) return false;
+    // Same rule as Plantilla: an active, non-departed membership is valid.
+    if (row.has_departed !== true && !row.left_on) return true;
+    // A departure is valid only when its arrival is dated and compatible with
+    // the selected season. NULL/NULL legacy departures are not evidence.
+    if (!row.joined_on || !seasonEnd || row.joined_on > seasonEnd) return false;
+    if (row.left_on && (!seasonStart || row.left_on <= seasonStart || row.left_on <= row.joined_on)) return false;
+    return true;
+  });
 }
 
 function enrichProfile(profile, positions, membership = null, periods = []) {
@@ -62,7 +74,7 @@ export async function loadSeasonMemoryPlayers(client, context) {
   const scopedStages = stages.filter((stage) => overlap(stage, context));
   // The CTS membership is the inclusion authority. Team stages are only
   // supplementary data and must never add players to this season.
-  const accreditedRows = selectAccreditedSeasonPlayers(ctsRows, context.id);
+  const accreditedRows = selectAccreditedSeasonPlayers(ctsRows, context);
   const ids = [...new Set(accreditedRows.map((row) => row.player_id).filter(Boolean))];
   if (!ids.length) return { status: 'ready', active: [], historical: [], trainingRows: [] };
   const [profiles, positions, legacyRows] = await Promise.all([

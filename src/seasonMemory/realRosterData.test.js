@@ -2,11 +2,19 @@ import assert from 'node:assert/strict';
 import { selectAccreditedSeasonPlayers, summarizeSeasonMemoryTraining } from './realRosterData.js';
 
 const ctsRows = [
-  ...Array.from({ length: 24 }, (_, index) => ({ club_team_season_id: 'cts-current', player_id: `current-${index}`, voided_at: null })),
-  { club_team_season_id: 'cts-other', player_id: 'other-team', voided_at: null },
-  { club_team_season_id: 'cts-current', player_id: 'voided', voided_at: '2026-10-01' },
+  ...Array.from({ length: 24 }, (_, index) => ({ club_team_season_id: 'cts-current', player_id: `current-${index}`, has_departed: false, joined_on: null, left_on: null, voided_at: null })),
+  { club_team_season_id: 'cts-current', player_id: 'departure-in-season', has_departed: true, joined_on: '2026-08-01', left_on: '2026-10-10', voided_at: null },
+  { club_team_season_id: 'cts-current', player_id: 'legacy-null-dates', has_departed: true, joined_on: null, left_on: null, voided_at: null },
+  { club_team_season_id: 'cts-current', player_id: 'before-season', has_departed: true, joined_on: '2025-01-01', left_on: '2025-06-01', voided_at: null },
+  { club_team_season_id: 'cts-current', player_id: 'left-at-season-start', has_departed: true, joined_on: '2025-01-01', left_on: '2026-07-01', voided_at: null },
+  { club_team_season_id: 'cts-current', player_id: 'after-season', has_departed: true, joined_on: '2027-07-01', left_on: null, voided_at: null },
+  { club_team_season_id: 'cts-current', player_id: 'bad-period', has_departed: true, joined_on: '2026-10-01', left_on: '2026-09-01', voided_at: null },
+  { club_team_season_id: 'cts-other', player_id: 'other-team', has_departed: false, voided_at: null },
+  { club_team_season_id: 'cts-current', player_id: 'voided', has_departed: false, voided_at: '2026-10-01' },
 ];
-assert.equal(selectAccreditedSeasonPlayers(ctsRows, 'cts-current').length, 24, 'solo las pertenencias CTS vigentes acreditan jugadores');
+const accredited = selectAccreditedSeasonPlayers(ctsRows, { id: 'cts-current', startsOn: '2026-07-01', endsOn: '2027-06-30' });
+assert.deepEqual(accredited.map((row) => row.player_id), [...Array.from({ length: 24 }, (_, index) => `current-${index}`), 'departure-in-season'], 'solo activos y bajas fechadas compatibles acreditan jugadores');
+assert.equal(selectAccreditedSeasonPlayers(ctsRows, 'cts-current').length, 24, 'sin intervalo no se incorporan bajas fechadas');
 
 const player = { globalPlayerId: 'player-1', periods: [{ start: '2026-08-01', end: '2026-12-31' }] };
 const rows = [
