@@ -58,7 +58,10 @@ export default function SeasonMemoryPanel({ client, identity, sessionUserId }) {
       const printedSessions = [];
       for (const row of freshTraining.sessions || []) {
         try {
-          printedSessions.push(await loadPlannedSessionPrintData(client, row, freshContext.id, false, false, false, false));
+          printedSessions.push({
+            ...(await loadPlannedSessionPrintData(client, row, freshContext.id, false, false, false, false)),
+            memoryMeta: { session_date: row.session_date, session_number: row.session_number, minutes: row.minutes },
+          });
         } catch (cause) {
           throw new Error(`No se pudo preparar la ficha de la sesión ${row.session_number || row.id}: ${cause?.message || 'error de carga'}`);
         }

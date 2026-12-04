@@ -154,7 +154,7 @@ export function addSeasonMemoryPageNumbers(pdf) {
     if (i !== 1) {
       const width = Number(pdf.internal.pageSize.getWidth());
       const height = Number(pdf.internal.pageSize.getHeight());
-      text(pdf, `${String(i).padStart(2, '0')} / ${String(total).padStart(2, '0')}`, width - M, height - 4, { size: 6, color: C.muted, align: 'right' });
+      text(pdf, `${String(i).padStart(2, '0')} / ${String(total).padStart(2, '0')}`, width - M, height - 2.5, { size: 6, color: C.muted, align: 'right' });
     }
   }
   return pdf;

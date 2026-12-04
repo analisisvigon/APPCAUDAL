@@ -1,5 +1,6 @@
 import { createElement } from 'react';
 import { createRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
 import { PlannedSessionPrintPages } from '../components/training/PlannedSessionPrint.jsx';
 import { planPlannedSessionPrintSheets } from '../utils/plannedSessionSheetPages.js';
 import { assertPlannedSessionPrintFits } from '../utils/plannedSessionPrintLayout.js';
@@ -47,6 +48,25 @@ function addLinks(pdf, sheet) {
   });
 }
 
+function assertRenderedSessionIdentity(documentNode, session) {
+  const expectedId = session.editor?.id || session.id;
+  const expectedDate = session.editor?.session_date || session.memoryMeta?.session_date || '';
+  const expectedNumber = session.editor?.session_number ?? session.memoryMeta?.session_number;
+  if (!documentNode || documentNode.dataset.sessionId !== String(expectedId || '')
+    || documentNode.dataset.sessionDate !== String(expectedDate || '')
+    || (expectedNumber != null && documentNode.dataset.sessionNumber !== String(expectedNumber))) {
+    throw new Error(`La ficha renderizada no corresponde a la sesión ${session.id} (identidad, fecha o número discrepantes).`);
+  }
+  const visibleText = documentNode.textContent || '';
+  if (expectedDate && !visibleText.includes(expectedDate)) {
+    throw new Error(`La ficha renderizada de la sesión ${session.id} no contiene su fecha esperada.`);
+  }
+  const expectedMinutes = session.memoryMeta?.minutes;
+  if (expectedMinutes != null && !visibleText.includes(`${expectedMinutes} min`)) {
+    throw new Error(`La ficha renderizada de la sesión ${session.id} no contiene su duración esperada.`);
+  }
+}
+
 /**
  * Fills the landscape pages reserved by seasonMemoryComposer with the same
  * React print cards used by Sesiones. The DOM is temporary and is never used
@@ -66,18 +86,22 @@ export async function fillSeasonMemoryTrainingPages({ pdf, sessions = [], contex
   try {
     for (const session of sessions) {
       const pages = planPlannedSessionPrintSheets(session.editor?.slots || []);
-      root.render(createElement(PlannedSessionPrintPages, {
+      flushSync(() => root.render(createElement(PlannedSessionPrintPages, {
         ...session,
+        key: session.id,
         selected: seasonMemoryTrainingSelectedContext(context),
         pages,
         pitchAppearance: 'green',
-      }));
+      })));
       await frame();
       await waitForImages(host);
       // Apply the same compact fallback and hard overflow guard used by the
       // ordinary Sesiones exporter. A memory export must never hide content.
       assertPlannedSessionPrintFits(host);
-      const sheets = [...host.querySelectorAll('.planned-print-sheet')];
+      const documents = [...host.querySelectorAll('.planned-print-pages')];
+      if (documents.length !== 1) throw new Error(`La captura de la sesión ${session.id} dejó nodos de otra sesión en pantalla.`);
+      assertRenderedSessionIdentity(documents[0], session);
+      const sheets = [...documents[0].querySelectorAll(':scope > .planned-print-sheet')];
       if (sheets.length !== pages.length) throw new Error(`La ficha de la sesión ${session.id} no pudo representar todas sus páginas.`);
       const firstPage = pageMap.get(session.id);
       if (!Number.isInteger(firstPage)) throw new Error(`No se pudo localizar la sesión ${session.id} dentro del PDF.`);

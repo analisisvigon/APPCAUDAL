@@ -27,4 +27,19 @@ assert.ok(Math.abs(cardsPdf.internal.pageSize.getWidth() - 297) < 0.01);
 assert.ok(Math.abs(cardsPdf.internal.pageSize.getHeight() - 210) < 0.01);
 cardsPdf.setPage(13);
 assert.ok(Math.abs(cardsPdf.internal.pageSize.getWidth() - 297) < 0.01, 'las fichas de dos páginas mantienen orientación horizontal');
+
+const consecutiveRows = Array.from({ length: 6 }, (_, index) => ({
+  id: `session-${index + 1}`, session_date: `2026-12-${String(index + 1).padStart(2, '0')}`,
+  session_number: index + 1, minutes: 40 + index, taskCount: 1, mc_number: index < 3 ? 1 : 2,
+}));
+const consecutivePdf = composeSeasonMemoryPdf({
+  context,
+  rosterData: { active: [player], historical: [player] },
+  training: { realizedCount: 6, minutes: 255, sessions: consecutiveRows },
+  model,
+  trainingCards: consecutiveRows.map((row, index) => ({ id: row.id, pageCount: index % 2 ? 2 : 1 })),
+});
+const starts = consecutiveRows.map((row) => consecutivePdf.seasonMemoryTrainingPageMap.get(row.id));
+assert.deepEqual(starts, [12, 13, 15, 16, 18, 19], 'seis sesiones consecutivas conservan su correspondencia y páginas físicas');
+starts.forEach((page) => { consecutivePdf.setPage(page); assert.ok(Math.abs(consecutivePdf.internal.pageSize.getWidth() - 297) < 0.01); });
 console.log(`seasonMemoryComposer: ${pdf.getNumberOfPages()} páginas, orientaciones vertical/horizontal OK`);
