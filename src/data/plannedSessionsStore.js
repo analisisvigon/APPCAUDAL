@@ -512,7 +512,46 @@ export const hasPlannedLibraryUploadedImages = (items = []) => items.some((item)
 });
 
 export const savePlannedSession = async (client, payload, use03c = false, libraryItems = []) => {
-  const response = await client.rpc('save_planned_session_classification_v2', { p_payload: payload, p_use_03c: use03c });
+  const rpc = (nextPayload) => client.rpc('save_planned_session_classification_v2', {
+    p_payload: nextPayload, p_use_03c: use03c,
+  });
+  // El contrato crea el snapshot cuando recibe source_task_id y admite
+  // working únicamente en una copia ya existente. Aplicamos la dosificación
+  // preinicial al crear la copia y, con el CAS devuelto, en un segundo paso.
+  const initialDoseItems = (payload.p_slots || []).flatMap((slot) => slot.items || [])
+    .filter((item) => item.kind === 'library_task' && item.source_task_id &&
+      item.working && Object.keys(item.working).length);
+  if (initialDoseItems.length) {
+    const bootstrapPayload = {
+      ...payload,
+      p_slots: payload.p_slots.map((slot) => ({
+        ...slot,
+        items: (slot.items || []).map((item) => {
+          if (!initialDoseItems.includes(item)) return item;
+          const { working, ...withoutWorking } = item;
+          return withoutWorking;
+        }),
+      })),
+    };
+    const firstRevision = unwrap(await rpc(bootstrapPayload));
+    if (!Number.isInteger(Number(firstRevision))) {
+      throw new Error('El servidor no devolviÃ³ una revisiÃ³n vÃ¡lida al crear la copia de Biblioteca.');
+    }
+    const dosagePayload = {
+      ...payload,
+      p_expected_revision: Number(firstRevision),
+      p_slots: payload.p_slots.map((slot) => ({
+        ...slot,
+        items: (slot.items || []).map((item) => {
+          if (!initialDoseItems.includes(item)) return item;
+          const { source_task_id: _sourceTaskId, ...existingItem } = item;
+          return existingItem;
+        }),
+      })),
+    };
+    return unwrap(await rpc(dosagePayload));
+  }
+  const response = await rpc(payload);
   // Las imágenes de Biblioteca se conservan como referencias privadas en el
   // snapshot. La ruta histórica import-session-photos no se invoca en V2.
   return unwrap(response);

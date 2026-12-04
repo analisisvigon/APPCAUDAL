@@ -109,6 +109,17 @@ export const plannedExerciseTaskDuration = (items, fallback = '') => {
   return durations.length ? String(Math.max(...durations)) : fallback;
 };
 
+// A duration entered on the exercise itself is authoritative when it is a
+// valid value greater than the calculated task duration.  Series changes may
+// only raise an empty/too-small slot duration; they must not silently replace
+// a deliberately longer manual duration.
+export const plannedExerciseTaskDurationPreservingManual = (items, current = '') => {
+  const calculated = plannedExerciseTaskDuration(items, '');
+  if (!calculated) return current;
+  const manual = positiveInteger(current);
+  return !manual || Number(manual) < Number(calculated) ? calculated : String(current);
+};
+
 export const parseSessionMaterial = (value) => {
   const found = new Set();
   const materials = [];
@@ -410,7 +421,17 @@ export const buildPlannedSavePayload = (editor, original) => {
       sort_order: index,
       kind: 'library_task',
       activity_minutes: item.minutes === '' ? null : Number(item.minutes),
-      ...(!item.snapshot ? { source_task_id: item.sourceTaskId } : (() => {
+      ...(!item.snapshot ? {
+        source_task_id: item.sourceTaskId,
+        // The first save creates the immutable snapshot.  Keep only the
+        // per-session dosage patch here; the store bootstraps the snapshot
+        // and applies this patch in a CAS-safe follow-up RPC.
+        ...(Object.keys(item.working || {}).some((key) =>
+          ['series_count', 'minutes_per_series', 'duration_minutes'].includes(key))
+          ? { working: Object.fromEntries(Object.entries(item.working || {})
+            .filter(([key]) => ['series_count', 'minutes_per_series', 'duration_minutes'].includes(key))) }
+          : {}),
+      } : (() => {
         const previous = original?.slots.flatMap((row) => row.items).find((row) => row.id === item.id);
         const patch = Object.fromEntries(Object.entries(item.working || {})
           .filter(([key]) => !['video_url', 'video_urls'].includes(key))

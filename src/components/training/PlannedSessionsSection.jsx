@@ -12,6 +12,7 @@ import {
   plannedFreeVideoLinkChanges,
   plannedSeriesDuration,
   plannedExerciseTaskDuration,
+  plannedExerciseTaskDurationPreservingManual,
   hydratePlannedEditor,
   hasPlannedLibraryItems,
   isPlannedMicrocycle,
@@ -1540,7 +1541,9 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
       ['series_count', 'minutes_per_series', 'minutes'].includes(key) &&
       (key === 'minutes' || plannedSeriesDuration(
         getPlannedLibraryValue(changed, 'series_count'), getPlannedLibraryValue(changed, 'minutes_per_series')));
-    return { ...slot, items, duration: recalculate ? plannedExerciseTaskDuration(items, slot.duration) : slot.duration };
+    return { ...slot, items, duration: recalculate
+      ? plannedExerciseTaskDurationPreservingManual(items, slot.duration)
+      : slot.duration };
   });
   const selectLibraryTask = (slotId, itemId, taskId) => {
     const task = libraryTasks.find((entry) => entry.id === taskId && entry.club_id === selected?.club_id);

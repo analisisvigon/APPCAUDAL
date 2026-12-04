@@ -10,6 +10,7 @@ import {
   createPlannedLibraryItem,
   plannedSeriesDuration,
   plannedExerciseTaskDuration,
+  plannedExerciseTaskDurationPreservingManual,
   hydratePlannedEditor,
   getPlannedEditorIssues,
   isPlannedMicrocycle,
@@ -28,6 +29,10 @@ assert.equal(plannedSeriesDuration(2, 6), 12);
 assert.equal(plannedSeriesDuration(2, 0), null);
 assert.equal(plannedExerciseTaskDuration([seriesItem, { minutes: '9' }]), '12', 'dos tareas simultáneas no suman tiempos');
 assert.equal(plannedExerciseTaskDuration([], '15'), '15');
+assert.equal(plannedExerciseTaskDurationPreservingManual([{ minutes: '12' }], '20'), '20',
+  'una duración manual válida no se reduce al cambiar la dosificación');
+assert.equal(plannedExerciseTaskDurationPreservingManual([{ minutes: '24' }], '10'), '24',
+  'una duración manual inferior se eleva para cubrir la tarea');
 const session = {
   id: 'session-1', revision: 3, planning_state: 'draft', session_number: null,
   session_date: '2026-10-18', starts_at: '10:00:00', objectives: 'Trabajo actual',
@@ -109,6 +114,21 @@ assert.deepEqual(Object.keys(unchanged).sort(), [
   'p_requested_number', 'p_session_date', 'p_session_id', 'p_slots',
 ].sort());
 assert.equal(unchanged.p_slots[0].items[0].kind, 'free');
+
+const pendingLibrary = createPlannedLibraryItem('pending-item', {
+  id: 'library-task', name: 'Rondo', duration_minutes: 12,
+  series_count: 2, minutes_per_series: 6,
+});
+pendingLibrary.working = { series_count: 3, minutes_per_series: 5, duration_minutes: 15 };
+const pendingPayload = buildPlannedSavePayload({
+  ...createEmptyPlannedEditor(), id: 'session-pending', revision: 1,
+  session_date: '2026-10-18',
+  slots: [{ id: 'pending-slot', phase: 'main', duration: '20', items: [pendingLibrary] }],
+}, { ...createEmptyPlannedEditor(), id: 'session-pending', revision: 1,
+  session_date: '2026-10-18', slots: [] });
+assert.deepEqual(pendingPayload.p_slots[0].items[0].working,
+  { series_count: 3, minutes_per_series: 5, duration_minutes: 15 },
+  'la dosificación editada antes del snapshot viaja como parche de la copia');
 assert.deepEqual(Object.keys(unchanged.p_slots[0].items[0]).sort(), [
   'id', 'sort_order', 'kind', 'free_title', 'free_description',
   'free_comments', 'free_url', 'activity_minutes', 'statistical_classification', 'statistical_classification_expected',

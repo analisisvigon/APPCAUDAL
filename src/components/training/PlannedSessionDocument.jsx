@@ -192,7 +192,7 @@ function ExerciseBlock({ slot, number, phase, canEdit, busy, issue, updateSlot, 
           error={libraryError} disabled={!canEdit || busy || hasFreeImages} onSelect={selectLibraryTask} onFree={switchToFreeTask} />
         {hasFreeImages ? <small className="planned-activity-image-lock-note">Quita las imágenes antes de sustituir o retirar esta actividad.</small> : null}
         {task.kind === 'library_task' ? <>
-          {!task.snapshot ? <p className="planned-sheet-copy-note">Vista previa. Guarda para crear el snapshot en el servidor; después podrás editar la copia.</p> : null}
+          {!task.snapshot ? <p className="planned-sheet-copy-note">Vista previa. La dosificación se personaliza solo para esta sesión al guardar la copia.</p> : null}
           <SheetField label="Nombre" value={getPlannedLibraryValue(task, 'name')} className="planned-sheet-objective"
             disabled={!canEdit || busy || !task.snapshot}
             issue={fieldIssue('name', slot.id, task.id)}
@@ -252,10 +252,10 @@ function ExerciseBlock({ slot, number, phase, canEdit, busy, issue, updateSlot, 
           <div className="planned-sheet-task-foot">
             {seriesSupported && (task.snapshot || hasSeries) ? <div className="planned-sheet-task-series">
               <SheetField label="N.º series" type="number" positiveOptionalInteger value={count ?? ''}
-                disabled={!canEdit || busy || !task.snapshot} issue={fieldIssue('series', slot.id, task.id)}
+                disabled={!canEdit || busy} issue={fieldIssue('series', slot.id, task.id)}
                 onChange={(value) => updateTask(slot.id, task.id, 'series_count', value)} />
               <SheetField label="Min/serie" type="number" positiveOptionalInteger value={perSeries ?? ''}
-                disabled={!canEdit || busy || !task.snapshot} onChange={(value) => updateTask(slot.id, task.id, 'minutes_per_series', value)} />
+                disabled={!canEdit || busy} onChange={(value) => updateTask(slot.id, task.id, 'minutes_per_series', value)} />
             </div> : null}
             <SheetField label="Tiempo propio · min (opcional)" type="number" positiveOptionalInteger value={task.minutes}
               disabled={!canEdit || busy || hasSeries} issue={fieldIssue('minutes', slot.id, task.id)}
