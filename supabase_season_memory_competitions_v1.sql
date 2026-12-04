@@ -51,31 +51,37 @@ create index if not exists season_memory_standings_cts_date_idx
 create or replace function public.guard_season_memory_standing_mutation()
 returns trigger language plpgsql security definer set search_path = pg_catalog, public
 as $function$
-declare cts_club uuid; competition_club uuid; author_club uuid; author_user uuid;
+declare
+  cts_club uuid;
+  competition_club uuid;
+  author_club uuid;
+  author_user uuid;
+  author_active boolean;
 begin
   if tg_op = 'DELETE' then
     select club_id into cts_club from public.club_team_seasons where id = old.club_team_season_id;
     if auth.uid() is null or cts_club is null
       or not public.can_write_club_team_season(old.club_team_season_id) then
-      raise exception 'season_memory_standing: borrado no autorizado';
+      raise exception 'season_memory_standing: delete not authorized';
     end if;
     if old.storage_path <> '' and exists (
       select 1 from storage.objects where bucket_id = 'season-memory-standings' and name = old.storage_path
     ) then
-      raise exception 'season_memory_standing: elimina primero el objeto de Storage';
+      raise exception 'season_memory_standing: delete the Storage object first';
     end if;
     return old;
   end if;
   select club_id into cts_club from public.club_team_seasons where id = new.club_team_season_id;
   select club_id into competition_club from public.competitions where id = new.competition_id;
-  select club_id, user_id into author_club, author_user from public.club_memberships where id = new.created_by_membership_id;
-  if auth.uid() is null or cts_club is null or (competition_club is not null and competition_club <> cts_club)
-    or author_club <> cts_club
+  select club_id, user_id, is_active into author_club, author_user, author_active
+    from public.club_memberships where id = new.created_by_membership_id;
+  if auth.uid() is null or cts_club is null or (competition_club is not null and competition_club is distinct from cts_club)
+    or author_club is null or author_club is distinct from cts_club or author_user is null
     or not public.can_write_club_team_season(new.club_team_season_id) then
-    raise exception 'season_memory_standing: CTS, competición o autor no autorizado';
+    raise exception 'season_memory_standing: CTS, competition or author not authorized';
   end if;
-  if tg_op = 'INSERT' and author_user <> auth.uid() then
-    raise exception 'season_memory_standing: author must be the authenticated user';
+  if tg_op = 'INSERT' and (author_user is distinct from auth.uid() or author_active is distinct from true) then
+    raise exception 'season_memory_standing: author must be an active authenticated member';
   end if;
   if not new.not_applicable and (
       split_part(new.storage_path, '/', 1) <> new.club_team_season_id::text
@@ -84,16 +90,19 @@ begin
     ) then
     raise exception 'season_memory_standing: path scope mismatch';
   end if;
-  if tg_op = 'UPDATE' then
-    if new.id <> old.id
-      or new.storage_path <> old.storage_path
-      or new.created_by_membership_id <> old.created_by_membership_id
-      or new.club_team_season_id <> old.club_team_season_id
-      or new.competition_id <> old.competition_id then
-      raise exception 'season_memory_standing: identidad y ámbito son inmutables';
+  if tg_op = 'INSERT' then
+    new.created_at := clock_timestamp();
+  elsif tg_op = 'UPDATE' then
+    if new.id is distinct from old.id
+      or new.storage_path is distinct from old.storage_path
+      or new.created_by_membership_id is distinct from old.created_by_membership_id
+      or new.club_team_season_id is distinct from old.club_team_season_id
+      or new.competition_id is distinct from old.competition_id
+      or new.created_at is distinct from old.created_at then
+      raise exception 'season_memory_standing: identity, scope and created_at are immutable';
     end if;
   end if;
-  new.updated_at := now();
+  new.updated_at := clock_timestamp();
   return new;
 end
 $function$;
@@ -213,26 +222,35 @@ comment on column public.season_memory_match_videos.reference_url is
 create or replace function public.guard_season_memory_match_video_mutation()
 returns trigger language plpgsql security definer set search_path = pg_catalog, public
 as $function$
-declare cts_club uuid; author_club uuid; author_user uuid; match_cts uuid;
+declare
+  cts_club uuid;
+  author_club uuid;
+  author_user uuid;
+  author_active boolean;
+  match_cts uuid;
 begin
   select club_id into cts_club from public.club_team_seasons where id = new.club_team_season_id;
   select club_team_season_id into match_cts from public.partidos where id = new.partido_id;
-  select club_id, user_id into author_club, author_user from public.club_memberships where id = new.created_by_membership_id;
-  if auth.uid() is null or match_cts is null or match_cts <> new.club_team_season_id or cts_club is null
-    or author_club <> cts_club
+  select club_id, user_id, is_active into author_club, author_user, author_active
+    from public.club_memberships where id = new.created_by_membership_id;
+  if auth.uid() is null or match_cts is null or match_cts is distinct from new.club_team_season_id or cts_club is null
+    or author_club is null or author_club is distinct from cts_club or author_user is null
     or not public.can_write_club_team_season(new.club_team_season_id) then
-    raise exception 'season_memory_match_video: partido, CTS o autor no autorizado';
+    raise exception 'season_memory_match_video: match, CTS or author not authorized';
   end if;
-  if tg_op = 'INSERT' and author_user <> auth.uid() then
-    raise exception 'season_memory_match_video: author must be the authenticated user';
+  if tg_op = 'INSERT' and (author_user is distinct from auth.uid() or author_active is distinct from true) then
+    raise exception 'season_memory_match_video: author must be an active authenticated member';
   end if;
-  if tg_op = 'UPDATE' and (new.id <> old.id
-    or new.created_by_membership_id <> old.created_by_membership_id
-    or new.club_team_season_id <> old.club_team_season_id or new.partido_id <> old.partido_id
+  if tg_op = 'INSERT' then
+    new.created_at := clock_timestamp();
+  elsif tg_op = 'UPDATE' and (new.id is distinct from old.id
+    or new.created_by_membership_id is distinct from old.created_by_membership_id
+    or new.club_team_season_id is distinct from old.club_team_season_id or new.partido_id is distinct from old.partido_id
+    or new.created_at is distinct from old.created_at
     ) then
-    raise exception 'season_memory_match_video: identidad y referencia son inmutables';
+    raise exception 'season_memory_match_video: identity, reference and created_at are immutable';
   end if;
-  new.updated_at := now();
+  new.updated_at := clock_timestamp();
   return new;
 end
 $function$;
@@ -274,17 +292,17 @@ begin
      or p_expected_updated_at is not null and p_expected_count = 0
      or p_expected_updated_at is null and p_expected_count > 0
      then
-    raise exception 'Contrato de vÃ­deos invÃ¡lido' using errcode = '22023';
+    raise exception 'Invalid video contract' using errcode = '22023';
   end if;
   if jsonb_typeof(p_rows) is distinct from 'array' then
-    raise exception 'El listado de vÃ­deos debe ser un array' using errcode = '22023';
+    raise exception 'Video list must be an array' using errcode = '22023';
   end if;
   if jsonb_array_length(p_rows) > 100 then
-    raise exception 'La selecciÃ³n supera el mÃ¡ximo de vÃ­deos permitido' using errcode = '22023';
+    raise exception 'Video selection exceeds the maximum allowed' using errcode = '22023';
   end if;
 
   if public.can_write_club_team_season(p_cts_id) is not true then
-    raise exception 'EdiciÃ³n no autorizada' using errcode = '42501';
+    raise exception 'Edit not authorized' using errcode = '42501';
   end if;
   select s.status, c.club_id into v_status, v_club
   from public.club_seasons s
@@ -307,12 +325,12 @@ begin
     and m.role in ('owner','admin','staff')
   order by m.id limit 1
   for share of m;
-  if not found then raise exception 'MembresÃ­a revocada' using errcode = '42501'; end if;
+  if not found then raise exception 'Membership revoked' using errcode = '42501'; end if;
   if v_role = 'staff' then
     perform 1 from public.club_team_season_permissions p
     where p.membership_id = v_actor and p.club_id = v_club and p.club_team_season_id = p_cts_id
     for share of p;
-    if not found then raise exception 'AsignaciÃ³n CTS revocada' using errcode = '42501'; end if;
+    if not found then raise exception 'CTS assignment revoked' using errcode = '42501'; end if;
   end if;
   if public.can_write_club_team_season(p_cts_id) is not true then
     raise exception 'Permiso revocado' using errcode = '42501';
@@ -325,11 +343,11 @@ begin
        or not (v_change ? 'reference_url') or not (v_change ? 'title')
        or not (v_change ? 'source_kind') or not (v_change ? 'included')
        or not (v_change ? 'sort_order') then
-      raise exception 'Fila de vÃ­deo invÃ¡lida' using errcode = '22023';
+      raise exception 'Invalid video row' using errcode = '22023';
     end if;
     if v_change ? 'id' and (jsonb_typeof(v_change->'id') is distinct from 'string'
        or v_change->>'id' !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$') then
-      raise exception 'Identificador de vÃ­deo invÃ¡lido' using errcode = '22023';
+      raise exception 'Invalid video identifier' using errcode = '22023';
     end if;
     if jsonb_typeof(v_change->'reference_url') is distinct from 'string'
        or length(v_change->>'reference_url') not between 12 and 2048
@@ -338,39 +356,39 @@ begin
        or v_change->>'reference_url' ~* '^https://[^/@[:space:]]+(?::[^/@[:space:]]*)?@'
        or v_change->>'reference_url' ~* '/storage/v1/object/(sign|authenticated)/'
        or v_change->>'reference_url' ~* '(^|[?&])(token|expire|expires|signature|x-amz-[^&=]*|x-goog-[^&=]*)(=|&|$)' then
-      raise exception 'La URL del vÃ­deo debe ser HTTPS, permanente y vÃ¡lida' using errcode = '23514';
+      raise exception 'Video URL must be a valid permanent HTTPS URL' using errcode = '23514';
     end if;
     if jsonb_typeof(v_change->'title') is distinct from 'string'
        or length(btrim(v_change->>'title')) not between 1 and 200 then
-      raise exception 'El tÃ­tulo del vÃ­deo no es vÃ¡lido' using errcode = '23514';
+      raise exception 'Video title is invalid' using errcode = '23514';
     end if;
     if jsonb_typeof(v_change->'source_kind') is distinct from 'string'
        or v_change->>'source_kind' not in ('goal','post','quick_event','manual') then
-      raise exception 'Origen de vÃ­deo no vÃ¡lido' using errcode = '23514';
+      raise exception 'Video source is invalid' using errcode = '23514';
     end if;
     if v_change ? 'source_id' and jsonb_typeof(v_change->'source_id') not in ('string','null') then
-      raise exception 'Identificador de origen no vÃ¡lido' using errcode = '22023';
+      raise exception 'Source identifier is invalid' using errcode = '22023';
     end if;
     if v_change ? 'event_minute' and (jsonb_typeof(v_change->'event_minute') not in ('string','null')
        or length(coalesce(v_change->>'event_minute','')) > 100) then
-      raise exception 'Minuto de vÃ­deo no vÃ¡lido' using errcode = '22023';
+      raise exception 'Video minute is invalid' using errcode = '22023';
     end if;
     if jsonb_typeof(v_change->'video_seconds') not in ('number','null')
        or (v_change->>'video_seconds') is not null and (v_change->>'video_seconds')::numeric < 0
        or (v_change->>'video_seconds') is not null and (v_change->>'video_seconds')::numeric <> trunc((v_change->>'video_seconds')::numeric) then
-      raise exception 'DuraciÃ³n de vÃ­deo no vÃ¡lida' using errcode = '22023';
+      raise exception 'Video duration is invalid' using errcode = '22023';
     end if;
     if jsonb_typeof(v_change->'included') is distinct from 'boolean'
        or jsonb_typeof(v_change->'sort_order') is distinct from 'number'
        or (v_change->>'sort_order')::numeric <> trunc((v_change->>'sort_order')::numeric)
        or (v_change->>'sort_order')::integer < 0 then
-      raise exception 'Orden o exclusiÃ³n de vÃ­deo no vÃ¡lidos' using errcode = '22023';
+      raise exception 'Video order or inclusion flag is invalid' using errcode = '22023';
     end if;
   end loop;
   if exists (
     select 1 from jsonb_array_elements(p_rows) x
     group by x->>'reference_url' having count(*) > 1
-  ) then raise exception 'No se permiten referencias de vÃ­deo duplicadas' using errcode = '23514'; end if;
+  ) then raise exception 'Duplicate video references are not allowed' using errcode = '23514'; end if;
   if exists (
     select 1 from jsonb_array_elements(p_rows) x
     where x ? 'id' group by x->>'id' having count(*) > 1
@@ -378,13 +396,13 @@ begin
   if exists (
     select 1 from jsonb_array_elements(p_rows) with ordinality x(value, ord)
     where (x.value->>'sort_order')::integer <> x.ord - 1
-  ) then raise exception 'El orden de los vÃ­deos no es contiguo' using errcode = '23514'; end if;
+  ) then raise exception 'Video order must be contiguous' using errcode = '23514'; end if;
 
   select count(*)::integer, max(updated_at) into v_current_count, v_current_updated_at
   from public.season_memory_match_videos
   where club_team_season_id = p_cts_id and partido_id = p_partido_id;
   if v_current_count <> p_expected_count or v_current_updated_at is distinct from p_expected_updated_at then
-    raise exception 'SelecciÃ³n modificada por otro usuario; recarga antes de reintentar' using errcode = '40001';
+    raise exception 'Selection changed by another user; reload before retrying' using errcode = '40001';
   end if;
 
   -- The expected count/timestamp is checked while the match row is locked.
@@ -409,7 +427,7 @@ begin
       set reference_url = v_change->>'reference_url', title = btrim(v_change->>'title'), source_kind = v_change->>'source_kind', source_id = v_source_id,
           event_minute = nullif(v_change->>'event_minute',''), video_seconds = v_video_seconds, included = (v_change->>'included')::boolean, sort_order = v_sort_order
       where id = v_id and club_team_season_id = p_cts_id and partido_id = p_partido_id;
-      if not found then raise exception 'El vÃ­deo no pertenece al CTS o al partido' using errcode = '42501'; end if;
+      if not found then raise exception 'Video does not belong to the selected CTS or match' using errcode = '42501'; end if;
     end if;
   end loop;
   select coalesce(jsonb_agg(to_jsonb(v) order by v.sort_order, v.id), '[]'::jsonb)
@@ -433,6 +451,14 @@ drop policy if exists season_memory_match_videos_insert on public.season_memory_
 drop policy if exists season_memory_match_videos_update on public.season_memory_match_videos;
 drop policy if exists season_memory_match_videos_delete on public.season_memory_match_videos;
 create policy season_memory_match_videos_read on public.season_memory_match_videos
-  for select to authenticated using (public.can_read_club_team_season(club_team_season_id));
+  for select to authenticated using (
+    public.can_read_club_team_season(club_team_season_id)
+    and exists (
+      select 1
+      from public.partidos p
+      where p.id = season_memory_match_videos.partido_id
+        and p.club_team_season_id is not distinct from season_memory_match_videos.club_team_season_id
+    )
+  );
 
 commit;

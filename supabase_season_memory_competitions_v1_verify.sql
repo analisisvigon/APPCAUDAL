@@ -25,6 +25,17 @@ where table_schema = 'public'
   and table_name in ('season_memory_standings','season_memory_match_videos')
 order by table_name, ordinal_position;
 
+-- La lectura de vídeos debe comprobar también que el partido sigue en el CTS
+-- almacenado; un cambio de CTS no puede dejar la selección accesible.
+select policyname,
+       (coalesce(qual, '') ilike '%partidos%'
+        and coalesce(qual, '') ilike '%club_team_season_id%') as read_policy_checks_match_cts,
+       qual
+from pg_policies
+where schemaname = 'public'
+  and tablename = 'season_memory_match_videos'
+  and policyname = 'season_memory_match_videos_read';
+
 select conrelid::regclass as relation_name, conname, contype, convalidated,
        pg_get_constraintdef(oid) as definition
 from pg_constraint
@@ -107,6 +118,21 @@ select has_function_privilege('authenticated', 'public.save_season_memory_match_
        has_table_privilege('authenticated', 'public.season_memory_match_videos', 'insert') as direct_insert_granted,
        has_table_privilege('authenticated', 'public.season_memory_match_videos', 'update') as direct_update_granted,
        has_table_privilege('authenticated', 'public.season_memory_match_videos', 'delete') as direct_delete_granted;
+
+-- Las funciones de guardia deben exigir autoría activa en INSERT, proteger
+-- created_at y usar comparaciones NULL-safe para la identidad inmutable.
+select p.proname,
+       pg_get_functiondef(p.oid) ilike '%author_active%'
+         and pg_get_functiondef(p.oid) ilike '%auth.uid()%'
+         and pg_get_functiondef(p.oid) ilike '%created_at%'
+         and pg_get_functiondef(p.oid) ilike '%is distinct from%' as guard_contract_hardened,
+       pg_get_functiondef(p.oid) as definition
+from pg_proc p
+join pg_namespace n on n.oid = p.pronamespace
+where n.nspname = 'public'
+  and p.proname in ('guard_season_memory_standing_mutation',
+                    'guard_season_memory_match_video_mutation')
+order by p.proname;
 
 -- 3) Índice de ruta: solo los objetos reales deben ser únicos; '' puede repetirse
 -- en filas not_applicable.
@@ -230,6 +256,9 @@ select
   not has_table_privilege('authenticated', 'public.season_memory_match_videos', 'insert') as direct_video_insert_blocked,
   not has_table_privilege('authenticated', 'public.season_memory_match_videos', 'update') as direct_video_update_blocked,
   not has_table_privilege('authenticated', 'public.season_memory_match_videos', 'delete') as direct_video_delete_blocked,
+  exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'season_memory_match_videos' and policyname = 'season_memory_match_videos_read' and coalesce(qual, '') ilike '%partidos%' and coalesce(qual, '') ilike '%club_team_season_id%') as videos_read_checks_match_cts,
+  (select count(*) = 2 from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname in ('guard_season_memory_standing_mutation','guard_season_memory_match_video_mutation') and pg_get_functiondef(p.oid) ilike '%author_active%' and pg_get_functiondef(p.oid) ilike '%created_at%' and pg_get_functiondef(p.oid) ilike '%is distinct from%') as guards_hardened,
+  (select pg_get_functiondef(p.oid) ilike '%p_expected_count%' and pg_get_functiondef(p.oid) ilike '%p_expected_updated_at%' and pg_get_functiondef(p.oid) ilike '%for update%' from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname = 'save_season_memory_match_videos_v1') as videos_rpc_has_locked_cas,
   exists (select 1 from information_schema.triggers where event_object_schema = 'public' and event_object_table = 'season_memory_standings' and event_manipulation = 'DELETE') as standing_delete_guard,
   not exists (select 1 from pg_policies where schemaname = 'storage' and tablename = 'objects' and policyname like 'season_memory_standings_storage_%' and 'anon' = any(roles)) as storage_anon_blocked;
 
