@@ -5,6 +5,8 @@ import { buildRealIndividualMemory } from './realIndividualModel.js';
 import { buildRealMatchCards } from './realMatchModel.js';
 import { buildRealPerformanceMemory, buildRealGroupMemory } from './realPerformanceModel.js';
 import { SEASON_MEMORY_METRICS as METRICS } from './realModelMetrics.js';
+import { getPlayerPositionUsage } from '../utils/playerPositionUsage.js';
+import { getStatsMatchDurationMinutes } from '../utils/statsWorkingMinutes.js';
 
 const trim = (value) => String(value ?? '').trim();
 const fold = (value) => trim(value).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -167,6 +169,66 @@ function aggregateMetrics(matches) {
   });
 }
 
+const positionRowsForMatches = (matches, source = {}) => {
+  const players = Array.isArray(source.players) ? source.players : [];
+  const namesById = new Map(players.map((player) => [player.id, trim(player.name)]));
+  const statsByMatch = new Map();
+  (source.stats || []).forEach((row) => {
+    if (!row?.partido_id || !namesById.has(row.jugador_id)) return;
+    const list = statsByMatch.get(row.partido_id) || [];
+    statsByMatch.set(row.partido_id, [...list, row]);
+  });
+  const slotsByMatch = new Map();
+  (source.slots || []).filter((row) => row?.scope === 'stats').forEach((row) => {
+    const list = slotsByMatch.get(row.partido_id) || [];
+    slotsByMatch.set(row.partido_id, [...list, row]);
+  });
+  const substitutionsByMatch = new Map();
+  (source.substitutions || []).forEach((row) => {
+    const list = substitutionsByMatch.get(row.partido_id) || [];
+    substitutionsByMatch.set(row.partido_id, [...list, row]);
+  });
+  return matches.map((match) => {
+    const stats = Object.fromEntries((statsByMatch.get(match.id) || []).map((row) => [
+      namesById.get(row.jugador_id), { ...row, jugadorId: row.jugador_id, playerId: row.jugador_id },
+    ]));
+    return {
+      matchId: match.id,
+      duration: getStatsMatchDurationMinutes(match.raw || {}),
+      initialSystem: trim(match.raw?.stats_system),
+      initialSlots: slotsByMatch.get(match.id) || [],
+      substitutionEvents: substitutionsByMatch.get(match.id) || [],
+      playerStats: stats,
+      playerIdentities: players,
+      matchMetadata: { opponent: match.opponent, date: match.date, competition: match.competition?.name || '', result: '' },
+    };
+  });
+};
+
+const attachPositionUsage = (memory, matches, source) => {
+  if (!memory) return memory;
+  const baseRows = positionRowsForMatches(matches, source);
+  const usageFor = (row, subset) => {
+    const byMatch = new Map((row.contributions || []).map((item) => [item.matchId, item]));
+    return getPlayerPositionUsage({
+      playerId: row.id,
+      playerName: row.name,
+      playerIdentity: { id: row.id, playerId: row.id, name: row.name, playerName: row.name },
+      playerIdentities: source.players || [],
+      matchRows: baseRows.filter((item) => subset.some((match) => match.id === item.matchId))
+        .map((item) => ({ ...item, minutes: byMatch.get(item.matchId)?.minutes || 0 })),
+    });
+  };
+  const rows = memory.rows.map((row) => ({ ...row, positionUsage: usageFor(row, matches) }));
+  const byCompetition = memory.byCompetition.map((competition) => {
+    const competitionMatches = matches.filter((match) => match.competition.id === competition.id);
+    return { ...competition, rows: competition.rows.map((row) => ({
+      ...row, positionUsage: usageFor(row, competitionMatches),
+    })) };
+  });
+  return { ...memory, rows, byCompetition };
+};
+
 export function buildRealSeasonMemory({ context, matches = [], catalog = [], unlinkedCount = 0,
   individual, individualError = null, performance = null, performanceError = null, videoSelections = [],
   includeAllIndividualPlayers = false, competitionId = 'all', now = new Date() }) {
@@ -223,8 +285,8 @@ export function buildRealSeasonMemory({ context, matches = [], catalog = [], unl
     return acc;
   }, newTotals()));
   const individualMemory = individual
-    ? buildRealIndividualMemory({ context, matches: selected, competitions, source: individual,
-      includeAllPlayers: includeAllIndividualPlayers }) : null;
+    ? attachPositionUsage(buildRealIndividualMemory({ context, matches: selected, competitions, source: individual,
+      includeAllPlayers: includeAllIndividualPlayers }), selected, individual) : null;
   const matchCards = buildRealMatchCards({ context, matches: selected, individual: individualMemory,
     source: individual, videoSelections });
   const physical = competitionId === 'all'

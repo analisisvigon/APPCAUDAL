@@ -195,6 +195,14 @@ const partlyZeroText = createRealSeasonMemoryPdf({ model: partlyZeroModel, crest
 assert.equal(partlyZeroModel.individual.rows[0].minutes.known, 0);
 assert.equal(partlyZeroModel.individual.rows[0].minutes.covered, 1);
 assert.ok(partlyZeroText.includes('Cobertura parcial') && partlyZeroText.includes('0+'));
+// 15b: la ficha reutiliza el cálculo posicional canónico cuando existe evidencia.
+const positionedMatch = { ...minuteMatch, id: id(960), stats_system: '4-3-3' };
+const positionedSource = { ...minuteSource('90'), stats: minuteSource('90').stats.map((row) => ({ ...row, partido_id: positionedMatch.id })), slots: [{ id: id(961), partido_id: positionedMatch.id, scope: 'stats', slot: 0, jugador_id: pA }] };
+const positionedModel = build([positionedMatch], positionedSource, `catalog:${ligaId}`);
+const positionedUsage = positionedModel.individual.rows[0].positionUsage;
+assert.equal(positionedUsage.totalMinutes, 90);
+assert.equal(positionedUsage.positions[0].position, 'Portero');
+assert.equal(positionedUsage.positions[0].minutes, 90);
 // 16: 53 jugadores, tabla con varias páginas e índice suficiente.
 const extra = Array.from({ length: 50 }, (_, index) => {
   const pid = id(4000 + index);

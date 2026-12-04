@@ -2,10 +2,22 @@ import { jsPDF } from 'jspdf';
 import { MEMORY_DOCUMENT_THEME } from './pdfTheme.js';
 import { formatTrainingDuration } from './seasonMemoryTrainingUtils.js';
 import { orderSeasonMemoryPlayers } from './seasonMemoryPlayerOrdering.js';
+import { buildPlayerPositionMapModel } from '../utils/playerPositionMap.js';
 
 const PAGE = { portrait: { width: 210, height: 297 }, landscape: { width: 297, height: 210 } };
 const M = 14;
 const C = { ink: [17, 24, 39], muted: [107, 114, 128], line: [209, 213, 219], paper: [255, 255, 255], dark: [17, 24, 39], soft: [243, 244, 246], accent: [148, 163, 184] };
+function addPlayerPositionMap(pdf, usage, page) {
+  const model = buildPlayerPositionMapModel(usage);
+  if (!model.officialMinutes || !model.positions.length) return;
+  pdf.setPage(page);
+  const x = 145; const y = 216; const width = 20; const height = 37;
+  pdf.setFillColor(11, 91, 70); pdf.setDrawColor(63, 143, 114); pdf.roundedRect(x, y, width, height, 1, 1, 'FD');
+  pdf.setDrawColor(215, 245, 231); pdf.setLineWidth(.25); pdf.rect(x + 1.5, y + 1.5, width - 3, height - 3); pdf.line(x + 1.5, y + height / 2, x + width - 1.5, y + height / 2); pdf.circle(x + width / 2, y + height / 2, 2.2);
+  model.markers.forEach((position) => { const markerX = x + 1.5 + position.coordinates.x * (width - 3); const markerY = y + 1.5 + position.coordinates.y * (height - 3); pdf.setFillColor(32, 191, 234); pdf.setDrawColor(255, 255, 255); pdf.circle(markerX, markerY, 1.4, 'FD'); text(pdf, position.markerNumber, markerX, markerY + .45, { size: 2.3, bold: true, color: [6, 20, 38], align: 'center' }); });
+  const legendX = 168; text(pdf, 'POSICIONES', legendX, y + 3, { size: 4.2, bold: true, color: C.muted });
+  model.positions.slice(0, 4).forEach((position, index) => { const yy = y + 9 + index * 6; text(pdf, `${position.markerNumber}. ${position.position}`, legendX, yy, { size: 4.1, bold: true, maxWidth: 27 }); text(pdf, `${Math.round(position.minutes)}' · ${position.percentage}%`, 196, yy + 3.5, { size: 3.8, color: C.muted, align: 'right' }); });
+}
 const text = (pdf, value, x, y, options = {}) => { pdf.setFont('helvetica', options.bold ? 'bold' : 'normal'); pdf.setFontSize(options.size || 9); pdf.setTextColor(...(options.color || C.ink)); pdf.text(String(value ?? ''), x, y, { align: options.align || 'left', maxWidth: options.maxWidth }); };
 const wrap = (pdf, value, x, y, width, options = {}) => { pdf.setFont('helvetica', options.bold ? 'bold' : 'normal'); pdf.setFontSize(options.size || 9); pdf.setTextColor(...(options.color || C.ink)); const rows = pdf.splitTextToSize(String(value ?? ''), width); rows.forEach((row, i) => pdf.text(row, x, y + i * (options.leading || 5))); return y + rows.length * (options.leading || 5); };
 const rect = (pdf, x, y, w, h, color, radius = 0) => { pdf.setFillColor(...color); radius ? pdf.roundedRect(x, y, w, h, radius, radius, 'F') : pdf.rect(x, y, w, h, 'F'); };
@@ -143,6 +155,8 @@ export function composeSeasonMemoryPdf({ context, rosterData, training, model, c
   sections[4].page = pdf.getNumberOfPages() + 1; addTrainingChapter(pdf, context, training, trainingCards);
   sections[5].page = pdf.getNumberOfPages() + 1; addGroupChapter(pdf, context, training, model);
   pdf.setPage(indexPage); addIndex(pdf, sections, context);
+  const individualRowsByGlobal = new Map((model?.individual?.rows || []).filter((row) => row.globalPlayerId).map((row) => [row.globalPlayerId, row]));
+  orderedRoster.historical.forEach((player, index) => addPlayerPositionMap(pdf, individualRowsByGlobal.get(player.globalPlayerId)?.positionUsage, sections[2].page + 1 + index));
   if (!trainingCards) addSeasonMemoryPageNumbers(pdf);
   return pdf;
 }
