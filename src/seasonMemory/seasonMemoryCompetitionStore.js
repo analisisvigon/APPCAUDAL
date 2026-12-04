@@ -28,10 +28,10 @@ export async function uploadSeasonMemoryStanding(client, { context, competitionI
   const rowId = crypto.randomUUID();
   const path = `${context.id}/${competitionUuid}/${rowId}/${safeName(file.name)}`;
   const bucket = client.storage.from(STANDINGS_BUCKET);
-  const upload = await bucket.upload(path, file, { upsert: false, contentType: file.type });
-  if (upload.error) throw upload.error;
   const { data, error } = await client.from('season_memory_standings').insert({ id: rowId, club_team_season_id: context.id, competition_id: competitionUuid, standing_date: standingDate, round_label: roundLabel || null, storage_path: path, original_name: file.name || null, content_type: file.type, byte_size: file.size, created_by_membership_id: userId }).select('*').single();
-  if (error) { await bucket.remove([path]); throw error; }
+  if (error) throw error;
+  const upload = await bucket.upload(path, file, { upsert: false, contentType: file.type });
+  if (upload.error) { await client.from('season_memory_standings').delete().eq('id', rowId); throw upload.error; }
   return data;
 }
 
