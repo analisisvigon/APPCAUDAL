@@ -20,6 +20,13 @@ async function pages(factory, label) {
 const overlap = (stage, context) => (!stage.start_date || stage.start_date <= context.endsOn)
   && (!stage.end_date || stage.end_date >= context.startsOn);
 
+// A CTS membership is the only authoritative evidence that a player belongs
+// to the selected team and season. Historical team stages enrich the card but
+// must never widen the dossier population.
+export function selectAccreditedSeasonPlayers(rows, contextId) {
+  return (rows || []).filter((row) => row?.club_team_season_id === contextId && row?.voided_at == null);
+}
+
 function enrichProfile(profile, positions, membership = null, periods = []) {
   const own = positions.filter((row) => row.player_id === profile.id);
   const natural = own.filter((row) => row.position_type === 'natural').sort((a, b) => Number(b.is_primary) - Number(a.is_primary));
@@ -50,10 +57,13 @@ export async function loadSeasonMemoryPlayers(client, context) {
   if (!context?.id || !context.teamId) throw new Error('CTS no acreditado para la plantilla.');
   const [ctsRows, stages] = await Promise.all([
     pages(() => client.from('club_team_season_players').select('id,club_team_season_id,player_id,joined_on,left_on,has_departed,voided_at').eq('club_team_season_id', context.id).is('voided_at', null), 'pertenencias CTS'),
-    pages(() => client.from('player_team_memberships').select('id,player_id,team_id,start_date,end_date').eq('team_id', context.teamId), 'etapas históricas'),
+    pages(() => client.from('player_team_memberships').select('id,player_id,team_id,start_date,end_date').eq('team_id', context.teamId), 'etapas históricas').catch(() => []),
   ]);
   const scopedStages = stages.filter((stage) => overlap(stage, context));
-  const ids = [...new Set([...ctsRows, ...scopedStages].map((row) => row.player_id).filter(Boolean))];
+  // The CTS membership is the inclusion authority. Team stages are only
+  // supplementary data and must never add players to this season.
+  const accreditedRows = selectAccreditedSeasonPlayers(ctsRows, context.id);
+  const ids = [...new Set(accreditedRows.map((row) => row.player_id).filter(Boolean))];
   if (!ids.length) return { status: 'ready', active: [], historical: [], trainingRows: [] };
   const [profiles, positions, legacyRows] = await Promise.all([
     pages(() => client.from('players_database').select('id,name,shirt_name,photo_url,dob,age,foot').in('id', ids), 'identidades globales'),
@@ -63,11 +73,15 @@ export async function loadSeasonMemoryPlayers(client, context) {
   const profileById = new Map(profiles.map((row) => [row.id, row]));
   const legacyByGlobal = new Map();
   legacyRows.forEach((row) => { if (!legacyByGlobal.has(row.global_player_id)) legacyByGlobal.set(row.global_player_id, row); });
-  const currentIds = new Set(ctsRows.filter((row) => row.has_departed !== true && !row.left_on).map((row) => row.player_id));
+  const currentIds = new Set(accreditedRows.filter((row) => row.has_departed !== true && !row.left_on).map((row) => row.player_id));
   const active = [...currentIds].filter((id) => profileById.has(id)).map((id) => enrichProfile(profileById.get(id), positions,
-    { ...ctsRows.find((row) => row.player_id === id), number: legacyByGlobal.get(id)?.number },
+    { ...accreditedRows.find((row) => row.player_id === id), number: legacyByGlobal.get(id)?.number },
     scopedStages.filter((row) => row.player_id === id)));
-  const historical = ids.filter((id) => profileById.has(id)).map((id) => enrichProfile(profileById.get(id), positions, ctsRows.find((row) => row.player_id === id), scopedStages.filter((row) => row.player_id === id).map((row) => ({ ...row, number: legacyByGlobal.get(id)?.number }))));
+  const historical = ids.filter((id) => profileById.has(id)).map((id) => {
+    const memberships = accreditedRows.filter((row) => row.player_id === id);
+    const periods = memberships.map((row) => ({ start_date: row.joined_on, end_date: row.left_on, number: legacyByGlobal.get(id)?.number }));
+    return enrichProfile(profileById.get(id), positions, memberships[0], periods);
+  });
   const sessionRows = await pages(() => client.from('planned_training_sessions').select('id,session_date,planning_state,mc_number').eq('club_team_season_id', context.id).gte('session_date', context.startsOn).lte('session_date', context.endsOn), 'sesiones de entrenamiento');
   const sessionIds = sessionRows.map((row) => row.id).filter(Boolean);
   const realizations = sessionIds.length ? await pages(() => client.from('planned_session_realizations').select('session_id').in('session_id', sessionIds), 'realizaciones') : [];

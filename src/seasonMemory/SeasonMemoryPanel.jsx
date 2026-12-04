@@ -81,16 +81,19 @@ export default function SeasonMemoryPanel({ client, identity, sessionUserId }) {
     if (!open || !context) return undefined;
     let cancelled = false;
     setSnapshot(null); setTraining(null); setTrainingError(''); setRosterData(null); setRosterError(''); setCompetitionId('all'); setChapter('cover'); setState('loading'); setError('');
-    Promise.all([
-      loadRealSeasonMemorySnapshot(client, context, { includeIndividual: true, individualOptions: { seasonRange: true } }),
-      loadRealTrainingSummary(client, context).catch((cause) => ({ status: 'error', message: cause.message })),
-      loadSeasonMemoryPlayers(client, context).catch((cause) => ({ status: 'error', message: cause.message })),
-    ]).then(([data, trainingData, playersData]) => {
+    loadSeasonMemoryPlayers(client, context).then((playersData) => {
       if (cancelled) return;
+      setRosterData(playersData); setRosterError('');
+      return Promise.all([
+        loadRealSeasonMemorySnapshot(client, context, { includeIndividual: true, individualOptions: { seasonRange: true, allowedPlayerIds: playersData.historical.map((player) => player.globalPlayerId) } }),
+        loadRealTrainingSummary(client, context).catch((cause) => ({ status: 'error', message: cause.message })),
+      ]);
+    }).then((result) => {
+      if (cancelled || !result) return;
+      const [data, trainingData] = result;
       setSnapshot(data); setTraining(trainingData); setTrainingError(trainingData.status === 'error' ? trainingData.message : '');
-      setRosterData(playersData.status === 'error' ? null : playersData); setRosterError(playersData.status === 'error' ? playersData.message : '');
       setReadAt(new Date()); setState('ready');
-    }).catch((cause) => { if (!cancelled) { setError(cause.message); setState('error'); } });
+    }).catch((cause) => { if (!cancelled) { setRosterError(cause.message); setError(cause.message); setState('error'); } });
     return () => { cancelled = true; };
   }, [open, client, contextId]);
 
@@ -127,9 +130,10 @@ export default function SeasonMemoryPanel({ client, identity, sessionUserId }) {
   if (!allowed || !sessionUserId) return null;
   const unavailable = (label) => <div className="rounded-xl border border-white/10 bg-white/[0.03] p-4 text-sm text-slate-400">{label}</div>;
   const metric = (label, value, available) => {
+    const displayLabel = label === 'Jugadores históricos' ? 'Total de jugadores de la temporada' : label;
     const resolved = label === 'Jugadores activos' && rosterData ? rosterData.active.length : label === 'Jugadores históricos' && rosterData ? rosterData.historical.length : value;
     const resolvedAvailable = label === 'Jugadores activos' || label === 'Jugadores históricos' ? Boolean(rosterData) : available;
-    return <div className="rounded-xl border border-white/[0.08] bg-white/[0.035] p-3"><p className="text-[10px] font-black uppercase tracking-[0.12em] text-slate-500">{label}</p><p className="mt-1 text-2xl font-black text-white">{resolvedAvailable ? resolved : '—'}</p>{!resolvedAvailable ? <p className="mt-1 text-[10px] text-slate-500">Pendiente de integración</p> : null}</div>;
+    return <div className="rounded-xl border border-white/[0.08] bg-white/[0.035] p-3"><p className="text-[10px] font-black uppercase tracking-[0.12em] text-slate-500">{displayLabel}</p><p className="mt-1 text-2xl font-black text-white">{resolvedAvailable ? resolved : '—'}</p>{!resolvedAvailable ? <p className="mt-1 text-[10px] text-slate-500">Pendiente de integración</p> : null}</div>;
   };
   const chapterContent = chapter === 'cover' ? <SeasonMemoryCover context={context} updatedAt={readAt} /> : chapter === 'summary' ? <section className="space-y-4 rounded-2xl border border-white/10 bg-[#0b1220] p-5 text-white"><div><p className="text-xs font-black uppercase tracking-[0.2em] text-caudal-electric">Resumen general</p><h3 className="mt-1 text-2xl font-black">La temporada en cifras</h3></div>{state !== 'ready' ? unavailable(stateMessage[state] || 'Selecciona un CTS para cargar los datos.') : <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{metric('Jugadores activos', null, false)}{metric('Jugadores históricos', null, false)}{metric('Microciclos', training?.status === 'ready' ? training.microcycles : null, training?.status === 'ready')}{metric('Sesiones realizadas', training?.status === 'ready' ? training.realizedCount : null, training?.status === 'ready')}{metric('Tiempo de entrenamiento', training?.status === 'ready' ? `${training.minutes} min` : null, training?.status === 'ready')}{metric('Partidos disputados', model?.totals.played || 0, Boolean(model))}{metric('Competiciones', model?.competitions.length || 0, Boolean(model))}{metric('Victorias / Empates / Derrotas', model ? `${model.totals.wins} / ${model.totals.draws} / ${model.totals.losses}` : null, Boolean(model))}{metric('Goles a favor / en contra', model ? `${model.totals.goalsFor} / ${model.totals.goalsAgainst}` : null, Boolean(model))}</div>}{trainingError ? <p role="alert" className="text-xs text-amber-200">No se pudieron leer las sesiones: {trainingError}</p> : null}{model?.excluded?.unlinked ? <p className="text-xs text-amber-200">{model.excluded.unlinked} partido(s) siguen fuera porque no tienen vínculo CTS. No se han asignado automáticamente.</p> : null}</section> : <div className="space-y-3"><SeasonMemoryChapterCover number={chapter === 'competitions' ? '03' : chapter === 'sessions' ? '04' : '05'} title={chapter === 'competitions' ? 'COMPETICIONES' : chapter === 'sessions' ? 'SESIONES DE ENTRENAMIENTO' : 'ANÁLISIS GRUPAL'} description="Capítulo preparado para la memoria completa." />{chapter === 'sessions' && training?.status === 'ready' ? <div className="rounded-xl border border-white/10 bg-white/[0.03] p-4 text-sm text-slate-300">{training.realizedCount} sesiones realizadas · {training.minutes} minutos contabilizados. Las fichas completas se integrarán reutilizando la exportación de Sesiones.</div> : null}{chapter === 'competitions' && model?.verified > 0 ? <div className="rounded-xl border border-white/10 bg-white/[0.03] p-4 text-sm text-slate-300">{model.verified} partidos acreditados en {model.competitions.length} competición(es). El detalle completo se mantiene en el informe estadístico actual.</div> : null}{chapter === 'group' ? unavailable('Capítulo pendiente de integración. Se reutilizará el motor existente de Análisis Grupal.') : null}</div>;
   const renderedChapter = chapter === 'roster' ? <SeasonMemoryRoster players={rosterData?.active || []} error={rosterError} /> : chapter === 'players' ? <SeasonMemoryPlayers players={rosterData?.historical || []} trainingRows={rosterData?.trainingRows || []} individual={model?.individual} error={rosterError} /> : chapterContent;

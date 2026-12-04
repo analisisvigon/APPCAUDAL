@@ -34,11 +34,15 @@ export async function loadRealIndividualSnapshot(client, context, matches, optio
   const stages = await readPages(() => client.from('player_team_memberships')
     .select('id,player_id,team_id,start_date,end_date').eq('team_id', context.teamId).order('id', { ascending: true }),
   'pertenencias del equipo');
+  const allowedPlayerIds = options.allowedPlayerIds ? new Set(options.allowedPlayerIds.map(String)) : null;
   const scopedStages = options.seasonRange === true
     ? stages.filter((stage) => (!stage.start_date || stage.start_date <= context.endsOn)
       && (!stage.end_date || stage.end_date >= context.startsOn))
     : stages;
-  const stageById = new Map(scopedStages.map((stage) => [stage.id, stage]));
+  const accreditedStages = allowedPlayerIds
+    ? scopedStages.filter((stage) => allowedPlayerIds.has(String(stage.player_id)))
+    : scopedStages;
+  const stageById = new Map(accreditedStages.map((stage) => [stage.id, stage]));
   const [players, stats, slots, substitutions, goals, quickEvents, postEvents] = await Promise.all([
     readByIds(client, 'jugadores', 'id,name,number,position,global_player_id,membership_id,active_in_squad',
       'membership_id', [...stageById.keys()], 'fichas de jugadores'),

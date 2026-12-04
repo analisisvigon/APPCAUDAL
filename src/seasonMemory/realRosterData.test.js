@@ -1,5 +1,12 @@
 import assert from 'node:assert/strict';
-import { summarizeSeasonMemoryTraining } from './realRosterData.js';
+import { selectAccreditedSeasonPlayers, summarizeSeasonMemoryTraining } from './realRosterData.js';
+
+const ctsRows = [
+  ...Array.from({ length: 24 }, (_, index) => ({ club_team_season_id: 'cts-current', player_id: `current-${index}`, voided_at: null })),
+  { club_team_season_id: 'cts-other', player_id: 'other-team', voided_at: null },
+  { club_team_season_id: 'cts-current', player_id: 'voided', voided_at: '2026-10-01' },
+];
+assert.equal(selectAccreditedSeasonPlayers(ctsRows, 'cts-current').length, 24, 'solo las pertenencias CTS vigentes acreditan jugadores');
 
 const player = { globalPlayerId: 'player-1', periods: [{ start: '2026-08-01', end: '2026-12-31' }] };
 const rows = [
