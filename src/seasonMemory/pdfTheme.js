@@ -22,6 +22,18 @@ export const PDF_THEME = Object.freeze({
   },
 });
 
+// Shared documentary tokens for the Memoria preview. The PDF compositor in
+// phase 7B can consume the same values without changing the application theme.
+export const MEMORY_DOCUMENT_THEME = Object.freeze({
+  ink: '#111827',
+  muted: '#64748b',
+  paper: '#ffffff',
+  dark: '#111827',
+  accent: '#176b3a',
+  line: '#dbe3ea',
+  radius: '1.25rem',
+});
+
 export const competitionColor = (key) => {
   const { colors } = PDF_THEME;
   return ({ league: colors.green, cup: colors.amber, friendly: colors.violet })[key]
