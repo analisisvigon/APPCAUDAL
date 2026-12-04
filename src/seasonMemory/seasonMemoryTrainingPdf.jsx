@@ -1,0 +1,98 @@
+import { createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { PlannedSessionPrintPages } from '../components/training/PlannedSessionPrint.jsx';
+import { planPlannedSessionPrintSheets } from '../utils/plannedSessionSheetPages.js';
+import { assertPlannedSessionPrintFits } from '../utils/plannedSessionPrintLayout.js';
+
+const LANDSCAPE_WIDTH_MM = 297;
+const LANDSCAPE_HEIGHT_MM = 210;
+
+const frame = () => new Promise((resolve) => {
+  if (typeof window !== 'undefined' && window.requestAnimationFrame) window.requestAnimationFrame(() => window.requestAnimationFrame(resolve));
+  else setTimeout(resolve, 0);
+});
+
+export const seasonMemoryTrainingSelectedContext = (context) => ({
+  team_id: context?.teamId,
+  team_name: context?.teamName || context?.displayName,
+  label: context?.seasonLabel || '',
+});
+
+export function seasonMemoryTrainingCardPageCount(session) {
+  return Math.max(1, planPlannedSessionPrintSheets(session?.editor?.slots || []).length);
+}
+
+export function seasonMemoryTrainingCards(sessions = []) {
+  return sessions.map((session) => ({ id: session.id, pageCount: seasonMemoryTrainingCardPageCount(session) }));
+}
+
+async function waitForImages(container) {
+  if (document.fonts?.ready) await document.fonts.ready;
+  const images = [...container.querySelectorAll('img')];
+  await Promise.all(images.map((image) => image.decode?.().catch(() => undefined) || Promise.resolve()));
+  const broken = images.filter((image) => image.src && image.complete && image.naturalWidth === 0);
+  if (broken.length) throw new Error('No se pudieron cargar todos los recursos gráficos de una ficha de Sesiones.');
+}
+
+function addLinks(pdf, sheet) {
+  const bounds = sheet.getBoundingClientRect();
+  if (!bounds.width || !bounds.height) return;
+  sheet.querySelectorAll('a[href]').forEach((anchor) => {
+    const rect = anchor.getBoundingClientRect();
+    const x = (rect.left - bounds.left) / bounds.width * LANDSCAPE_WIDTH_MM;
+    const y = (rect.top - bounds.top) / bounds.height * LANDSCAPE_HEIGHT_MM;
+    const width = rect.width / bounds.width * LANDSCAPE_WIDTH_MM;
+    const height = rect.height / bounds.height * LANDSCAPE_HEIGHT_MM;
+    if (width > 0 && height > 0 && /^https:\/\//i.test(anchor.href)) pdf.link(x, y, width, height, { url: anchor.href });
+  });
+}
+
+/**
+ * Fills the landscape pages reserved by seasonMemoryComposer with the same
+ * React print cards used by Sesiones. The DOM is temporary and is never used
+ * as a second persistence or rendering model.
+ */
+export async function fillSeasonMemoryTrainingPages({ pdf, sessions = [], context, pageMap }) {
+  if (!sessions.length) return pdf;
+  if (typeof document === 'undefined') throw new Error('La exportación de fichas requiere un navegador.');
+  if (!pageMap?.get) throw new Error('No se pudo determinar la paginación real de las sesiones.');
+  const html2canvasModule = await import('html2canvas');
+  const html2canvas = html2canvasModule.default || html2canvasModule;
+  const host = document.createElement('div');
+  host.setAttribute('aria-hidden', 'true');
+  host.style.cssText = 'position:fixed;left:-100000px;top:0;width:297mm;background:#fff;visibility:visible;pointer-events:none;z-index:-1;';
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  try {
+    for (const session of sessions) {
+      const pages = planPlannedSessionPrintSheets(session.editor?.slots || []);
+      root.render(createElement(PlannedSessionPrintPages, {
+        ...session,
+        selected: seasonMemoryTrainingSelectedContext(context),
+        pages,
+        pitchAppearance: 'green',
+      }));
+      await frame();
+      await waitForImages(host);
+      // Apply the same compact fallback and hard overflow guard used by the
+      // ordinary Sesiones exporter. A memory export must never hide content.
+      assertPlannedSessionPrintFits(host);
+      const sheets = [...host.querySelectorAll('.planned-print-sheet')];
+      if (sheets.length !== pages.length) throw new Error(`La ficha de la sesión ${session.id} no pudo representar todas sus páginas.`);
+      const firstPage = pageMap.get(session.id);
+      if (!Number.isInteger(firstPage)) throw new Error(`No se pudo localizar la sesión ${session.id} dentro del PDF.`);
+      for (let index = 0; index < sheets.length; index += 1) {
+        const sheet = sheets[index];
+        const canvas = await html2canvas(sheet, { scale: 1.5, backgroundColor: '#ffffff', useCORS: true, logging: false, foreignObjectRendering: false });
+        pdf.setPage(firstPage + index);
+        pdf.addImage(canvas.toDataURL('image/png'), 'PNG', 0, 0, LANDSCAPE_WIDTH_MM, LANDSCAPE_HEIGHT_MM, undefined, 'FAST');
+        addLinks(pdf, sheet);
+      }
+    }
+  } finally {
+    root.unmount();
+    host.remove();
+  }
+  return pdf;
+}
+

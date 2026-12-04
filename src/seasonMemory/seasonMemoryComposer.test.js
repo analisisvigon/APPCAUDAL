@@ -13,4 +13,18 @@ assert.ok(pdf.getNumberOfPages() >= 10, 'la memoria incluye portada, índice y c
 pdf.setPage(11);
 assert.ok(Math.abs(pdf.internal.pageSize.getWidth() - 297) < 0.01, 'las páginas de sesiones son A4 horizontales');
 assert.ok(Math.abs(pdf.internal.pageSize.getHeight() - 210) < 0.01);
+
+const cardsPdf = composeSeasonMemoryPdf({
+  context,
+  rosterData: { active: [player], historical: [player] },
+  training,
+  model,
+  trainingCards: [{ id: 's-1', pageCount: 2 }],
+});
+assert.equal(cardsPdf.seasonMemoryTrainingPageMap.get('s-1'), 12, 'la ficha comienza después de la portada y el índice reales');
+cardsPdf.setPage(12);
+assert.ok(Math.abs(cardsPdf.internal.pageSize.getWidth() - 297) < 0.01);
+assert.ok(Math.abs(cardsPdf.internal.pageSize.getHeight() - 210) < 0.01);
+cardsPdf.setPage(13);
+assert.ok(Math.abs(cardsPdf.internal.pageSize.getWidth() - 297) < 0.01, 'las fichas de dos páginas mantienen orientación horizontal');
 console.log(`seasonMemoryComposer: ${pdf.getNumberOfPages()} páginas, orientaciones vertical/horizontal OK`);
