@@ -5,7 +5,7 @@ const positive = value => typeof value === 'number' && Number.isFinite(value) &&
 const unique = rows => [...new Map(rows.map(r => [r.id, r])).values()];
 const taskTypesByKey = new Map(TRAINING_TASK_TYPES.map(type => [type.key, type]));
 const bucket = (map, key, label, color) => {
-  if (!map.has(key)) map.set(key, { key, label, color, count: 0, minutes: 0, unknownMinutes: 0, lastDate: '', sessions: 0 });
+  if (!map.has(key)) map.set(key, { key, label, color, count: 0, minutes: 0, unknownMinutes: 0, lastDate: '', sessions: 0, from: '', to: '' });
   return map.get(key);
 };
 const add = (row, activity) => {
@@ -33,10 +33,16 @@ export function aggregateGroupTraining(data, ctsId, filters = {}) {
     pendingReview: 0, reviewedFree: 0, withoutOwn: 0, derived: 0, indeterminate: 0,
     invalidDuration: 0, invalidSlots: slots.filter(s => !positive(s.duration_minutes)).length,
   };
-  const types = new Map(), phases = new Map(), moments = new Map(), microcycles = new Map();
+  const types = new Map(), phases = new Map(), moments = new Map(), microcycles = new Map(), microcycleBreakdown = new Map();
   const freeActivities = [], unclassifiedActivities = [];
   let phaseActivityCount = 0, momentActivityCount = 0;
-  for (const s of sessions) bucket(microcycles, s.mc_number == null ? 'none' : String(s.mc_number), s.mc_number == null ? 'Sin MC' : `MC ${s.mc_number}`).sessions++;
+  for (const s of sessions) {
+    const group = bucket(microcycles, s.mc_number == null ? 'none' : String(s.mc_number), s.mc_number == null ? 'Sin MC' : `MC ${s.mc_number}`);
+    group.sessions++;
+    if (!group.from || s.session_date < group.from) group.from = s.session_date;
+    if (!group.to || s.session_date > group.to) group.to = s.session_date;
+    if (!microcycleBreakdown.has(group.key)) microcycleBreakdown.set(group.key, { key: group.key, types: new Map(), phases: new Map(), moments: new Map() });
+  }
   for (const sl of slots) {
     const s = sessionMap.get(sl.session_id);
     if (positive(sl.duration_minutes)) microcycles.get(s.mc_number == null ? 'none' : String(s.mc_number)).minutes += sl.duration_minutes;
@@ -107,6 +113,10 @@ export function aggregateGroupTraining(data, ctsId, filters = {}) {
       momentActivityCount++;
       add(bucket(moments, `${phase.value}:${moment.value}`, `${phase.label} · ${moment.label}`), { minutes, date: s.session_date });
     }
+    const breakdown = microcycleBreakdown.get(s.mc_number == null ? 'none' : String(s.mc_number));
+    if (hasValidType) add(bucket(breakdown.types, type.key, typeDefinition.label, typeDefinition.color), { minutes, date: s.session_date });
+    if (phase) add(bucket(breakdown.phases, phase.value, phase.label), { minutes, date: s.session_date });
+    if (phase && moment) add(bucket(breakdown.moments, `${phase.value}:${moment.value}`, `${phase.label} · ${moment.label}`), { minutes, date: s.session_date });
     microcycles.get(s.mc_number == null ? 'none' : String(s.mc_number)).count++;
   }
   const minutes = slots.reduce((total, s) => total + (positive(s.duration_minutes) ? s.duration_minutes : 0), 0);
@@ -115,5 +125,6 @@ export function aggregateGroupTraining(data, ctsId, filters = {}) {
     libraryCount: items.filter(i => i.kind === 'library_task').length,
     freeCount: items.filter(i => i.kind === 'free').length, quality,
     freeActivities, unclassifiedActivities, types: [...types.values()], phases: [...phases.values()], moments: [...moments.values()],
-    microcycles: [...microcycles.values()].sort((a, b) => a.key === 'none' ? 1 : b.key === 'none' ? -1 : Number(a.key) - Number(b.key)) };
+    microcycles: [...microcycles.values()].sort((a, b) => a.key === 'none' ? 1 : b.key === 'none' ? -1 : Number(a.key) - Number(b.key)),
+    microcycleBreakdown: [...microcycleBreakdown.values()].map((row) => ({ ...row, types: [...row.types.values()], phases: [...row.phases.values()], moments: [...row.moments.values()] })) };
 }

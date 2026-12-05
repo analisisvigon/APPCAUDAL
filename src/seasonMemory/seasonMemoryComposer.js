@@ -142,7 +142,72 @@ function addTrainingChapter(pdf, context, training, trainingCards = null) {
   // pages with the original React print cards after this synchronous layout.
   Object.defineProperty(pdf, 'seasonMemoryTrainingPageMap', { value: pageStarts, enumerable: false, configurable: true });
 }
-function addGroupChapter(pdf, context, training, model) { addChapterCover(pdf, context, '05', 'Análisis grupal', 'Balance metodológico y competitivo de los registros acreditados.'); newPage(pdf, '05 · Análisis grupal'); text(pdf, 'Análisis colectivo', M, 42, { size: 20, bold: true }); const rows = [['Sesiones realizadas', training?.realizedCount ?? '—'], ['Volumen', training?.minutes == null ? '—' : formatTrainingDuration(training.minutes)], ['Partidos', model?.totals?.played ?? '—'], ['Victorias / Empates / Derrotas', model ? `${model.totals.wins} / ${model.totals.draws} / ${model.totals.losses}` : '—']]; rows.forEach(([label, value], i) => { const y = 62 + i * 24; rect(pdf, M, y - 9, 182, 16, C.soft, 2); text(pdf, label, M + 5, y, { size: 8 }); text(pdf, value, 190, y, { size: 9, bold: true, align: 'right' }); }); addFooter(pdf, context); }
+function addGroupMetricPage(pdf, context, title, rows, subtitle = '') {
+  newPage(pdf, title);
+  text(pdf, title, M, 42, { size: 18, bold: true });
+  if (subtitle) text(pdf, subtitle, M, 51, { size: 7, color: C.muted });
+  rows.forEach(([label, value], index) => {
+    const x = M + (index % 2) * 91; const y = 66 + Math.floor(index / 2) * 24;
+    rect(pdf, x, y, 85, 17, C.soft, 2); text(pdf, label, x + 4, y + 7, { size: 6.2, color: C.muted });
+    text(pdf, value, x + 81, y + 13, { size: 9, bold: true, align: 'right' });
+  });
+  addFooter(pdf, context);
+}
+
+function addGroupDistributionPage(pdf, context, title, rows, denominator, subtitle = '') {
+  newPage(pdf, title); text(pdf, title, M, 42, { size: 18, bold: true });
+  if (subtitle) text(pdf, subtitle, M, 51, { size: 7, color: C.muted });
+  const visible = (rows || []).filter((row) => row.count > 0);
+  if (!denominator || !visible.length) { text(pdf, 'Sin datos clasificables acreditados.', M, 75, { size: 9, color: C.muted }); addFooter(pdf, context); return; }
+  const maximum = Math.max(...visible.map((row) => row.count), 1);
+  visible.forEach((row, index) => {
+    const y = 70 + index * 17; const percentage = row.count / denominator * 100;
+    text(pdf, row.label, M, y + 5, { size: 7, maxWidth: 62 });
+    const color = typeof row.color === 'string' && row.color.startsWith('#') ? row.color : C.accent;
+    rect(pdf, M + 66, y, 92, 8, C.soft, 1); rect(pdf, M + 66, y, 92 * row.count / maximum, 8, color, 1);
+    text(pdf, `${row.count} · ${formatSeasonMemoryPercentage(percentage)}`, 190, y + 5.5, { size: 6.5, align: 'right', color: C.muted });
+  });
+  addFooter(pdf, context);
+}
+
+function addGroupChapter(pdf, context, training, model) {
+  addChapterCover(pdf, context, '05', 'Análisis grupal', 'Informe metodológico y competitivo de los registros acreditados.');
+  const analysis = training?.analysis;
+  if (!analysis) {
+    addGroupMetricPage(pdf, context, '05.1 · Entrenamientos', [['Sesiones realizadas', training?.realizedCount ?? '—'], ['Volumen', training?.minutes == null ? '—' : formatTrainingDuration(training.minutes)], ['Microciclos', training?.microcycles ?? '—']], 'No se pudo cargar el detalle de clasificaciones del análisis grupal.');
+  } else {
+    const avg = analysis.sessionCount ? analysis.minutes / analysis.sessionCount : null;
+    addGroupMetricPage(pdf, context, '05.1 · Entrenamientos', [
+      ['Sesiones realizadas', analysis.sessionCount], ['Microciclos', analysis.microcycles.length],
+      ['Volumen de entrenamiento', formatTrainingDuration(analysis.minutes)], ['Duración media', avg == null ? '—' : formatTrainingDuration(Math.round(avg))],
+      ['Actividades / tareas', analysis.activityCount], ['Media de tareas por sesión', analysis.sessionCount ? (analysis.activityCount / analysis.sessionCount).toFixed(1).replace('.', ',') : '—'],
+    ], `${training?.sessions?.[0]?.session_date || ''} – ${training?.sessions?.at(-1)?.session_date || ''} · franjas sumadas una vez; actividades simultáneas no duplican volumen.`);
+    addGroupDistributionPage(pdf, context, 'Tipologías de tareas', analysis.types, analysis.activityCount, 'Porcentaje sobre actividades con tipología válida; los minutos asociados se conservan en el modelo original.');
+    addGroupDistributionPage(pdf, context, 'Fases del juego', analysis.phases, analysis.phaseActivityCount, 'El denominador excluye actividades sin fase válida.');
+    addGroupDistributionPage(pdf, context, 'Momentos del juego', analysis.moments, analysis.momentActivityCount, 'Solo combinaciones válidas de fase y momento; sin categorías artificiales.');
+    newPage(pdf, 'Microciclos acreditados'); text(pdf, 'Distribución por microciclos', M, 42, { size: 18, bold: true });
+    const microRows = analysis.microcycles;
+    if (!microRows.length) text(pdf, 'No hay microciclos acreditados.', M, 70, { size: 9, color: C.muted });
+    microRows.forEach((row, index) => { const y = 62 + index * 22; rect(pdf, M, y, 182, 17, index % 2 ? C.paper : C.soft, 1); text(pdf, row.label, M + 4, y + 6, { size: 7, bold: true }); text(pdf, `${row.from || '—'} a ${row.to || '—'} · ${row.sessions} sesiones · ${row.count} tareas · ${formatTrainingDuration(Math.round(row.minutes / Math.max(1, row.sessions)))}/sesión`, M + 4, y + 13, { size: 5.8, color: C.muted }); text(pdf, formatTrainingDuration(row.minutes), 192, y + 9, { size: 7, bold: true, align: 'right' }); });
+    const breakdown = analysis.microcycleBreakdown || [];
+    for (let offset = 0; offset < breakdown.length; offset += 3) {
+      const pageRows = breakdown.slice(offset, offset + 3);
+      newPage(pdf, 'Comparativa por microciclo'); text(pdf, 'Comparativa metodológica por microciclo', M, 42, { size: 16, bold: true });
+      pageRows.forEach((row, rowIndex) => {
+        const top = 58 + rowIndex * 67; text(pdf, row.key === 'none' ? 'Sin microciclo' : `Microciclo ${row.key}`, M, top, { size: 8, bold: true });
+        [['Tipologías', row.types], ['Fases', row.phases], ['Momentos', row.moments]].forEach(([label, values], index) => {
+          const summary = values.filter((item) => item.count > 0).sort((a, b) => b.count - a.count).slice(0, 4).map((item) => `${item.label}: ${item.count}`).join(' · ') || 'Sin datos clasificables';
+          text(pdf, `${label}: ${summary}`, M + 4, top + 13 + index * 12, { size: 6.2, color: C.muted, maxWidth: 178 });
+        });
+      });
+      addFooter(pdf, context);
+    }
+    const quality = analysis.quality || {}; addGroupMetricPage(pdf, context, 'Calidad del registro', [['Sin tipología válida', quality.missingType || 0], ['Sin fase válida', quality.missingPhase || 0], ['Sin momento válido', quality.missingMoment || 0], ['Minutos indeterminados', quality.indeterminate || 0]], 'Las incidencias quedan fuera de los denominadores de clasificación y no se corrigen ni reinterpretan en la Memoria.');
+  }
+  const totals = model?.totals;
+  if (!totals?.played) addGroupMetricPage(pdf, context, '05.2 · Competición', [['Partidos disputados', '—'], ['Resultados', '—'], ['Goles', '—']], 'No existen partidos disputados acreditados en este CTS.');
+  else addGroupMetricPage(pdf, context, '05.2 · Competición', [['Partidos disputados', totals.played], ['Victorias', totals.wins], ['Empates', totals.draws], ['Derrotas', totals.losses], ['Goles a favor', totals.goalsFor], ['Goles en contra', totals.goalsAgainst], ['Diferencia', totals.goalsFor - totals.goalsAgainst], ['% victorias', formatSeasonMemoryPercentage(totals.played ? totals.wins / totals.played * 100 : null)]], 'Resumen colectivo acreditado; el capítulo 03 contiene las fichas detalladas de partidos.');
+}
 
 const memoryDate = (value) => {
   const [year, month, day] = String(value || '').slice(0, 10).split('-');

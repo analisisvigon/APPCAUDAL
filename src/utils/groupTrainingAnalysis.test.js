@@ -12,6 +12,8 @@ assert.equal(result.activityCount, 13); assert.equal(result.libraryCount, 3); as
 assert.equal(result.quality.derived, 8); assert.equal(result.types.find(t => t.key === 'possession_games').minutes, 36);
 assert.equal(result.quality.pendingReview, 10); assert.equal(result.quality.reviewedFree, 0);
 assert.equal(result.microcycles[0].minutes, 240); assert.equal(result.phases[0].key, 'offensive');
+assert.equal(result.microcycleBreakdown[0].types.find(row => row.key === 'possession_games').count, 3);
+assert.equal(result.microcycleBreakdown[0].phases.find(row => row.key === 'offensive').count, 3);
 assert.equal(result.phaseActivityCount, 3); assert.equal(result.phases.reduce((sum, row) => sum + row.count, 0), 3);
 assert.equal(result.momentActivityCount, 3); assert.equal(result.moments.reduce((sum, row) => sum + row.count, 0), 3);
 assert.equal(result.phases.some(row => row.key === 'none'), false);

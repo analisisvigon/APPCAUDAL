@@ -2,6 +2,7 @@ import { resolveSeasonMemoryContexts } from './realModel.js';
 import { loadRealIndividualSnapshot } from './realIndividualData.js';
 import { loadRealPerformanceSnapshot } from './realPerformanceData.js';
 import { SESSION_RETIREMENT_BACKEND_VERIFIED } from '../data/plannedSessionsStore.js';
+import { aggregateGroupTraining } from '../utils/groupTrainingAnalysis.js';
 
 const unwrap = (response, label) => {
   if (response?.error) throw new Error(`No se pudieron leer ${label}.`);
@@ -94,7 +95,7 @@ export async function loadRealSeasonMemorySnapshot(client, context, {
 export async function loadRealTrainingSummary(client, context) {
   const notebook = await loadRealTrainingNotebook(client, context);
   return { status: notebook.status, realizedCount: notebook.realizedCount, minutes: notebook.minutes,
-    microcycles: notebook.microcycles.length, sessions: notebook.sessions, groups: notebook.groups };
+    microcycles: notebook.microcycles.length, sessions: notebook.sessions, groups: notebook.groups, analysis: notebook.analysis };
 }
 
 /**
@@ -118,18 +119,18 @@ export async function loadRealTrainingNotebook(client, context) {
     .select('session_id,realized_at').in('session_id', ids), 'realizaciones de entrenamiento');
   const realizedIds = [...new Set(realizations.map((row) => row.session_id).filter(Boolean))];
   const [slots, items] = await Promise.all([
-    readAll(() => client.from('planned_session_slots').select('session_id,duration_minutes').in('session_id', realizedIds), 'franjas de entrenamiento'),
-    readAll(() => client.from('planned_session_items').select('session_id').in('session_id', realizedIds), 'ejercicios de entrenamiento'),
+    readAll(() => client.from('planned_session_slots').select('id,session_id,duration_minutes,phase').in('session_id', realizedIds), 'franjas de entrenamiento'),
+    readAll(() => client.from('planned_session_items').select('id,session_id,slot_id,kind,activity_minutes,task_snapshot,free_title,statistical_classification').in('session_id', realizedIds), 'ejercicios de entrenamiento'),
   ]);
-  return buildTrainingNotebook({ sessions, realizations, slots, items });
+  return buildTrainingNotebook({ sessions, realizations, slots, items, ctsId: context.id });
 }
 
-export function buildTrainingNotebook({ sessions = [], realizations = [], slots = [], items = [] }) {
+export function buildTrainingNotebook({ sessions = [], realizations = [], slots = [], items = [], ctsId = null }) {
   const realizedById = new Map(realizations.filter((row) => row.session_id).map((row) => [row.session_id, row]));
   const realized = sessions.filter((row) => realizedById.has(row.id)
     && row.planning_state === 'confirmed' && !row.cancelled_at && !row.retired_at)
     .map((row) => ({ ...row, realization: realizedById.get(row.id) }));
-  if (!realized.length) return { status: 'ready', realizedCount: 0, minutes: 0, microcycles: [], sessions: [], groups: [] };
+  if (!realized.length) return { status: 'ready', realizedCount: 0, minutes: 0, microcycles: [], sessions: [], groups: [], analysis: null };
   const minutesBySession = new Map();
   for (const slot of slots) {
     const value = Number(slot.duration_minutes);
@@ -152,6 +153,8 @@ export function buildTrainingNotebook({ sessions = [], realizations = [], slots 
     if (b.key === 'unassigned') return -1;
     return a.sessions[0].session_date.localeCompare(b.sessions[0].session_date) || Number(a.mcNumber) - Number(b.mcNumber);
   });
+  const analysisCtsId = ctsId || sessions.find((row) => row.club_team_season_id)?.club_team_season_id;
+  const analysis = analysisCtsId ? aggregateGroupTraining({ sessions: realized, realizations, slots, items }, analysisCtsId) : null;
   return { status: 'ready', realizedCount: rows.length, minutes: rows.reduce((total, row) => total + row.minutes, 0),
-    microcycles: groups.filter((group) => group.mcNumber != null).map((group) => group.mcNumber), sessions: rows, groups };
+    microcycles: groups.filter((group) => group.mcNumber != null).map((group) => group.mcNumber), sessions: rows, groups, analysis };
 }
