@@ -23,6 +23,8 @@ try {
     'el contenido del ejercicio puede encogerse sin invadir el pie');
   assert.match(printCss, /\.planned-print-exercise-foot[^}]*flex:\s*0 0 auto/,
     'el pie del ejercicio conserva su propia caja');
+  assert.match(adapterSource, /signal/, 'la captura puede cancelarse durante una exportaciÃ³n');
+  assert.match(adapterSource, /beforeDownload/, 'la captura permite revalidar permisos antes de descargar');
   console.log('seasonMemoryTrainingPdf: page count and original-card adapter OK');
 } finally {
   await vite.close();

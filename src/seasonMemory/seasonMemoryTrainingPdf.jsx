@@ -73,8 +73,8 @@ function assertRenderedSessionIdentity(documentNode, session) {
  * React print cards used by Sesiones. The DOM is temporary and is never used
  * as a second persistence or rendering model.
  */
-export async function fillSeasonMemoryTrainingPages({ pdf, sessions = [], context, pageMap, leagueLogoUrl = '' }) {
-  if (!sessions.length) return pdf;
+export async function fillSeasonMemoryTrainingPages({ pdf, sessions = [], context, pageMap, leagueLogoUrl = '', signal, beforeDownload }) {
+  if (!sessions.length) { if (beforeDownload) await beforeDownload(); return pdf; }
   if (typeof document === 'undefined') throw new Error('La exportación de fichas requiere un navegador.');
   if (!pageMap?.get) throw new Error('No se pudo determinar la paginación real de las sesiones.');
   const html2canvasModule = await import('html2canvas');
@@ -86,6 +86,7 @@ export async function fillSeasonMemoryTrainingPages({ pdf, sessions = [], contex
   const root = createRoot(host);
   try {
     for (const session of sessions) {
+      if (signal?.aborted) throw new Error('La exportación de sesiones se canceló.');
       const pages = planPlannedSessionPrintSheets(session.editor?.slots || []);
       flushSync(() => root.render(createElement(PlannedSessionPrintPages, {
         ...session,
@@ -108,6 +109,7 @@ export async function fillSeasonMemoryTrainingPages({ pdf, sessions = [], contex
       const firstPage = pageMap.get(session.id);
       if (!Number.isInteger(firstPage)) throw new Error(`No se pudo localizar la sesión ${session.id} dentro del PDF.`);
       for (let index = 0; index < sheets.length; index += 1) {
+        if (signal?.aborted) throw new Error('La exportación de sesiones se canceló.');
         const sheet = sheets[index];
         const canvas = await html2canvas(sheet, { scale: 1.5, backgroundColor: '#ffffff', useCORS: true, logging: false, foreignObjectRendering: false });
         pdf.setPage(firstPage + index);
@@ -125,6 +127,7 @@ export async function fillSeasonMemoryTrainingPages({ pdf, sessions = [], contex
     root.unmount();
     host.remove();
   }
+  if (beforeDownload) await beforeDownload();
   return pdf;
 }
 

@@ -3,6 +3,7 @@ import { loadRealIndividualSnapshot } from './realIndividualData.js';
 import { loadRealPerformanceSnapshot } from './realPerformanceData.js';
 import { SESSION_RETIREMENT_BACKEND_VERIFIED } from '../data/plannedSessionsStore.js';
 import { aggregateGroupTraining } from '../utils/groupTrainingAnalysis.js';
+import { loadSeasonMemoryPlayers } from './realRosterData.js';
 
 const unwrap = (response, label) => {
   if (response?.error) throw new Error(`No se pudieron leer ${label}.`);
@@ -47,29 +48,34 @@ export async function loadRealSeasonMemorySnapshot(client, context, {
   individualOptions = {},
 } = {}) {
   if (!context?.id || !context?.clubId) throw new Error('CTS no acreditado.');
-  const [matches, catalog, unlinked] = await Promise.all([
+  const [matches, catalog] = await Promise.all([
     readAll(() => client.from('partidos').select(MATCH_COLUMNS)
       .eq('club_team_season_id', context.id).order('date', { ascending: true })
       .order('id', { ascending: true }), 'partidos'),
     readAll(() => client.from('competitions')
       .select('id,club_id,key,name,competition_type,season')
       .or(`club_id.eq.${context.clubId},club_id.is.null`), 'competiciones'),
-    client.from('partidos').select('id', { count: 'exact', head: true })
-      .is('club_team_season_id', null),
   ]);
   const videoSelectionResponse = matches.length
     ? await client.from('season_memory_match_videos').select('id,club_team_season_id,partido_id,reference_url,title,source_kind,source_id,event_minute,video_seconds,included,sort_order').eq('club_team_season_id', context.id).order('sort_order', { ascending: true })
     : { data: [], error: null };
-  if (unlinked.error || !Number.isInteger(unlinked.count)) {
-    throw new Error('No se pudo verificar el número de partidos sin vínculo CTS.');
-  }
   let individual;
   let individualError = null;
   let performance = null;
   let performanceError = null;
   if (includeIndividual) {
     try {
-      individual = await loadRealIndividualSnapshot(client, context, matches, individualOptions);
+      let scopedOptions = individualOptions;
+      if (scopedOptions.seasonRange !== true || !Array.isArray(scopedOptions.allowedPlayerIds)) {
+        try {
+          const roster = await loadSeasonMemoryPlayers(client, context);
+          scopedOptions = { ...scopedOptions, seasonRange: true, allowedPlayerIds: roster.historical.map((player) => player.globalPlayerId) };
+        } catch {
+          // Keep the temporal guard even when an optional roster read fails.
+          scopedOptions = { ...scopedOptions, seasonRange: true };
+        }
+      }
+      individual = await loadRealIndividualSnapshot(client, context, matches, scopedOptions);
     } catch {
       individualError = 'No se pudieron verificar los datos individuales.';
       performanceError = 'No se pudo acreditar el equipo de las respuestas de Rendimiento.';
@@ -83,7 +89,9 @@ export async function loadRealSeasonMemorySnapshot(client, context, {
     }
   }
   const matchIds = new Set(matches.map((row) => row.id));
-  return { matches, catalog, videoSelections: videoSelectionResponse.error ? [] : (videoSelectionResponse.data || []).filter((row) => matchIds.has(row.partido_id)), unlinkedCount: unlinked.count, individual, individualError,
+  // Unlinked matches cannot be attributed safely to the selected CTS. Do not
+  // query or expose a global count that could leak another club's metadata.
+  return { matches, catalog, videoSelections: videoSelectionResponse.error ? [] : (videoSelectionResponse.data || []).filter((row) => matchIds.has(row.partido_id)), unlinkedCount: 0, individual, individualError,
     performance, performanceError };
 }
 
