@@ -1,4 +1,8 @@
 -- SOLO LECTURA. Verificacion posterior de la reparacion puntual.
+-- Resultado esperado de la intervencion ya aplicada:
+-- objetivo 128d28f7-abf7-4782-8a24-7e3275746dc7, fuente
+-- 46a2c376-dbb1-4a3c-ad23-4a2a8a136645. La fuente conserva 25 filas,
+-- pero la comparacion y la reparacion solo consideran las 24 filas activas.
 
 with target as (
   select id from public.planned_training_sessions
@@ -16,6 +20,7 @@ with target as (
   from public.planned_session_player_roster t
   join public.planned_session_player_roster s using (player_id)
   where t.session_id=(select id from target) and s.session_id=(select id from source)
+    and coalesce(t.is_active_for_session,false)
 )
 select count(*) as matches,
        count(*) filter (where target_specific is not null) as target_specific_present,
@@ -27,6 +32,19 @@ select count(*) as matches,
         and count(*) filter (where target_specific = source_specific)=24
         and count(*) filter (where target_natural is not distinct from source_natural)=24) as repair_ok
 from joined;
+
+with source as (
+  select id from public.planned_training_sessions
+  where club_team_season_id='961970c8-0fcf-4c45-94d6-787647619c61'::uuid
+    and session_date='2026-11-29'::date and session_number=2
+)
+select count(*) as source_rows,
+       count(*) filter (where coalesce(r.is_active_for_session,false)) as source_active_rows,
+       count(*) filter (where not coalesce(r.is_active_for_session,false)) as source_inactive_rows,
+       bool_and(r.player_id <> '44b34c0f-fd6c-4281-ba07-759ce64e2280'::uuid
+                or not coalesce(r.is_active_for_session,false)) as hashem_excluded
+from public.planned_session_player_roster r
+where r.session_id=(select id from source);
 
 with target as (
   select id from public.planned_training_sessions

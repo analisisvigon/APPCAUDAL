@@ -1,6 +1,7 @@
 -- REPARACION ADMINISTRATIVA EXCEPCIONAL. NO EJECUTAR SIN REVISION.
--- Actualiza unicamente specific_position_key_snapshot del roster de la sesion 1,
--- usando player_id y la sesion 2 como referencia historica.
+-- Intervencion ya aplicada en produccion sobre la sesion 1 indicada abajo.
+-- La fuente contenia 25 filas: 24 activas y HASHEM inactivo. Solo se usan
+-- las 24 coincidencias activas por player_id.
 -- No usa la Plantilla actual, no modifica la sesion 2 ni otras columnas.
 -- Si una precondicion falla, la transaccion completa se revierte.
 
@@ -26,6 +27,7 @@ declare
   v_natural_equal integer;
   v_target_null integer;
   v_source_specific integer;
+  v_source_inactive integer;
   v_target_realized boolean;
   v_source_realized boolean;
   v_guard_oid oid;
@@ -35,7 +37,8 @@ begin
   where s.club_team_season_id = v_cts
     and s.session_date = '2026-11-26'::date and s.session_number = 1
   for update;
-  if v_target is null or (select count(*) from public.planned_training_sessions s
+  if v_target is null or v_target <> '128d28f7-abf7-4782-8a24-7e3275746dc7'::uuid
+     or (select count(*) from public.planned_training_sessions s
       where s.club_team_season_id=v_cts and s.session_date='2026-11-26'::date
         and s.session_number=1) <> 1 then
     raise exception 'Reparacion abortada: no existe exactamente una sesion 1 objetivo.';
@@ -46,7 +49,8 @@ begin
   where s.club_team_season_id = v_cts
     and s.session_date = '2026-11-29'::date and s.session_number = 2
   for update;
-  if v_source is null or (select count(*) from public.planned_training_sessions s
+  if v_source is null or v_source <> '46a2c376-dbb1-4a3c-ad23-4a2a8a136645'::uuid
+     or (select count(*) from public.planned_training_sessions s
       where s.club_team_season_id=v_cts and s.session_date='2026-11-29'::date
         and s.session_number=2) <> 1 or v_source=v_target then
     raise exception 'Reparacion abortada: no existe exactamente una sesion 2 fuente distinta.';
@@ -64,12 +68,17 @@ begin
     into v_target_count, v_target_unique, v_target_null
   from public.planned_session_player_roster where session_id=v_target;
   select count(*), count(distinct player_id),
-         count(*) filter (where specific_position_key_snapshot is not null)
+         count(*) filter (where specific_position_key_snapshot is not null
+                               and coalesce(is_active_for_session, false))
     into v_source_count, v_source_unique, v_source_specific
   from public.planned_session_player_roster where session_id=v_source;
-  if v_target_count<>24 or v_target_unique<>24 or v_source_count<>24 or v_source_unique<>24
+  select count(*) filter (where not coalesce(is_active_for_session, false))
+    into v_source_inactive
+  from public.planned_session_player_roster where session_id=v_source;
+  if v_target_count<>24 or v_target_unique<>24 or v_source_count<>25 or v_source_unique<>25
+     or v_source_inactive<>1
      or v_target_null<>24 or v_source_specific<>24 then
-    raise exception 'Reparacion abortada: cada roster debe tener exactamente 24 filas unicas y cumplir el estado esperado.';
+    raise exception 'Reparacion abortada: el roster debe tener 24 filas objetivo y 25 filas fuente (24 activas y una inactiva).';
   end if;
 
   select count(*), count(*) filter (
@@ -77,14 +86,23 @@ begin
     into v_matches, v_natural_equal
   from public.planned_session_player_roster target_roster
   join public.planned_session_player_roster source_roster using (player_id)
-  where target_roster.session_id=v_target and source_roster.session_id=v_source;
+  where target_roster.session_id=v_target and source_roster.session_id=v_source
+    and coalesce(target_roster.is_active_for_session, false);
   if v_matches<>24 or v_natural_equal<>24 then
     raise exception 'Reparacion abortada: las coincidencias por player_id o posiciones generales no son exactas.';
+  end if;
+
+  if not exists (select 1 from public.planned_session_player_roster r
+                 where r.session_id=v_source
+                   and r.player_id='44b34c0f-fd6c-4281-ba07-759ce64e2280'::uuid
+                   and not coalesce(r.is_active_for_session, false)) then
+    raise exception 'Reparacion abortada: la unica fila fuente inactiva no es HASHEM.';
   end if;
 
   if exists (
     select 1 from public.planned_session_player_roster source_roster
     where source_roster.session_id=v_source
+      and coalesce(source_roster.is_active_for_session, false)
       and source_roster.specific_position_key_snapshot not in (
         'goalkeeper','sweeper_keeper','right_back','left_back','right_wing_back','left_wing_back',
         'centre_back','right_centre_back','left_centre_back','libero','holding_midfield',
@@ -133,6 +151,7 @@ from public.planned_session_player_roster source_roster
 where target_roster.session_id=(select id from target_session)
   and source_roster.session_id=(select id from source_session)
   and source_roster.player_id=target_roster.player_id
+  and coalesce(target_roster.is_active_for_session, false)
   and target_roster.specific_position_key_snapshot is null;
 
 alter table public.planned_session_player_roster

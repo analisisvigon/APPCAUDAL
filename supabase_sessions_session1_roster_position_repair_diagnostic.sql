@@ -1,5 +1,8 @@
 -- SOLO LECTURA. Diagnostico previo de la reparacion puntual de posiciones.
 -- No modifica sesiones, roster, posiciones ni triggers.
+-- Intervencion aplicada: objetivo 128d28f7-abf7-4782-8a24-7e3275746dc7;
+-- fuente 46a2c376-dbb1-4a3c-ad23-4a2a8a136645. La fuente tiene 25 filas:
+-- 24 activas y HASHEM (44b34c0f-fd6c-4281-ba07-759ce64e2280) inactivo.
 
 with sessions as (
   select s.id, s.club_team_season_id, s.session_date, s.session_number,
@@ -37,6 +40,7 @@ with target as (
          t.player_shirt_name_snapshot,
          t.is_active_for_session
   from target_roster t join source_roster s using (player_id)
+  where t.is_active_for_session
 )
 select *,
   case
@@ -61,13 +65,16 @@ select
   (select count(distinct player_id) from public.planned_session_player_roster where session_id=(select id from target)) as target_unique_players,
   (select count(*) from public.planned_session_player_roster where session_id=(select id from source)) as source_rows,
   (select count(distinct player_id) from public.planned_session_player_roster where session_id=(select id from source)) as source_unique_players,
+  (select count(*) from public.planned_session_player_roster where session_id=(select id from source) and coalesce(is_active_for_session,false)) as source_active_players,
+  (select count(*) from public.planned_session_player_roster where session_id=(select id from source) and not coalesce(is_active_for_session,false)) as source_inactive_players,
   (select count(*) from public.planned_session_player_roster t join public.planned_session_player_roster s using (player_id)
     where t.session_id=(select id from target) and s.session_id=(select id from source)) as exact_player_matches,
   (select count(*) from public.planned_session_player_roster t join public.planned_session_player_roster s using (player_id)
     where t.session_id=(select id from target) and s.session_id=(select id from source)
       and t.position_key_snapshot is not distinct from s.position_key_snapshot) as natural_positions_equal,
   (select count(*) from public.planned_session_player_roster where session_id=(select id from target) and specific_position_key_snapshot is null) as target_specific_null,
-  (select count(*) from public.planned_session_player_roster where session_id=(select id from source) and specific_position_key_snapshot is not null) as source_specific_present;
+  (select count(*) from public.planned_session_player_roster where session_id=(select id from source) and specific_position_key_snapshot is not null) as source_specific_present,
+  (select count(*) from public.planned_session_player_roster where session_id=(select id from source) and coalesce(is_active_for_session,false) and specific_position_key_snapshot is not null) as source_active_specific_present;
 
 select tgname, tgenabled, pg_get_triggerdef(oid) as trigger_definition,
        pg_get_functiondef(tgfoid) as guard_definition

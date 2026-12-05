@@ -1,6 +1,8 @@
 -- REVERSA SEGURA. SOLO EJECUTAR TRAS REVISAR LA SALIDA DE LA REPARACION.
 -- Completar repair_map con las 24 parejas player_id/posicion guardadas.
 -- Solo revierte filas cuyo valor actual coincide exactamente con esa salida.
+-- La fuente original tenia 25 filas; HASHEM
+-- (44b34c0f-fd6c-4281-ba07-759ce64e2280) queda fuera del mapa.
 
 begin;
 set local lock_timeout='5s';
@@ -33,8 +35,13 @@ begin
       and t.tgname='planned_session_player_roster_guard'
       and not t.tgisinternal and t.tgenabled='O')
     into v_trigger_enabled;
-  if v_target is null or v_count<>24 or not v_trigger_enabled then
+  if v_target is null or v_target <> '128d28f7-abf7-4782-8a24-7e3275746dc7'::uuid
+     or v_count<>24 or not v_trigger_enabled then
     raise exception 'Reversion abortada: se requieren 24 filas y la guardia debe estar activa.';
+  end if;
+  if exists (select 1 from repair_map
+             where player_id='44b34c0f-fd6c-4281-ba07-759ce64e2280'::uuid) then
+    raise exception 'Reversion abortada: HASHEM no pertenece al conjunto reparado.';
   end if;
   if exists (
     select 1 from repair_map m
