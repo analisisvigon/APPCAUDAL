@@ -60,6 +60,31 @@ export const normalizeDistribution = (row) => row ? {
   space_zones: row.space_zones || [],
 } : emptyDistribution();
 
+// Legacy rows can have a partial board while the editable session already
+// contains a reconciled in-memory distribution. Do not let an empty baseline
+// hide that board in the read-only print document.
+export const selectPrintableDistribution = (current, printedSpace = null, printedPlayers = null) => {
+  const live = normalizeDistribution(current);
+  const savedSpace = normalizeDistribution(printedSpace);
+  const savedPlayers = normalizeDistribution(printedPlayers);
+  const mergeRows = (liveRows, savedRows, key) => {
+    if (!savedRows.length) return liveRows;
+    if (!liveRows.length) return savedRows;
+    const savedByKey = new Map(savedRows.map((row) => [row[key], row]));
+    const liveKeys = new Set(liveRows.map((row) => row[key]));
+    return [...liveRows.map((row) => savedByKey.get(row[key]) || row),
+      ...savedRows.filter((row) => !liveKeys.has(row[key]))];
+  };
+  return {
+    ...live,
+    formation_key: savedPlayers.formation_key || live.formation_key,
+    specific_positions_snapshot: savedPlayers.specific_positions_snapshot.length
+      ? savedPlayers.specific_positions_snapshot : live.specific_positions_snapshot,
+    player_layout: mergeRows(live.player_layout, savedPlayers.player_layout, 'player_id'),
+    space_zones: mergeRows(live.space_zones, savedSpace.space_zones, 'slot_id'),
+  };
+};
+
 // RPC 05 admite zonas sin plantilla, pero exige plantilla congelada para guardar un sistema.
 export const distributionForSave = (distribution, roster = []) => roster.length
   ? distribution : { ...distribution, formation_key: null, player_layout: [] };

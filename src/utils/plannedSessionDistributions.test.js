@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {
   autoPlayerLayout, distributionPayloadKey, emptyDistribution, layoutPlayerBoardCards, movePlayerBoardLayout, normalizeDistribution,
   overlappingZonePairs, playerCompactLabels, reconcilePlayerLayoutWithRoster, reconcileSpaceZones, SESSION_SYSTEMS,
-  resolvePlayerBoardDrop, specificPositionMap, validateDistribution, distributionForSave,
+  resolvePlayerBoardDrop, specificPositionMap, validateDistribution, distributionForSave, selectPrintableDistribution,
 } from './plannedSessionDistributions.js';
 import { loadPlannedDistribution, loadPlannedSpecificPositions,
   savePlannedDistribution, savePlannedSessionValue } from '../data/plannedSessionsStore.js';
@@ -28,6 +28,20 @@ const reopened = applySessionBoardSeed(savedZonesOnly, savedZonesOnly, defaults,
 assert.equal(reopened.formation_key, '4-3-3', 'el seed se conserva al reabrir sin jugadores');
 assert.deepEqual(reopened.space_zones, savedZonesOnly.space_zones, 'las zonas particulares se conservan');
 assert.deepEqual(reopened.player_layout, [], 'el esquema vacío no inventa jugadores');
+const liveBoard = { ...emptyDistribution(), formation_key: '4-4-2',
+  player_layout: [{ player_id: 'p1', placement: 'auto', x: 50, y: 50 }],
+  space_zones: [{ slot_id: 'slot-1', x: 10, y: 10, w: 30, h: 20, color: 'blue' }] };
+const printableBoard = selectPrintableDistribution(liveBoard, emptyDistribution(), emptyDistribution());
+assert.equal(printableBoard.space_zones.length, 1,
+  'una fila base vacía no oculta las zonas reconciliadas de la sesión');
+assert.equal(printableBoard.player_layout.length, 1,
+  'una fila base vacía no oculta la distribución de jugadores de la sesión');
+const partialPrintable = selectPrintableDistribution({ ...liveBoard,
+  space_zones: [...liveBoard.space_zones,
+    { slot_id: 'slot-2', x: 50, y: 10, w: 30, h: 20, color: 'red' }] },
+  { ...emptyDistribution(), space_zones: [liveBoard.space_zones[0]] }, emptyDistribution());
+assert.deepEqual(partialPrintable.space_zones.map((zone) => zone.slot_id), ['slot-1', 'slot-2'],
+  'una fila base parcial conserva sus posiciones y completa solo las zonas ausentes');
 assert.equal(applySessionBoardSeed(savedZonesOnly, savedZonesOnly, defaults,
   [{ player_id: 'p1' }], new Map(), autoPlayerLayout).formation_key, null,
 'un sistema retirado de una sesión con plantilla no se recupera del seed');

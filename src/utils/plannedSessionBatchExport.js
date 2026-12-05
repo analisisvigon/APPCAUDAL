@@ -10,7 +10,7 @@ import {
 } from '../data/plannedSessionsStore.js';
 import { hydratePlannedEditor } from './plannedSessions.js';
 import { BOARD_V11_ENABLED, normalizeExerciseDimensions } from './plannedSessionFieldScale.js';
-import { emptyDistribution, normalizeDistribution, specificPositionMap, rosterSnapshotPositions } from './plannedSessionDistributions.js';
+import { emptyDistribution, normalizeDistribution, reconcileSpaceZones, specificPositionMap, rosterSnapshotPositions } from './plannedSessionDistributions.js';
 import { readPlannedSessionValue } from './plannedSessionValue.js';
 import { assertHistoricalImagesReady, loadSessionActivityImages } from './plannedSessionActivityImages.js';
 
@@ -53,7 +53,14 @@ export const loadPlannedSessionPrintData = async (client, row, clubTeamSeasonId,
     editor.slots.flatMap((slot) => slot.items)
       .filter((item) => item.kind === 'library_task' && !item.snapshot?.historic_images)
       .map((item) => item.sourceTaskId), snapshotMediaByTask);
-  const distribution = distributionRow ? normalizeDistribution(distributionRow) : emptyDistribution();
+  // Match the editor's non-persistent reconciliation for legacy rows (or
+  // sessions without a distribution row) that do not yet contain a complete
+  // zone array. This only affects presentation.
+  const savedDistribution = distributionRow ? normalizeDistribution(distributionRow) : emptyDistribution();
+  const distribution = {
+    ...savedDistribution,
+    space_zones: reconcileSpaceZones(savedDistribution.space_zones, editor.slots),
+  };
   const positions = distribution.specific_positions_snapshot.length
     ? distribution.specific_positions_snapshot
     : rosterSnapshotPositions(players.roster);

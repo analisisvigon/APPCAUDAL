@@ -101,6 +101,9 @@ assert.equal(printed.availability['player-id'].status, 'adapted');
 assert.deepEqual(printed.fieldDimensions, { length_m: 105, width_m: 68 });
 assert.equal(printed.sessionValue, '8.5');
 assert.equal(printed.positionById.has('player-id'), false, 'un perfil actual no rellena una posición histórica ausente');
+assert.equal(printed.distribution.space_zones.length, 1,
+  'la exportación reconstruye una zona de una sesión legacy sin cambiar Supabase');
+assert.equal(printed.distribution.space_zones[0].slot_id, 'slot-id');
 await assert.rejects(loadPlannedSessionPrintData(detailClient,
   { id: 'first', session_date: '2026-10-21' }, 'cts-a', false), /no coinciden/,
   'si cambia la fecha durante la preparación no se imprime un lote obsoleto');

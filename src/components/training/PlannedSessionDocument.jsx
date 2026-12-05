@@ -20,6 +20,7 @@ import PlannedSessionActivityImageGrid from './PlannedSessionActivityImageGrid';
 import { assertHistoricalImagesReady } from '../../utils/plannedSessionActivityImages.js';
 import { SessionPlayerDistribution, SessionSpaceDistribution } from './PlannedSessionDistributionBoards';
 import { sessionPlayerCounts } from '../../utils/plannedSessionPlayers';
+import { selectPrintableDistribution } from '../../utils/plannedSessionDistributions';
 import { OWN_CLUB_IDENTITY, getOwnClubDisplayName } from '../../constants/clubIdentity';
 import './plannedSessionDocument.css';
 
@@ -456,6 +457,9 @@ export default function PlannedSessionDocument({ editor, selected, canEdit, busy
 
   const boardLocation = editor.slots.flatMap((slot) => slot.items.map((item) => ({ slotId: slot.id, item })))
     .find(({ item }) => item.id === boardTaskId);
+  const printableDistribution = selectPrintableDistribution(
+    distribution, printedSpaceDistribution, printedPlayerDistribution,
+  );
 
   return <div className="planned-document" data-planned-session-document>
     <div className="planned-document-toolbar" aria-label="Vista de hojas">
@@ -619,10 +623,10 @@ export default function PlannedSessionDocument({ editor, selected, canEdit, busy
       mcNumber={printedMcNumber}
       leagueLogoUrl={leagueLogoUrl} sessionValue={printedSessionValue}
       roster={frozen ? roster : []} guests={guests} availability={availability}
-      distribution={printedSpaceDistribution || distribution}
+      distribution={printableDistribution}
       fieldDimensions={boardV11Enabled ? printedFieldDimensions : null}
       exerciseDimensions={exerciseDimensionsSupported ? printedExerciseDimensions : {}}
-      playerDistribution={printedPlayerDistribution}
+      playerDistribution={printableDistribution}
       positionById={positionById} />
     {boardLocation?.item.kind === 'library_task' ? <div className="planned-board-dialog-backdrop">
       <div className="planned-board-dialog" role="dialog" aria-modal="true" aria-label="Editar pizarra de la copia">
