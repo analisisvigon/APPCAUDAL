@@ -39,7 +39,7 @@ const addContainedImage = (pdf, dataUrl, x, y, width, height) => {
     const imageWidth = properties.width * scale;
     const imageHeight = properties.height * scale;
     const format = dataUrl.startsWith('data:image/png') ? 'PNG' : 'JPEG';
-    pdf.addImage(dataUrl, format, x + (width - imageWidth) / 2, y + (height - imageHeight) / 2, imageWidth, imageHeight, undefined, 'FAST');
+    pdf.addImage(dataUrl, format, x + (width - imageWidth) / 2, y + (height - imageHeight) / 2, imageWidth, imageHeight, undefined, 'SLOW');
   } catch { /* marcador neutro cuando la imagen no es utilizable */ }
 };
 const safeUrl = (value) => { try { const url = new URL(String(value || '')); return url.protocol === 'https:' ? url.toString() : null; } catch { return null; } };
@@ -381,6 +381,90 @@ function addPlayerV2(pdf, context, player, index, total, trainingRows = [], imag
   addFooter(pdf, context);
 }
 
+// Reemplazo de maquetacion del indice: filas mas visibles y mejor uso vertical.
+function addIndexV2(pdf, sections, context) {
+  addHeader(pdf, 'Indice general');
+  text(pdf, 'INDICE', M, 43, { size: 24, bold: true, color: C.dark });
+  text(pdf, `${context?.displayName || 'Equipo'} · ${context?.seasonLabel || ''}`, M, 54, { size: 9, color: C.muted });
+  let y = 72;
+  sections.forEach((section, index) => {
+    rect(pdf, M, y - 9, 182, 13, index % 2 ? C.paper : C.soft, 2);
+    text(pdf, section.number || '—', M + 5, y, { size: 11, bold: true, color: C.muted });
+    text(pdf, section.title, M + 24, y, { size: 10, bold: true });
+    text(pdf, String(section.page), 191, y, { size: 10, bold: true, color: [37, 99, 235], align: 'right' });
+    pdf.link(M, y - 9, 182, 13, { pageNumber: section.page });
+    y += 17;
+  });
+  addFooter(pdf, context);
+}
+
+// Render institucional con el escudo sin compresion rapida, que producia
+// bordes blandos al ampliar la portada y las aperturas de capitulo.
+function addCoverV2(pdf, context, crestDataUrl) {
+  const { width, height } = PAGE.portrait; const accent = themeAccent(context);
+  rect(pdf, 0, 0, width, height, C.dark); rect(pdf, 0, 0, 5, height, accent);
+  text(pdf, 'NEXO CLUB', M, 28, { size: 13, bold: true, color: C.paper });
+  if (crestDataUrl) { try { const p = pdf.getImageProperties(crestDataUrl); const ratio = Math.min(72 / p.width, 72 / p.height); const format = crestDataUrl.startsWith('data:image/png') ? 'PNG' : 'JPEG'; pdf.addImage(crestDataUrl, format, 105 - p.width * ratio / 2, 55, p.width * ratio, p.height * ratio, undefined, 'SLOW'); } catch { /* el documento sigue siendo valido sin escudo */ } }
+  else rect(pdf, 73, 58, 64, 64, [55, 65, 81], 5);
+  text(pdf, 'MEMORIA DE TEMPORADA', M, 164, { size: 24, bold: true, color: C.paper }); text(pdf, context?.displayName || context?.teamName || 'Equipo', M, 184, { size: 14, bold: true, color: C.paper }); text(pdf, context?.seasonLabel || 'Temporada no seleccionada', M, 196, { size: 10, color: [203, 213, 225] }); text(pdf, 'Documentacion deportiva · NEXO CLUB', M, 272, { size: 7, color: [203, 213, 225] });
+}
+
+function addChapterCoverV2(pdf, context, number, title, description) {
+  newPage(pdf, title); const accent = themeAccent(context); const crest = context?.crestDataUrl || pdf.__seasonMemoryCrest;
+  rect(pdf, 0, 23, 210, 274, C.dark); rect(pdf, 0, 23, 5, 274, accent);
+  if (crest) { try { const p = pdf.getImageProperties(crest); const ratio = Math.min(28 / p.width, 28 / p.height); const format = crest.startsWith('data:image/png') ? 'PNG' : 'JPEG'; pdf.addImage(crest, format, 168, 37, p.width * ratio, p.height * ratio, undefined, 'SLOW'); } catch { /* recurso opcional */ } }
+  text(pdf, number, M, 150, { size: 64, bold: true, color: [75, 85, 99] }); text(pdf, title.toUpperCase(), M, 190, { size: 22, bold: true, color: C.paper }); wrap(pdf, description, M, 202, 175, { size: 9, color: [203, 213, 225], leading: 5 }); text(pdf, visibleScope(context), M, 266, { size: 8, color: [203, 213, 225] });
+}
+
+// Ficha individual equilibrada: elimina la linea de pertenencia (redundante
+// en este capitulo) y libera espacio para los resumenes sin inventar datos.
+function addPlayerV2Compact(pdf, context, player, index, total, trainingRows = [], images = {}) {
+  newPage(pdf, `02 · Jugadores · ${index + 1}/${total}`);
+  addContainedImage(pdf, images[player.globalPlayerId], 163, 31, 32, 32);
+  text(pdf, player.shirtName || player.name, M, 43, { size: 20, bold: true });
+  text(pdf, `${player.number ? `Dorsal ${player.number}` : 'Dorsal no indicado'} · ${player.ageYears == null ? 'Edad no indicada' : `${player.ageYears} años`} · ${player.specificPositionLabel || 'Posición no indicada'} · ${player.foot || 'Pie no indicado'}`, M, 53, { size: 8, color: C.muted });
+  text(pdf, `${context?.displayName || context?.teamName || 'Equipo'} · ${context?.seasonLabel || 'Temporada'}`, M, 60, { size: 7, color: C.muted });
+  const training = summarizeSeasonMemoryTraining(trainingRows, player); const hasTraining = training.total > 0;
+  const states = [['Completos', training.counts.available, [37, 99, 235]], ['Adaptados', training.counts.adapted, [245, 158, 11]], ['Ausentes', training.counts.absent, [239, 68, 68]], ['Lesionados', training.counts.injured, [190, 24, 93]], ['Primer equipo', training.counts.first_team, [124, 58, 237]]];
+  text(pdf, 'ENTRENAMIENTOS REALIZADOS', M, 76, { size: 7, bold: true, color: C.muted });
+  const trainingTotal = training.total; let barX = M; states.forEach(([, count, color]) => { if (!count || !trainingTotal) return; const width = 182 * count / trainingTotal; rect(pdf, barX, 81, width, 7, color, 1); barX += width; });
+  states.forEach(([label, count, color], stateIndex) => { const x = M + (stateIndex % 3) * 61; const y = 95 + Math.floor(stateIndex / 3) * 7; pdf.setFillColor(...color); pdf.roundedRect(x, y - 3.5, 3, 3, .5, .5, 'F'); text(pdf, `${label} ${hasTraining ? count : '—'}`, x + 5, y, { size: 5.3, color: C.muted }); });
+  const trainingRowsPdf = [['Sesiones computables', hasTraining ? training.total : '—'], ['Participadas', hasTraining ? training.participated : '—'], ['Participación', formatSeasonMemoryPercentage(hasTraining ? training.participationPercentage : null)], ['Adaptadas', hasTraining ? training.counts.adapted : '—'], ['Ausencias', hasTraining ? training.counts.absent : '—'], ['Lesiones', hasTraining ? training.counts.injured : '—']];
+  trainingRowsPdf.forEach(([label, value], rowIndex) => { const x = M + (rowIndex % 2) * 91; const y = 110 + Math.floor(rowIndex / 2) * 16; rect(pdf, x, y, 85, 12, C.soft, 2); text(pdf, label, x + 4, y + 5, { size: 5.7, color: C.muted }); text(pdf, value, x + 81, y + 9, { size: 8, bold: true, align: 'right' }); });
+  const competition = player.competition;
+  if (!competition?.played) { text(pdf, 'COMPETICIÓN', M, 168, { size: 7, bold: true, color: C.muted }); text(pdf, 'Sin partidos disputados acreditados en este equipo y temporada.', M, 177, { size: 7, color: C.muted }); }
+  else { text(pdf, 'COMPETICIÓN ACREDITADA', M, 168, { size: 7, bold: true, color: C.muted }); [['Partidos', competition.played], ['Minutos', competition.minutes?.value ?? '—'], ['Titularidades', competition.starts?.value ?? '—'], ['Suplente', competition.bench?.value ?? '—'], ['Goles', competition.goals?.value ?? '—'], ['Asistencias', competition.assists?.value ?? '—'], ['Amarillas', competition.yellow?.value ?? '—'], ['Rojas', competition.red?.value ?? '—']].forEach(([label, value], rowIndex) => { const x = M + (rowIndex % 4) * 45.5; const y = 174 + Math.floor(rowIndex / 4) * 16; rect(pdf, x, y, 42.5, 12, C.soft, 2); text(pdf, label, x + 3, y + 5, { size: 5, color: C.muted }); text(pdf, value, x + 39, y + 9, { size: 7.5, bold: true, align: 'right' }); }); }
+  addFooter(pdf, context);
+}
+
+// Composicion compacta del capitulo 05: evita paginas casi vacias cuando no
+// existen partidos y mantiene las clasificaciones en bloques de dos columnas.
+function addGroupChapterV2(pdf, context, training, model) {
+  addChapterCoverV2(pdf, context, '05', 'Analisis grupal', 'Informe metodologico y competitivo de los registros acreditados.');
+  const analysis = training?.analysis; let state = beginGroupPage(pdf, context, '05.1 · Entrenamientos');
+  if (!analysis) { text(pdf, 'Analisis de entrenamientos no disponible.', M, state.cursor, { size: 8, color: C.muted }); addFooter(pdf, context); return; }
+  pdf.__groupActivityCount = analysis.activityCount;
+  state = addGroupMetricsCompact(pdf, context, state, analysis, training);
+  state = addEvolutionCompact(pdf, state, training?.sessions);
+  const microRows = analysis.microcycles || [];
+  if (microRows.length) {
+    state = groupNeed(pdf, context, state, Math.min(42, 14 + microRows.length * 8), '05.1 · Entrenamientos');
+    text(pdf, 'Resumen por microciclo', M, state.cursor + 6, { size: 7, bold: true });
+    microRows.slice(0, 5).forEach((row, index) => { const y = state.cursor + 13 + index * 8; text(pdf, row.label, M, y, { size: 5.3, bold: true }); text(pdf, `${memoryDate(row.from) || '—'} – ${memoryDate(row.to) || '—'} · ${plural(row.sessions, 'sesion', 'sesiones')} · ${row.count} tareas`, M + 35, y, { size: 5, color: C.muted, maxWidth: 130 }); text(pdf, formatTrainingDuration(row.minutes), 196, y, { size: 5.2, bold: true, align: 'right' }); });
+    state.cursor += 17 + Math.min(5, microRows.length) * 8;
+  }
+  const typeDenominator = (analysis.types || []).reduce((sum, row) => sum + row.count, 0);
+  state = groupNeed(pdf, context, state, 55, '05.1 · Entrenamientos');
+  text(pdf, 'Distribucion metodologica', M, state.cursor + 6, { size: 8, bold: true }); state.cursor += 9;
+  state = addDistributionCompact(pdf, context, state, 'Tipologias de tareas', analysis.types, typeDenominator, analysis.activityCount, 2);
+  state = addDistributionCompact(pdf, context, state, 'Fases del juego', analysis.phases, analysis.phaseActivityCount, analysis.activityCount, 2);
+  state = addDistributionCompact(pdf, context, state, 'Momentos del juego', analysis.moments, analysis.momentActivityCount, analysis.activityCount, 2);
+  const quality = analysis.quality || {}; state = groupNeed(pdf, context, state, 28, '05.1 · Entrenamientos');
+  rect(pdf, M, state.cursor, 182, 20, C.soft, 2); text(pdf, 'Calidad del registro', M + 5, state.cursor + 7, { size: 6.5, bold: true, color: C.muted }); text(pdf, `Sin tipologia ${quality.missingType || 0} · Sin fase ${quality.missingPhase || 0} · Sin momento ${quality.missingMoment || 0} · Minutos indeterminados ${quality.indeterminate || 0}`, M + 5, state.cursor + 15, { size: 5.1, color: C.muted, maxWidth: 172 }); state.cursor += 26;
+  const totals = model?.totals; state = groupNeed(pdf, context, state, 24, '05.2 · Competicion'); rect(pdf, M, state.cursor, 182, 20, totals?.played ? C.soft : [249, 250, 251], 2); text(pdf, '05.2 · Competicion', M + 5, state.cursor + 7, { size: 6.5, bold: true, color: C.muted }); const competitionLabel = totals?.played ? `${totals.played} partidos · ${totals.wins} V · ${totals.draws} E · ${totals.losses} D` : 'Sin partidos acreditados'; text(pdf, competitionLabel, M + 5, state.cursor + 15, { size: 5.5, color: C.muted });
+  addFooter(pdf, context);
+}
+
 export function composeSeasonMemoryPdf({ context, rosterData, training, model, crestDataUrl, playerImages = {}, trainingCards = null }) {
   if (!context?.id) throw new Error('CTS no acreditado para exportar la Memoria.');
   const documentContext = { ...context, crestDataUrl };
@@ -388,16 +472,16 @@ export function composeSeasonMemoryPdf({ context, rosterData, training, model, c
   const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
   Object.defineProperty(pdf, '__seasonMemoryCrest', { value: crestDataUrl, enumerable: false, configurable: true });
   pdf.setProperties({ title: `Memoria de temporada · ${context.displayName || context.teamName} · ${context.seasonLabel}`, subject: 'Memoria de temporada NEXO CLUB', author: 'NEXO CLUB' });
-  addCover(pdf, documentContext, crestDataUrl);
+  addCoverV2(pdf, documentContext, crestDataUrl);
   const indexPage = pdf.getNumberOfPages() + 1; newPage(pdf, 'Índice general');
   const sections = [{ number: '', title: 'Resumen de temporada', page: 0 }, { number: '01', title: 'Plantilla', page: 0 }, { number: '02', title: 'Jugadores', page: 0 }, { number: '03', title: 'Competiciones', page: 0 }, { number: '04', title: 'Sesiones de entrenamiento', page: 0 }, { number: '05', title: 'Análisis grupal', page: 0 }];
   sections[0].page = pdf.getNumberOfPages() + 1; addSummary(pdf, documentContext, rosterData, training, model);
-  sections[1].page = pdf.getNumberOfPages() + 1; addChapterCover(pdf, context, '01', 'Plantilla', 'Composición e identidad del equipo.'); addRosterV2(pdf, context, orderedRoster, playerImages, crestDataUrl);
-  sections[2].page = pdf.getNumberOfPages() + 1; addChapterCover(pdf, context, '02', 'Jugadores', 'Seguimiento y participación individual.'); orderedRoster.historical.forEach((player, index, all) => addPlayerV2(pdf, context, player, index, all.length, orderedRoster.trainingRows || [], playerImages));
+  sections[1].page = pdf.getNumberOfPages() + 1; addChapterCoverV2(pdf, context, '01', 'Plantilla', 'Composición e identidad del equipo.'); addRosterV2(pdf, context, orderedRoster, playerImages, crestDataUrl);
+  sections[2].page = pdf.getNumberOfPages() + 1; addChapterCoverV2(pdf, context, '02', 'Jugadores', 'Seguimiento y participación individual.'); orderedRoster.historical.forEach((player, index, all) => addPlayerV2Compact(pdf, context, player, index, all.length, orderedRoster.trainingRows || [], playerImages));
   sections[3].page = pdf.getNumberOfPages() + 1; addCompetitionChapterV2(pdf, documentContext, model);
   sections[4].page = pdf.getNumberOfPages() + 1; addTrainingChapter(pdf, documentContext, training, trainingCards);
-  sections[5].page = pdf.getNumberOfPages() + 1; addGroupChapter(pdf, documentContext, training, model);
-  pdf.setPage(indexPage); addIndex(pdf, sections, documentContext);
+  sections[5].page = pdf.getNumberOfPages() + 1; addGroupChapterV2(pdf, documentContext, training, model);
+  pdf.setPage(indexPage); addIndexV2(pdf, sections, documentContext);
   const individualRowsByGlobal = new Map((model?.individual?.rows || []).filter((row) => row.globalPlayerId).map((row) => [row.globalPlayerId, row]));
   orderedRoster.historical.forEach((player, index) => addPlayerPositionMap(pdf, individualRowsByGlobal.get(player.globalPlayerId)?.positionUsage, sections[2].page + 1 + index));
   if (!trainingCards) addSeasonMemoryPageNumbers(pdf);
@@ -414,19 +498,19 @@ export function composeSeasonMemoryPdfSelected({ context, rosterData, training, 
   const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
   Object.defineProperty(pdf, '__seasonMemoryCrest', { value: crestDataUrl, enumerable: false, configurable: true });
   pdf.setProperties({ title: `Memoria de temporada · ${context.displayName || context.teamName} · ${context.seasonLabel}`, subject: 'Memoria de temporada NEXO CLUB', author: 'NEXO CLUB' });
-  if (includeCover) addCover(pdf, documentContext, crestDataUrl); else pdf.deletePage(1);
+  if (includeCover) addCoverV2(pdf, documentContext, crestDataUrl); else pdf.deletePage(1);
   const definitions = [['summary', '', 'Resumen de temporada'], ['roster', '01', 'Plantilla'], ['players', '02', 'Jugadores'], ['competitions', '03', 'Competiciones'], ['sessions', '04', 'Sesiones de entrenamiento'], ['group', '05', 'Análisis grupal']];
   const sections = definitions.filter(([key]) => selected.has(key)).map(([, number, title]) => ({ number, title, page: 0 }));
   const pageFor = (key) => sections.find((section) => section.number === definitions.find(([candidate]) => candidate === key)?.[1]);
   const indexPage = includeIndex ? pdf.getNumberOfPages() + 1 : null;
   if (includeIndex) newPage(pdf, 'Índice general');
   if (selected.has('summary')) { const section = pageFor('summary'); section.page = pdf.getNumberOfPages() + 1; addSummary(pdf, documentContext, rosterData, training, model); }
-  if (selected.has('roster')) { const section = pageFor('roster'); section.page = pdf.getNumberOfPages() + 1; addChapterCover(pdf, context, '01', 'Plantilla', 'Composición e identidad del equipo.'); addRosterV2(pdf, context, orderedRoster, playerImages, crestDataUrl); }
-  if (selected.has('players')) { const section = pageFor('players'); section.page = pdf.getNumberOfPages() + 1; addChapterCover(pdf, context, '02', 'Jugadores', 'Seguimiento y participación individual.'); orderedRoster.historical.forEach((player, index, all) => addPlayerV2(pdf, context, player, index, all.length, orderedRoster.trainingRows || [], playerImages)); }
+  if (selected.has('roster')) { const section = pageFor('roster'); section.page = pdf.getNumberOfPages() + 1; addChapterCoverV2(pdf, context, '01', 'Plantilla', 'Composición e identidad del equipo.'); addRosterV2(pdf, context, orderedRoster, playerImages, crestDataUrl); }
+  if (selected.has('players')) { const section = pageFor('players'); section.page = pdf.getNumberOfPages() + 1; addChapterCoverV2(pdf, context, '02', 'Jugadores', 'Seguimiento y participación individual.'); orderedRoster.historical.forEach((player, index, all) => addPlayerV2Compact(pdf, context, player, index, all.length, orderedRoster.trainingRows || [], playerImages)); }
   if (selected.has('competitions')) { const section = pageFor('competitions'); section.page = pdf.getNumberOfPages() + 1; addCompetitionChapterV2(pdf, documentContext, model); }
   if (selected.has('sessions')) { const section = pageFor('sessions'); section.page = pdf.getNumberOfPages() + 1; addTrainingChapter(pdf, documentContext, training, trainingCards); }
-  if (selected.has('group')) { const section = pageFor('group'); section.page = pdf.getNumberOfPages() + 1; addGroupChapter(pdf, documentContext, training, model); }
-  if (includeIndex) { pdf.setPage(indexPage); addIndex(pdf, sections, documentContext); }
+  if (selected.has('group')) { const section = pageFor('group'); section.page = pdf.getNumberOfPages() + 1; addGroupChapterV2(pdf, documentContext, training, model); }
+  if (includeIndex) { pdf.setPage(indexPage); addIndexV2(pdf, sections, documentContext); }
   const individualRowsByGlobal = new Map((model?.individual?.rows || []).filter((row) => row.globalPlayerId).map((row) => [row.globalPlayerId, row]));
   if (selected.has('players')) { const section = pageFor('players'); orderedRoster.historical.forEach((player, index) => addPlayerPositionMap(pdf, individualRowsByGlobal.get(player.globalPlayerId)?.positionUsage, section.page + 1 + index)); }
   return pdf;
