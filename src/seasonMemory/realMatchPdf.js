@@ -124,7 +124,7 @@ function detailRows(card) {
   card.notes.forEach((item) => rows.push({ kind: 'note', label: item }));
   return rows;
 }
-function renderDetails(pdf, card, startY) {
+function renderDetails(pdf, card, startY, options = {}) {
   const rows = detailRows(card);
   const expanded = rows.flatMap((row) => {
     pdf.setFont('helvetica', 'normal');
@@ -147,10 +147,8 @@ function renderDetails(pdf, card, startY) {
     const rowHeight = Math.max(6.2, parts.length * 4 + 2.2);
     const height = rowHeight + (row.kind !== lastKind ? 7 : 0);
     if (y + height > 268) {
-      pdf.addPage();
-      overflow++;
-      y = header(pdf, card, true);
-      lastKind = '';
+      if (options.singlePage) throw new Error(`El partido ${card.match.id} no cabe completo en una página A4 vertical.`);
+      pdf.addPage(); overflow++; y = header(pdf, card, true); lastKind = '';
     }
     if (row.kind !== lastKind) {
       const label = { event: 'Cronología destacada', quick: 'Acciones frecuentes · totales',
@@ -177,7 +175,7 @@ function renderDetails(pdf, card, startY) {
   });
   return overflow;
 }
-export function renderRealMatchCards(pdf, competition, cards, sections, crestDataUrl, rivalCrests = {}) {
+export function renderRealMatchCards(pdf, competition, cards, sections, crestDataUrl, rivalCrests = {}, options = {}) {
   const selected = cards.filter((card) => card.match.competition.id === competition.id);
   selected.forEach((card) => {
     pdf.addPage();
@@ -189,6 +187,6 @@ export function renderRealMatchCards(pdf, competition, cards, sections, crestDat
     crest(pdf, crestDataUrl, card.match.isHome ? M + 7 : W - M - 32, 40, 24, 25);
     crest(pdf, rivalCrests[card.opponentCrest], card.match.isHome ? W - M - 32 : M + 7, 40, 24, 25);
     const y = lineups(pdf, card, 101);
-    renderDetails(pdf, card, y);
+    renderDetails(pdf, card, y, options);
   });
 }
