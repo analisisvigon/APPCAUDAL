@@ -65,7 +65,8 @@ const detailRows = {
   planned_session_items: [{ id: 'item-id', slot_id: 'slot-id', session_id: 'first', kind: 'library_task',
     source_task_uuid_snapshot: 'task-id', task_snapshot: snapshot, sort_order: 1 }],
   planned_session_player_roster: [{ session_id: 'first', player_id: 'player-id',
-    player_name_snapshot: 'Jugador histórico', position_key_snapshot: 'defender' }],
+    player_name_snapshot: 'Jugador histórico', position_key_snapshot: 'defender',
+    specific_position_key_snapshot: 'right_back', is_active_for_session: true }],
   planned_session_player_availability: [{ session_id: 'first', player_id: 'player-id',
     status: 'adapted', observation: 'Carga limitada' }],
   planned_session_distributions: [{ session_id: 'first', formation_key: null,
@@ -100,7 +101,8 @@ assert.equal(printed.roster[0].player_name_snapshot, 'Jugador histórico');
 assert.equal(printed.availability['player-id'].status, 'adapted');
 assert.deepEqual(printed.fieldDimensions, { length_m: 105, width_m: 68 });
 assert.equal(printed.sessionValue, '8.5');
-assert.equal(printed.positionById.has('player-id'), false, 'un perfil actual no rellena una posición histórica ausente');
+assert.equal(printed.positionById.get('player-id'), 'right_back',
+  'el PDF lee la posición específica congelada aunque el exportador no sincronice el roster');
 assert.equal(printed.distribution.space_zones.length, 1,
   'la exportación reconstruye una zona de una sesión legacy sin cambiar Supabase');
 assert.equal(printed.distribution.space_zones[0].slot_id, 'slot-id');

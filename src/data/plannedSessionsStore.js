@@ -640,10 +640,11 @@ export const loadPlannedRosterCandidates = async (client, clubTeamSeasonId) => {
     specific_position_key: specificKeys.get(row.player_id).length === 1 ? specificKeys.get(row.player_id)[0] : null }));
 };
 
-export const loadPlannedSessionPlayers = async (client, sessionId, rosterSyncReady = false) => {
+export const loadPlannedSessionPlayers = async (client, sessionId, rosterSyncReady = false,
+  includeHistoricalSnapshots = rosterSyncReady) => {
   const [rosterResponse, availabilityResponse] = await Promise.all([
     client.from('planned_session_player_roster')
-      .select(rosterSyncReady
+      .select(includeHistoricalSnapshots
         ? 'session_id,player_id,source_membership_id,player_name_snapshot,player_shirt_name_snapshot,position_key_snapshot,specific_position_key_snapshot,is_active_for_session'
         : 'session_id,player_id,source_membership_id,player_name_snapshot,position_key_snapshot')
       .eq('session_id', sessionId),

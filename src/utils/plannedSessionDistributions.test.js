@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   autoPlayerLayout, distributionPayloadKey, emptyDistribution, layoutPlayerBoardCards, movePlayerBoardLayout, normalizeDistribution,
-  overlappingZonePairs, playerCompactLabels, reconcilePlayerLayoutWithRoster, reconcileSpaceZones, SESSION_SYSTEMS,
+  mergeSpecificPositionSnapshots, overlappingZonePairs, playerCompactLabels, reconcilePlayerLayoutWithRoster, reconcileSpaceZones, SESSION_SYSTEMS,
   resolvePlayerBoardDrop, specificPositionMap, validateDistribution, distributionForSave, selectPrintableDistribution,
 } from './plannedSessionDistributions.js';
 import { loadPlannedDistribution, loadPlannedSpecificPositions,
@@ -36,6 +36,13 @@ assert.equal(printableBoard.space_zones.length, 1,
   'una fila base vacía no oculta las zonas reconciliadas de la sesión');
 assert.equal(printableBoard.player_layout.length, 1,
   'una fila base vacía no oculta la distribución de jugadores de la sesión');
+const mergedPositions = mergeSpecificPositionSnapshots(
+  [{ player_id: 'p1', position_key: 'centre_forward' }],
+  [{ player_id: 'p1', position_key: 'right_back' }, { player_id: 'p2', position_key: 'left_back' }]);
+assert.deepEqual(mergedPositions, [
+  { player_id: 'p1', position_key: 'centre_forward' },
+  { player_id: 'p2', position_key: 'left_back' },
+], 'el snapshot de distribución prevalece y el roster completa jugadores ausentes');
 const partialPrintable = selectPrintableDistribution({ ...liveBoard,
   space_zones: [...liveBoard.space_zones,
     { slot_id: 'slot-2', x: 50, y: 10, w: 30, h: 20, color: 'red' }] },

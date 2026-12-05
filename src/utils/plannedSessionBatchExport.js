@@ -10,7 +10,7 @@ import {
 } from '../data/plannedSessionsStore.js';
 import { hydratePlannedEditor } from './plannedSessions.js';
 import { BOARD_V11_ENABLED, normalizeExerciseDimensions } from './plannedSessionFieldScale.js';
-import { emptyDistribution, normalizeDistribution, reconcileSpaceZones, specificPositionMap, rosterSnapshotPositions } from './plannedSessionDistributions.js';
+import { emptyDistribution, mergeSpecificPositionSnapshots, normalizeDistribution, reconcileSpaceZones, specificPositionMap, rosterSnapshotPositions } from './plannedSessionDistributions.js';
 import { readPlannedSessionValue } from './plannedSessionValue.js';
 import { assertHistoricalImagesReady, loadSessionActivityImages } from './plannedSessionActivityImages.js';
 
@@ -28,7 +28,9 @@ export const loadPlannedSessionPrintData = async (client, row, clubTeamSeasonId,
     if (revision !== data.session.revision) data = await loadPlannedSession(client, row.id, clubTeamSeasonId);
   }
   const [players, distributionRow, seed, dimensionRows, guests, activityImages] = await Promise.all([
-    loadPlannedSessionPlayers(client, row.id, rosterSyncReady),
+    // Historical documents must read the frozen position columns even when
+    // roster synchronization is deliberately disabled for a read-only export.
+    loadPlannedSessionPlayers(client, row.id, rosterSyncReady, true),
     loadPlannedDistribution(client, row.id),
     BOARD_V11_ENABLED ? loadPlannedBoardSeedV11(client, row.id) : Promise.resolve(null),
     v12Supported ? loadPlannedExerciseDimensionsV12(client, row.id) : Promise.resolve([]),
@@ -61,9 +63,8 @@ export const loadPlannedSessionPrintData = async (client, row, clubTeamSeasonId,
     ...savedDistribution,
     space_zones: reconcileSpaceZones(savedDistribution.space_zones, editor.slots),
   };
-  const positions = distribution.specific_positions_snapshot.length
-    ? distribution.specific_positions_snapshot
-    : rosterSnapshotPositions(players.roster);
+  const positions = mergeSpecificPositionSnapshots(distribution.specific_positions_snapshot,
+    rosterSnapshotPositions(players.roster));
   return {
     id: row.id,
     editor,

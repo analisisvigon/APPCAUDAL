@@ -74,7 +74,7 @@ import {
 import { availabilityChanges, eligibleRosterCandidates, hasUncertainRosterDate, PLAYER_STATUSES } from '../../utils/plannedSessionPlayers';
 import { summarizeSessionRealizedPlayers } from '../../utils/playerRealizedTrainingStats';
 import { calendarWeekDays } from '../../utils/teamCalendar';
-import { rosterSnapshotPositions } from '../../utils/plannedSessionDistributions';
+import { mergeSpecificPositionSnapshots, rosterSnapshotPositions } from '../../utils/plannedSessionDistributions';
 import { autoPlayerLayout, distributionForSave, distributionPayloadKey, emptyDistribution, movePlayerBoardLayout, normalizeDistribution,
   reconcilePlayerLayoutWithRoster,
   reconcileSpaceZones, specificPositionMap, validateDistribution } from '../../utils/plannedSessionDistributions';
@@ -830,9 +830,8 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
             return metres ? zoneFromMetres(zone, nextField, metres) || zone : zone;
           }) };
         }
-        nextPositions = savedDistribution.specific_positions_snapshot.length
-          ? savedDistribution.specific_positions_snapshot
-          : rosterSnapshotPositions(players.roster);
+        nextPositions = mergeSpecificPositionSnapshots(savedDistribution.specific_positions_snapshot,
+          rosterSnapshotPositions(players.roster));
         nextDistribution = applySessionBoardSeed(nextDistribution, savedRow, seed,
           players.roster, specificPositionMap(nextPositions), autoPlayerLayout);
         if (liveRoster) nextDistribution = reconcilePlayerLayoutWithRoster(nextDistribution,
@@ -1637,9 +1636,8 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
     if (!canEdit || !distribution || boardsError) return;
     if (distribution.player_layout.some((item) => item.placement === 'manual') &&
         !window.confirm('Cambiar el sistema descartará los ajustes manuales de jugadores. ¿Continuar?')) return;
-    const positionById = specificPositionMap(
-      distribution.specific_positions_snapshot.length
-        ? distribution.specific_positions_snapshot : specificPositions);
+    const positionById = specificPositionMap(mergeSpecificPositionSnapshots(
+      distribution.specific_positions_snapshot, specificPositions));
     setDistribution((current) => ({ ...current, formation_key: formationKey,
       player_layout: formationKey && roster.length ? autoPlayerLayout(roster, positionById, formationKey) : [] }));
   };
@@ -1834,7 +1832,8 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
       setDistributionBaseline(saved);
       if (v12Supported) { setExerciseDimensions(loadedDimensions);
         setExerciseDimensionsBaseline(loadedDimensions); setExerciseDimensionsLoadedFor(editor.id); }
-      if (saved.specific_positions_snapshot.length) setSpecificPositions(saved.specific_positions_snapshot);
+      if (saved.specific_positions_snapshot.length) setSpecificPositions(
+        mergeSpecificPositionSnapshots(saved.specific_positions_snapshot, rosterSnapshotPositions(roster)));
       setNotice(pendingEmptyFormation
         ? 'Zonas guardadas. El cambio de sistema vacío sigue pendiente: la RPC actual requiere plantilla congelada para guardarlo.'
         : 'Pizarras guardadas y verificadas desde el servidor.');
@@ -2260,8 +2259,8 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
           onFieldDimensionsChange={changeFieldDimensions} onZoneMetresChange={changeZoneMetres}
           onFixBoardDefault={fixBoardDefault} playerDefaultBlockReason={playerDefaultBlockReason}
           fieldDefaultBlockReason={fieldDefaultBlockReason}
-          positionById={specificPositionMap(distribution?.specific_positions_snapshot?.length
-            ? distribution.specific_positions_snapshot : specificPositions)}
+          positionById={specificPositionMap(mergeSpecificPositionSnapshots(
+            distribution?.specific_positions_snapshot || [], specificPositions))}
           onFormationChange={changeFormation} onZoneChange={changeZone}
           onPlayerMove={movePlayer} printedPlayerDistribution={distributionBaseline || emptyDistribution()}
           leagueLogoUrl={safeLeagueLogoUrl}

@@ -112,6 +112,14 @@ export const rosterSnapshotPositions = roster => roster
   .filter(row => row.specific_position_key_snapshot)
   .map(row => ({ player_id: row.player_id, position_key: row.specific_position_key_snapshot }));
 
+// Some legacy sessions persisted only part of the distribution snapshot. Keep
+// those explicit historical values, then fill missing player ids from the
+// roster snapshot of the same session; never consult the current squad here.
+export const mergeSpecificPositionSnapshots = (preferred = [], fallback = []) => {
+  const preferredIds = new Set(preferred.map((row) => row.player_id));
+  return [...preferred, ...fallback.filter((row) => !preferredIds.has(row.player_id))];
+};
+
 export const autoPlayerLayout = (roster, positionById, formationKey) => {
   if (!SESSION_SYSTEMS.includes(formationKey)) return [];
   const slots = getFormationSlotsForSavedLineup(formationKey);
