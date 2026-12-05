@@ -324,6 +324,32 @@ export function composeSeasonMemoryPdf({ context, rosterData, training, model, c
   return pdf;
 }
 
+// Selective variant used by the custom export. It composes only the requested
+// chapters; the legacy full composer above remains the default path.
+export function composeSeasonMemoryPdfSelected({ context, rosterData, training, model, crestDataUrl, playerImages = {}, trainingCards = null, selectedChapters = [], includeCover = true, includeIndex = true }) {
+  if (!context?.id || !selectedChapters.length) throw new Error('Selecciona al menos un apartado y un CTS acreditado.');
+  const selected = new Set(selectedChapters);
+  const orderedRoster = { ...(rosterData || {}), active: orderSeasonMemoryPlayers(rosterData?.active || []), historical: orderSeasonMemoryPlayers(rosterData?.historical || []) };
+  const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
+  pdf.setProperties({ title: `Memoria de temporada · ${context.displayName || context.teamName} · ${context.seasonLabel}`, subject: 'Memoria de temporada NEXO CLUB', author: 'NEXO CLUB' });
+  if (includeCover) addCover(pdf, context, crestDataUrl); else pdf.deletePage(1);
+  const definitions = [['summary', '', 'Resumen de temporada'], ['roster', '01', 'Plantilla'], ['players', '02', 'Jugadores'], ['competitions', '03', 'Competiciones'], ['sessions', '04', 'Sesiones de entrenamiento'], ['group', '05', 'Análisis grupal']];
+  const sections = definitions.filter(([key]) => selected.has(key)).map(([, number, title]) => ({ number, title, page: 0 }));
+  const pageFor = (key) => sections.find((section) => section.number === definitions.find(([candidate]) => candidate === key)?.[1]);
+  const indexPage = includeIndex ? pdf.getNumberOfPages() + 1 : null;
+  if (includeIndex) newPage(pdf, 'Índice general');
+  if (selected.has('summary')) { const section = pageFor('summary'); section.page = pdf.getNumberOfPages() + 1; addSummary(pdf, context, rosterData, training, model); }
+  if (selected.has('roster')) { const section = pageFor('roster'); section.page = pdf.getNumberOfPages() + 1; addChapterCover(pdf, context, '01', 'Plantilla', 'Composición e identidad del equipo.'); addRosterV2(pdf, context, orderedRoster, playerImages, crestDataUrl); }
+  if (selected.has('players')) { const section = pageFor('players'); section.page = pdf.getNumberOfPages() + 1; addChapterCover(pdf, context, '02', 'Jugadores', 'Seguimiento y participación individual.'); orderedRoster.historical.forEach((player, index, all) => addPlayerV2(pdf, context, player, index, all.length, orderedRoster.trainingRows || [], playerImages)); }
+  if (selected.has('competitions')) { const section = pageFor('competitions'); section.page = pdf.getNumberOfPages() + 1; addCompetitionChapter(pdf, context, model); }
+  if (selected.has('sessions')) { const section = pageFor('sessions'); section.page = pdf.getNumberOfPages() + 1; addTrainingChapter(pdf, context, training, trainingCards); }
+  if (selected.has('group')) { const section = pageFor('group'); section.page = pdf.getNumberOfPages() + 1; addGroupChapter(pdf, context, training, model); }
+  if (includeIndex) { pdf.setPage(indexPage); addIndex(pdf, sections, context); }
+  const individualRowsByGlobal = new Map((model?.individual?.rows || []).filter((row) => row.globalPlayerId).map((row) => [row.globalPlayerId, row]));
+  if (selected.has('players')) { const section = pageFor('players'); orderedRoster.historical.forEach((player, index) => addPlayerPositionMap(pdf, individualRowsByGlobal.get(player.globalPlayerId)?.positionUsage, section.page + 1 + index)); }
+  return pdf;
+}
+
 export function addSeasonMemoryPageNumbers(pdf) {
   const total = pdf.getNumberOfPages();
   for (let i = 1; i <= total; i += 1) {

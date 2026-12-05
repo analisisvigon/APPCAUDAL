@@ -11,7 +11,7 @@ import SeasonMemoryCompetitions from './SeasonMemoryCompetitions.jsx';
 import SeasonMemoryTraining from './SeasonMemoryTraining.jsx';
 import SeasonMemoryGroupAnalysis from './SeasonMemoryGroupAnalysis.jsx';
 import { formatTrainingDuration } from './seasonMemoryTrainingUtils.js';
-import { addSeasonMemoryPageNumbers, composeSeasonMemoryPdf, resolveSeasonMemoryPlayerImages } from './seasonMemoryComposer.js';
+import { addSeasonMemoryPageNumbers, composeSeasonMemoryPdf, composeSeasonMemoryPdfSelected, resolveSeasonMemoryPlayerImages } from './seasonMemoryComposer.js';
 import { fillSeasonMemoryTrainingPages, seasonMemoryTrainingCards } from './seasonMemoryTrainingPdf.jsx';
 import { loadPlannedSessionPrintData } from '../utils/plannedSessionBatchExport.js';
 import './seasonMemory.css';
@@ -23,10 +23,12 @@ async function loadCrest(url) { if (!url?.startsWith('/branding/')) return null;
 async function loadRivalCrests(cards) { const addresses = [...new Set(cards.map((card) => card.opponentCrest).filter(Boolean))]; const loaded = await Promise.allSettled(addresses.map(async (address) => { const local = address.startsWith('/branding/') && !address.includes('..'); if (!local && !persistentVideoUrl(address)) return null; const response = await fetch(local ? `${import.meta.env.BASE_URL}${address.slice(1)}` : address, { signal: AbortSignal.timeout(5000) }); if (!response.ok || !response.headers.get('content-type')?.toLowerCase().includes('image/png')) return null; const bytes = new Uint8Array(await response.arrayBuffer()); if (bytes.length > 500000) return null; let binary = ''; for (let i = 0; i < bytes.length; i += 32768) binary += String.fromCharCode(...bytes.subarray(i, i + 32768)); return [address, `data:image/png;base64,${btoa(binary)}`]; })); return Object.fromEntries(loaded.filter((item) => item.status === 'fulfilled' && item.value).map((item) => item.value)); }
 
 export default function SeasonMemoryPanel({ client, identity, sessionUserId, leagueLogoUrl = '' }) {
-  const [open, setOpen] = useState(false); const [contexts, setContexts] = useState([]); const [contextId, setContextId] = useState(''); const [snapshot, setSnapshot] = useState(null); const [competitionId, setCompetitionId] = useState('all'); const [state, setState] = useState('idle'); const [error, setError] = useState(''); const [readAt, setReadAt] = useState(null); const [training, setTraining] = useState(null); const [trainingError, setTrainingError] = useState(''); const [rosterData, setRosterData] = useState(null); const [rosterError, setRosterError] = useState(''); const [chapter, setChapter] = useState('cover');
+  const [open, setOpen] = useState(false); const [contexts, setContexts] = useState([]); const [contextId, setContextId] = useState(''); const [snapshot, setSnapshot] = useState(null); const [competitionId, setCompetitionId] = useState('all'); const [state, setState] = useState('idle'); const [error, setError] = useState(''); const [readAt, setReadAt] = useState(null); const [training, setTraining] = useState(null); const [trainingError, setTrainingError] = useState(''); const [rosterData, setRosterData] = useState(null); const [rosterError, setRosterError] = useState(''); const [chapter, setChapter] = useState('cover'); const [customExportOpen, setCustomExportOpen] = useState(false); const [customChapters, setCustomChapters] = useState(['summary', 'roster', 'players', 'competitions', 'sessions', 'group']); const [customCover, setCustomCover] = useState(true); const [customIndex, setCustomIndex] = useState(true);
   const context = contexts.find((row) => row.id === contextId); const role = identity?.membership?.role; const allowed = ['owner', 'admin', 'staff'].includes(role) && identity?.membership?.is_active === true;
   useEffect(() => { if (!open || !allowed) return undefined; let cancelled = false; setState('loading'); setError(''); setContexts([]); setContextId(''); setSnapshot(null); setTraining(null); setRosterData(null); setChapter('cover'); loadRealSeasonMemoryContexts(client, identity.membership).then((rows) => { if (cancelled) return; setContexts(rows); const active = rows.filter((row) => row.active && row.status === 'open'); const selected = active.length === 1 ? active[0] : rows.length === 1 ? rows[0] : null; setContextId(selected?.id || ''); if (!rows.length) setState('ambiguous'); else if (!selected) setState('select'); }).catch((cause) => { if (!cancelled) { setError(cause.message); setState('error'); } }); return () => { cancelled = true; }; }, [open, allowed, client, identity?.membership?.club_id, identity?.membership?.role, identity?.membership?.is_active, sessionUserId]);
   useEffect(() => { if (!open || !context) return undefined; let cancelled = false; setSnapshot(null); setTraining(null); setTrainingError(''); setRosterData(null); setRosterError(''); setCompetitionId('all'); setChapter('cover'); setState('loading'); setError(''); loadSeasonMemoryPlayers(client, context).then((playersData) => { if (cancelled) return; setRosterData(playersData); setRosterError(''); return Promise.all([loadRealSeasonMemorySnapshot(client, context, { includeIndividual: true, individualOptions: { seasonRange: true, allowedPlayerIds: playersData.historical.map((player) => player.globalPlayerId) } }), loadRealTrainingSummary(client, context).catch((cause) => ({ status: 'error', message: cause.message }))]); }).then((result) => { if (cancelled || !result) return; const [data, trainingData] = result; setSnapshot(data); setTraining(trainingData); setTrainingError(trainingData.status === 'error' ? trainingData.message : ''); setReadAt(new Date()); setState('ready'); }).catch((cause) => { if (!cancelled) { setRosterError(cause.message); setError(cause.message); setState('error'); } }); return () => { cancelled = true; }; }, [open, client, contextId]);
+  useEffect(() => { if (!customExportOpen) return; const options = typeof window !== 'undefined' ? window.__seasonMemoryCustomSelection || {} : {}; setCustomExportOpen(false); exportCustomPdf(options); }, [customExportOpen]);
+  useEffect(() => { const handler = (event) => exportCustomPdf(event.detail || {}); window.addEventListener('season-memory-custom-export', handler); return () => window.removeEventListener('season-memory-custom-export', handler); }, [contextId, state]);
   const whole = useMemo(() => context && snapshot ? buildRealSeasonMemory({ context, ...snapshot, includeAllIndividualPlayers: true, now: readAt || new Date() }) : null, [context, snapshot, readAt]);
   const model = useMemo(() => whole && context && snapshot ? (competitionId === 'all' ? whole : buildRealSeasonMemory({ context, ...snapshot, includeAllIndividualPlayers: true, competitionId, now: readAt || new Date() })) : null, [whole, context, snapshot, competitionId, readAt]);
   const canExport = (state === 'ready' || state === 'generationError') && model?.verified > 0 && model?.totals.played > 0;
@@ -89,6 +91,39 @@ export default function SeasonMemoryPanel({ client, identity, sessionUserId, lea
       document.body.appendChild(link); link.click(); link.remove(); window.setTimeout(() => URL.revokeObjectURL(url), 60000);
       setSnapshot(freshSnapshot); setTraining(freshTraining); setRosterData(freshRoster); setReadAt(new Date()); setState('ready');
     } catch (cause) { setError(cause?.message || 'No se pudo generar la Memoria completa.'); setState('generationError'); }
+  }
+  async function exportCustomPdf(options = {}) {
+    const selectedChapters = Array.isArray(options.selectedChapters) ? options.selectedChapters : customChapters;
+    const includeCover = options.includeCover ?? customCover; const includeIndex = options.includeIndex ?? customIndex;
+    if (state !== 'ready' || !context || !selectedChapters.length) return;
+    setState('generating'); setError(''); setCustomExportOpen(false);
+    try {
+      const membershipResponse = await client.rpc('current_membership'); const currentMembership = membershipResponse?.data;
+      if (membershipResponse?.error || !Array.isArray(currentMembership) || currentMembership.length !== 1 || currentMembership[0].user_id !== sessionUserId || currentMembership[0].club_id !== context.clubId || currentMembership[0].is_active !== true || !['owner', 'admin', 'staff'].includes(currentMembership[0].role)) throw new Error('El acceso del cuerpo técnico ya no está acreditado.');
+      const freshContexts = await loadRealSeasonMemoryContexts(client, currentMembership[0]); const freshContext = freshContexts.find((item) => item.id === context.id); if (!freshContext) throw new Error('El CTS seleccionado ya no está disponible.');
+      const needsRoster = selectedChapters.some((key) => ['roster', 'players', 'summary'].includes(key));
+      const needsTraining = selectedChapters.some((key) => ['sessions', 'group', 'summary'].includes(key));
+      const freshRoster = needsRoster ? await loadSeasonMemoryPlayers(client, freshContext) : { active: [], historical: [], trainingRows: [] };
+      const [freshSnapshot, freshTraining] = await Promise.all([
+        loadRealSeasonMemorySnapshot(client, freshContext, { includeIndividual: selectedChapters.includes('players') }),
+        needsTraining ? loadRealTrainingSummary(client, freshContext) : Promise.resolve(null),
+      ]);
+      const freshModel = buildRealSeasonMemory({ context: freshContext, ...freshSnapshot, includeAllIndividualPlayers: selectedChapters.includes('players'), now: new Date() });
+      const crestDataUrl = includeCover || selectedChapters.includes('roster') ? await loadCrest(freshContext.crest) : null;
+      const playerImages = needsRoster && selectedChapters.some((key) => ['roster', 'players'].includes(key)) ? await resolveSeasonMemoryPlayerImages(freshRoster.historical) : {};
+      let printedSessions = null;
+      if (selectedChapters.includes('sessions')) {
+        printedSessions = [];
+        for (const row of freshTraining?.sessions || []) printedSessions.push({ ...(await loadPlannedSessionPrintData(client, row, freshContext.id, false, false, false, false)), memoryMeta: { session_date: row.session_date, session_number: row.session_number, minutes: row.minutes } });
+      }
+      const pdf = composeSeasonMemoryPdfSelected({ context: freshContext, rosterData: freshRoster, training: freshTraining, model: freshModel, crestDataUrl, playerImages, trainingCards: printedSessions ? seasonMemoryTrainingCards(printedSessions) : null, selectedChapters, includeCover, includeIndex });
+      if (printedSessions) { await fillSeasonMemoryTrainingPages({ pdf, sessions: printedSessions, context: freshContext, pageMap: pdf.seasonMemoryTrainingPageMap, leagueLogoUrl }); }
+      addSeasonMemoryPageNumbers(pdf);
+      const blob = new Blob([pdf.output('arraybuffer')], { type: 'application/pdf' }); const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url;
+      const labels = selectedChapters.map((key) => ({ summary: 'Resumen', roster: 'Plantilla', players: 'Jugadores', competitions: 'Competiciones', sessions: 'Sesiones', group: 'Analisis_Grupal' }[key])).filter(Boolean);
+      link.download = `Memoria_${String(freshContext.displayName || freshContext.teamName).replace(/[^\wÀ-ÿ]+/g, '_')}_${freshContext.seasonLabel.replace('/', '-')}${labels.length === 6 ? '' : `_${labels.length === 1 ? labels[0] : 'Seleccion'}`}.pdf`;
+      document.body.appendChild(link); link.click(); link.remove(); window.setTimeout(() => URL.revokeObjectURL(url), 60000); setSnapshot(freshSnapshot); if (freshTraining) setTraining(freshTraining); if (needsRoster) setRosterData(freshRoster); setReadAt(new Date()); setState('ready');
+    } catch (cause) { setError(cause?.message || 'No se pudo generar la exportación personalizada.'); setState('generationError'); }
   }
   if (!allowed || !sessionUserId) return null;
   const unavailable = (label) => <div className="rounded-xl border border-white/10 bg-white/[0.03] p-4 text-sm text-slate-400">{label}</div>;
