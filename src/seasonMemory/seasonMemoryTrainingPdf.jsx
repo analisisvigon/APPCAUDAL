@@ -73,7 +73,7 @@ function assertRenderedSessionIdentity(documentNode, session) {
  * React print cards used by Sesiones. The DOM is temporary and is never used
  * as a second persistence or rendering model.
  */
-export async function fillSeasonMemoryTrainingPages({ pdf, sessions = [], context, pageMap, leagueLogoUrl = '', signal, beforeDownload }) {
+export async function fillSeasonMemoryTrainingPages({ pdf, sessions = [], context, pageMap, leagueLogoUrl = '', signal, beforeDownload, onProgress }) {
   if (!sessions.length) { if (beforeDownload) await beforeDownload(); return pdf; }
   if (typeof document === 'undefined') throw new Error('La exportación de fichas requiere un navegador.');
   if (!pageMap?.get) throw new Error('No se pudo determinar la paginación real de las sesiones.');
@@ -85,7 +85,9 @@ export async function fillSeasonMemoryTrainingPages({ pdf, sessions = [], contex
   document.body.appendChild(host);
   const root = createRoot(host);
   try {
-    for (const session of sessions) {
+    for (let sessionIndex = 0; sessionIndex < sessions.length; sessionIndex += 1) {
+      const session = sessions[sessionIndex];
+      onProgress?.({ phase: 'training', label: `Generando sesión ${sessionIndex + 1} de ${sessions.length}`, current: sessionIndex, total: sessions.length });
       if (signal?.aborted) throw new Error('La exportación de sesiones se canceló.');
       const pages = planPlannedSessionPrintSheets(session.editor?.slots || []);
       flushSync(() => root.render(createElement(PlannedSessionPrintPages, {
@@ -122,6 +124,7 @@ export async function fillSeasonMemoryTrainingPages({ pdf, sessions = [], contex
         pdf.addImage(canvas.toDataURL('image/png'), 'PNG', renderBox.x, renderBox.y, renderBox.width, renderBox.height, undefined, 'FAST');
         addLinks(pdf, sheet, renderBox);
       }
+      onProgress?.({ phase: 'training', label: `Generando sesión ${sessionIndex + 1} de ${sessions.length}`, current: sessionIndex + 1, total: sessions.length });
     }
   } finally {
     root.unmount();

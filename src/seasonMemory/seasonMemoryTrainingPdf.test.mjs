@@ -25,6 +25,8 @@ try {
     'el pie del ejercicio conserva su propia caja');
   assert.match(adapterSource, /signal/, 'la captura puede cancelarse durante una exportaciÃ³n');
   assert.match(adapterSource, /beforeDownload/, 'la captura permite revalidar permisos antes de descargar');
+  assert.match(adapterSource, /onProgress/, 'la captura informa del progreso de sesiones');
+  assert.match(readFileSync(new URL('./SeasonMemoryPanel.jsx', import.meta.url), 'utf8'), /import\.meta\.env\.DEV/, 'la instrumentación queda limitada a desarrollo');
   console.log('seasonMemoryTrainingPdf: page count and original-card adapter OK');
 } finally {
   await vite.close();
