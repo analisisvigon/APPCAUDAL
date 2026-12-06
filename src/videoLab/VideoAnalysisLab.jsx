@@ -75,6 +75,7 @@ export default function VideoAnalysisLab({ embedded = false, context = null, mat
   const [activeBoardId, setActiveBoardId] = useState('board-default');
   const [editingBoards, setEditingBoards] = useState(false);
   const [autoCutButtonId, setAutoCutButtonId] = useState('');
+  const [showDrawingTools, setShowDrawingTools] = useState(false);
   const autoCutRef = useRef(null);
   const [tool, setTool] = useState('select');
   const [color, setColor] = useState(COLORS[0]);
@@ -849,7 +850,8 @@ export default function VideoAnalysisLab({ embedded = false, context = null, mat
           </div>}
         </section>
 
-        <div className="tool-strip">
+        <button type="button" className="drawing-tools-toggle" onClick={() => setShowDrawingTools((value) => !value)} aria-expanded={showDrawingTools}>Herramientas de dibujo {showDrawingTools ? '▲' : '▼'}</button>
+        {showDrawingTools && <div className="tool-strip">
           <span className="strip-label">ANOTAR</span>
           {[['select', 'Seleccionar'], ['arrow', 'Flecha'], ['ellipse', 'Círculo / elipse']]
             .map(([key, label]) => <button key={key} className={`tool-button ${tool === key ? 'active' : ''}`}
@@ -867,7 +869,7 @@ export default function VideoAnalysisLab({ embedded = false, context = null, mat
           <button className="tool-button" onClick={undo} disabled={!canEdit || !history.past.length}>Deshacer</button>
           <button className="tool-button" onClick={redo} disabled={!canEdit || !history.future.length}>Rehacer</button>
           <button className="tool-button danger" onClick={removeDrawing} disabled={!canEdit || !selectedDrawing}>Eliminar dibujo</button>
-        </div>
+        </div>}
 
         <div className="transport">
           <div className="transport-top">
@@ -953,7 +955,9 @@ export default function VideoAnalysisLab({ embedded = false, context = null, mat
           <label>Observaciones del clip<textarea rows="3" value={clipDraft.observations} disabled={!canEdit}
             placeholder="Análisis particular de este corte…"
             onChange={(event) => changeClipProperty('observations', event.target.value)} /></label>
-          <div className="tactical-classification" aria-label="Clasificación táctica del corte">
+          <div className="clip-tags"><span className="eyebrow">ETIQUETAS</span><div>{(Array.isArray(selectedClip.tags) ? selectedClip.tags : []).length ? selectedClip.tags.map((tag) => <span className="clip-tag" key={tag.id}>{tag.label}</span>) : <small>Sin etiquetas asignadas</small>}</div></div>
+          <details className="tactical-classification">
+            <summary><span className="eyebrow">SISTEMAS ENFRENTADOS</span><strong>Clasificación táctica avanzada</strong></summary>
             <div className="properties-heading"><span className="eyebrow">SISTEMAS ENFRENTADOS</span><h4>Clasificación táctica</h4></div>
             <label>Modo de asociación<select value={tacticalMode} disabled={!canEdit} onChange={(event) => {
               const mode = event.target.value; setTacticalMode(mode);
@@ -993,7 +997,7 @@ export default function VideoAnalysisLab({ embedded = false, context = null, mat
               {tacticalContext.plays.filter((play) => play.source === 'local').length > 0 && <label>Jugada local existente<select value={clipDraft.classification.playId} disabled={!canEdit} onChange={(event) => selectLocalPlay(event.target.value)}><option value="">Crear otra</option>{tacticalContext.plays.filter((play) => play.source === 'local').map((play) => <option key={play.id} value={play.id}>{play.name}</option>)}</select></label>}
               <button type="button" className="button button-secondary" disabled={!canEdit} onClick={createLocalPlayForClip}>Crear y vincular jugada local</button>
             </> : <p className="property-help">Este PRE todavía no tiene jugadas guardadas en Sistemas enfrentados. Puedes conservar el corte sin clasificación o crear una jugada local.</p>}
-          </div>
+          </details>
           <div className="property-actions"><button className="button button-primary" onClick={saveClipProperties} disabled={!canEdit}>Aplicar cambios</button>
             <button className="button button-secondary" disabled={!canView} onClick={() => play({ id: selectedClip.id,
               in: selectedClip.in, out: selectedClip.out })}>Reproducir corte</button></div>
