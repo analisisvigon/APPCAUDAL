@@ -5436,6 +5436,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
   const [matchSubmitSuccess, setMatchSubmitSuccess] = useState('');
   const [matchFieldErrors, setMatchFieldErrors] = useState({});
   const [isSavingMatch, setIsSavingMatch] = useState(false);
+  const matchSaveLockRef = useRef(false);
   const [calendarCtsId, setCalendarCtsId] = useState('');
   const [matchCreateContexts, setMatchCreateContexts] = useState([]);
   const [matchCreateCtsId, setMatchCreateCtsId] = useState('');
@@ -25588,7 +25589,8 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
 
   const handleMatchSubmit = async (event) => {
     event.preventDefault();
-    if (isSavingMatch) return;
+    if (isSavingMatch || matchSaveLockRef.current) return;
+    matchSaveLockRef.current = true;
     setMatchSubmitError('');
     setMatchSubmitSuccess('');
     setSaveStatus('');
@@ -25680,10 +25682,19 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
         return;
       }
 
-      await loadPartidos();
+      let refreshError = null;
+      try {
+        await loadPartidos();
+      } catch (error) {
+        refreshError = error;
+        console.error('[CREATE_MATCH_REFRESH_ERROR]', error);
+      }
       setHomeActivityRefreshVersion((current) => current + 1);
-      setMatchSubmitSuccess('Encuentro guardado correctamente.');
-      setSaveStatus('Encuentro guardado correctamente.');
+      const savedMessage = refreshError
+        ? 'Encuentro creado correctamente, pero no se pudo actualizar el listado. Recarga Partidos para verlo.'
+        : 'Encuentro guardado correctamente.';
+      setMatchSubmitSuccess(savedMessage);
+      setSaveStatus(savedMessage);
       closeMatchForm();
     } catch (saveError) {
       console.error('[CREATE_MATCH_ERROR]', saveError);
@@ -25696,6 +25707,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
         ? message : 'No se ha podido crear el encuentro.'));
     } finally {
       setIsSavingMatch(false);
+      matchSaveLockRef.current = false;
     }
   };
 
