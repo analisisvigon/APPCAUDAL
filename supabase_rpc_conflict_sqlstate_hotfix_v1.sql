@@ -1,7 +1,8 @@
 -- NEXO CLUB · RPC conflict SQLSTATE hotfix V1
 --
 -- Purpose: change only application-level revision conflicts from 40001 to
--- PT409. PostgreSQL serialization failures (40P01) and every other SQLSTATE
+-- PT409. 40001 is PostgreSQL serialization_failure; 40P01 is
+-- deadlock_detected. Both real PostgreSQL conditions, and every other SQLSTATE,
 -- remain untouched. This file is intentionally independent from the original
 -- migrations: it rewrites the installed definitions in place and preserves
 -- their owners, grants, SECURITY DEFINER and search_path.
@@ -104,7 +105,8 @@ begin
   from pg_proc p
   join pg_namespace n on n.oid = p.pronamespace
   where n.nspname = 'public'
-    and pg_get_functiondef(p.oid) ~* $$using\s+errcode\s*=\s*'40001'$$
+    and p.prokind = 'f'
+    and p.prosrc ~* $$using\s+errcode\s*=\s*'40001'$$
     and not exists (select 1 from rpc_contract_before b where b.function_oid = p.oid);
   if v_extra <> 0 then
     raise exception 'RPC conflict hotfix abortado: % funciones con 40001 fuera del inventario aprobado', v_extra
@@ -131,7 +133,7 @@ begin
   end if;
 
   -- Si ya está instalado, solo se comprueba la integridad y se deja todo igual.
-  if v_old = v_expected then
+  if v_old = 0 then
     for r in select * from rpc_contract_before loop
       v_definition := regexp_replace(r.definition,
         $$using\s+errcode\s*=\s*'(?:40001|PT409)'$$,
@@ -139,7 +141,6 @@ begin
       v_after := regexp_replace(r.definition,
         $$using\s+errcode\s*=\s*'40001'$$,
         'using errcode = ''PT409''', 'gi');
-      execute v_after;
       if (select pg_get_functiondef(r.function_oid)) is distinct from v_after then
         raise exception 'RPC conflict hotfix abortado: definición no reproducible para %', r.signature
           using errcode = 'P0001';
@@ -162,7 +163,7 @@ begin
           using errcode = 'P0001';
       end if;
     end loop;
-  else
+  elsif v_old = v_expected then
     for r in select * from rpc_contract_before loop
       v_definition := regexp_replace(r.definition,
         $$using\s+errcode\s*=\s*'40001'$$,

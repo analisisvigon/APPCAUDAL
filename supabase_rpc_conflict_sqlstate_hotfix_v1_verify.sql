@@ -30,6 +30,8 @@ with expected(signature, expected_conflicts) as (values
   select signature,expected_conflicts,oid,
     (select count(*) from regexp_matches(definition,$$using\s+errcode\s*=\s*'PT409'$$,'gi'))::int as pt409_count,
     (select count(*) from regexp_matches(definition,$$using\s+errcode\s*=\s*'40001'$$,'gi'))::int as old_count,
+    ((select count(*) from regexp_matches(definition,$$using\s+errcode\s*=\s*'PT409'$$,'gi'))::int = expected_conflicts
+      and (select count(*) from regexp_matches(definition,$$using\s+errcode\s*=\s*'40001'$$,'gi'))::int = 0) as firma_contrato_ok,
     has_function_privilege('authenticated',oid,'execute') as authenticated_execute,
     has_function_privilege('anon',oid,'execute') as anon_execute,
     (select p.prosecdef from pg_proc p where p.oid=oid) as security_definer,
@@ -62,12 +64,23 @@ with expected(signature, expected_conflicts) as (values
 ), checks as (
   select
     (select count(*) from expected e where to_regprocedure(e.signature) is not null)=20 as firmas_instaladas,
+    (select coalesce(bool_and(firma_contrato_ok), false) from per_function) as firmas_contrato_exactas,
     (select coalesce(sum((select count(*) from regexp_matches(pg_get_functiondef(to_regprocedure(e.signature)),$$using\s+errcode\s*=\s*'PT409'$$,'gi'))),0) from expected e)=25 as pt409_total,
     (select coalesce(sum((select count(*) from regexp_matches(pg_get_functiondef(to_regprocedure(e.signature)),$$using\s+errcode\s*=\s*'40001'$$,'gi'))),0) from expected e)=0 as old_40001_ausente,
+    (select count(*)=0 from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+      where n.nspname='public' and p.prokind='f'
+        and p.prosrc ~* $$using\s+errcode\s*=\s*'40001'$$
+        and p.oid not in (select oid from inventory)) as sin_funciones_no_inventariadas,
     to_regprocedure('public.delete_planned_session_v1(uuid,uuid,integer,boolean)') is not null as delete_instalada,
-    to_regprocedure('public.planned_session_04b_lock(uuid,integer)') is not null as lock_helper_instalado
+    to_regprocedure('public.planned_session_04b_lock(uuid,integer)') is not null as lock_helper_instalado,
+    (position('planned_session_04b_lock' in pg_get_functiondef(
+      to_regprocedure('public.delete_planned_session_v1(uuid,uuid,integer,boolean)'))) > 0) as delete_usa_helper,
+    (pg_get_functiondef(to_regprocedure('public.delete_planned_session_v1(uuid,uuid,integer,boolean)'))
+      !~* $$using\s+errcode\s*=\s*'40001'$$) as delete_sin_40001_directo
 )
-select *, (firmas_instaladas and pt409_total and old_40001_ausente and delete_instalada and lock_helper_instalado) as contrato_ok
+select *, (firmas_instaladas and firmas_contrato_exactas and pt409_total and old_40001_ausente
+  and sin_funciones_no_inventariadas and delete_instalada and lock_helper_instalado
+  and delete_usa_helper and delete_sin_40001_directo) as contrato_ok
 from checks;
 
 select
@@ -80,7 +93,8 @@ select
 select p.oid::regprocedure as funcion, n.nspname as esquema
 from pg_proc p join pg_namespace n on n.oid=p.pronamespace
 where n.nspname='public'
-  and pg_get_functiondef(p.oid) ~* $$using\s+errcode\s*=\s*'40001'$$
+  and p.prokind='f'
+  and p.prosrc ~* $$using\s+errcode\s*=\s*'40001'$$
   and p.oid not in (
     select to_regprocedure(signature) from (values
       ('public.classify_free_activity_v2(uuid,uuid,jsonb,jsonb)'),('public.confirm_planned_session(uuid,integer)'),
