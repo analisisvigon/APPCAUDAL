@@ -13,6 +13,10 @@ export function preparePreMatches(rows, context) {
     date: row.date || '',
     time: row.time || '',
     status: row.status || 'Previa',
+    preAiAnalysis: row.preAiAnalysis ?? row.pre_ai_analysis ?? null,
+    preCaudalSystem: row.preCaudalSystem ?? row.pre_caudal_system ?? '',
+    preRivalSystem: row.preRivalSystem ?? row.pre_rival_system ?? '',
+    statsSystem: row.statsSystem ?? row.stats_system ?? '',
   })).sort((a, b) => `${a.date} ${a.time} ${a.opponent}`.localeCompare(`${b.date} ${b.time} ${b.opponent}`));
 }
 
