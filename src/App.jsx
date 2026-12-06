@@ -5563,7 +5563,10 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
   const [editingTeamId, setEditingTeamId] = useState(null);
   const [editingMatchId, setEditingMatchId] = useState(null);
   const [matchFormAutoStatus, setMatchFormAutoStatus] = useState('');
-  const [matchFilter, setMatchFilter] = useState('Temporada');
+  // El listado debe mostrar también amistosos y previas recién creadas.
+  // «Temporada» sigue disponible como filtro explícito para competiciones
+  // oficiales, pero no puede ser el valor inicial del centro de Partidos.
+  const [matchFilter, setMatchFilter] = useState('Todos');
   const [matchSections, setMatchSections] = useState({});
   const [expandedMatchTimelines, setExpandedMatchTimelines] = useState({});
   const [matchView, setMatchView] = useState('lista_partidos');
