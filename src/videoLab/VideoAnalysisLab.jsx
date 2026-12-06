@@ -13,7 +13,8 @@ import {
 } from './matchAssociations';
 import {
   buildTacticalClassificationContext, normalizeClipClassification,
-  playsForClassification, updateClipClassification,
+  playsForClassification, updateClipClassification, buildLocalTacticalPlay,
+  appendLocalTacticalPlay,
 } from './tacticalClassification';
 import './videoLab.css';
 
@@ -66,6 +67,8 @@ export default function VideoAnalysisLab({ embedded = false, context = null, mat
   const [fingerprintProgress, setFingerprintProgress] = useState(0);
   const [selectedId, setSelectedId] = useState(null);
   const [clipDraft, setClipDraft] = useState(null);
+  const [tacticalMode, setTacticalMode] = useState('existing');
+  const [newPlayDraft, setNewPlayDraft] = useState(null);
   const [tool, setTool] = useState('select');
   const [color, setColor] = useState(COLORS[0]);
   const [lineWidth, setLineWidth] = useState(3);
@@ -77,11 +80,12 @@ export default function VideoAnalysisLab({ embedded = false, context = null, mat
   const [selectedMatchId, setSelectedMatchId] = useState('');
   const preMatches = useMemo(() => preparePreMatches(matches, context), [matches, context]);
   const selectedMatch = preMatches.find((match) => match.id === selectedMatchId) || null;
-  const tacticalContext = useMemo(() => buildTacticalClassificationContext(selectedMatch), [selectedMatch]);
   const scopedMode = embedded;
   const scopeWritable = !scopedMode || context?.seasonStatus === 'open';
   const analysis = draft?.analysis || null;
   const clips = draft?.clips || [];
+  const tacticalContext = useMemo(() => buildTacticalClassificationContext(selectedMatch, analysis?.localTacticalPlays), [selectedMatch, analysis?.localTacticalPlays]);
+  const existingTacticalPlays = useMemo(() => tacticalContext.plays.filter((play) => play.source !== 'local'), [tacticalContext.plays]);
   const sourceVerified = Boolean(source && analysis && source.id === analysis.id);
   const canView = sourceVerified && duration > 0 &&
     (!scopedMode || (selectedMatch && (!analysis.matchPreId || isAnalysisForMatch(analysis, selectedMatch.id, context))));
@@ -198,11 +202,14 @@ export default function VideoAnalysisLab({ embedded = false, context = null, mat
   }, []);
 
   useEffect(() => {
+    const storedClassification = normalizeClipClassification(selectedClip?.tacticalLink);
     setClipDraft(selectedClip ? {
       title: selectedClip.title, in: selectedClip.in, out: selectedClip.out,
       observations: selectedClip.observations,
-      classification: normalizeClipClassification(selectedClip.tacticalLink),
+      classification: storedClassification,
     } : null);
+    setTacticalMode(selectedClip?.tacticalLink?.mode === 'new' ? 'new' : 'existing');
+    setNewPlayDraft(null);
     setSelectedDrawingId(null);
     setHistory({ past: [], future: [] });
   }, [selectedId]); // Clip edits are staged locally until the user applies them.
@@ -494,6 +501,40 @@ export default function VideoAnalysisLab({ embedded = false, context = null, mat
       playId: play?.id || '', playNameSnapshot: play?.name || '', playDescriptionSnapshot: play?.description || '',
       ...(play ? { phase: play.phase, situation: play.situation, systemOwn: play.systemOwn, systemRival: play.systemRival } : {}),
     });
+  };
+
+  const updateNewPlayField = (field, value) => {
+    setNewPlayDraft((current) => ({ ...(current || {}), [field]: value }));
+  };
+
+  const createLocalPlayForClip = () => {
+    if (!canEdit || !selectedClip || !newPlayDraft?.name?.trim()) {
+      setMessage('Escribe un nombre para la nueva jugada.');
+      return;
+    }
+    const play = buildLocalTacticalPlay(newPlayDraft);
+    setDraft((current) => ({
+      ...current,
+      analysis: appendLocalTacticalPlay(current.analysis, play),
+      revision: current.revision + 1,
+    }));
+    const nextClassification = {
+      mode: 'new', playId: play.id, phase: play.phase, situation: play.situation,
+      systemOwn: play.systemOwn, systemRival: play.systemRival,
+      playNameSnapshot: play.name, playDescriptionSnapshot: play.description,
+    };
+    setClipDraft((current) => ({ ...current, classification: nextClassification }));
+    setClips((current) => current.map((item) => item.id === selectedClip.id
+      ? updateClipClassification(item, nextClassification) : item));
+    setNewPlayDraft(null);
+    setMessage('Jugada local creada y vinculada al clip.');
+  };
+
+  const selectLocalPlay = (playId) => {
+    const play = tacticalContext.plays.find((item) => item.id === playId && item.source === 'local');
+    if (!play) return;
+    changeClipClassification({ mode: 'new', playId: play.id, phase: play.phase, situation: play.situation,
+      systemOwn: play.systemOwn, systemRival: play.systemRival, playNameSnapshot: play.name, playDescriptionSnapshot: play.description });
   };
 
   const removeClip = (clipId) => {
@@ -828,7 +869,11 @@ export default function VideoAnalysisLab({ embedded = false, context = null, mat
             onChange={(event) => changeClipProperty('observations', event.target.value)} /></label>
           <div className="tactical-classification" aria-label="Clasificación táctica del corte">
             <div className="properties-heading"><span className="eyebrow">SISTEMAS ENFRENTADOS</span><h4>Clasificación táctica</h4></div>
-            {tacticalContext.plays.length ? <>
+            <label>Modo de asociación<select value={tacticalMode} disabled={!canEdit} onChange={(event) => {
+              const mode = event.target.value; setTacticalMode(mode);
+              if (mode === 'new') setNewPlayDraft({ name: '', team: 'both', phase: clipDraft.classification.phase, situation: clipDraft.classification.situation, systemOwn: clipDraft.classification.systemOwn, systemRival: clipDraft.classification.systemRival, fieldZone: '', result: '', notes: '', description: '' });
+            }}><option value="existing">Vincular existente</option><option value="new">Crear nueva</option></select></label>
+            {tacticalMode === 'existing' && existingTacticalPlays.length ? <>
               <div className="property-times">
                 <label>Fase<select value={clipDraft.classification.phase} disabled={!canEdit} onChange={(event) => changeClipClassification({ phase: event.target.value, situation: '', playId: '', playNameSnapshot: '', playDescriptionSnapshot: '' })}>
                   <option value="">Selecciona fase</option>{tacticalContext.phases.map((phase) => <option key={phase.value} value={phase.value}>{phase.label}</option>)}
@@ -846,10 +891,22 @@ export default function VideoAnalysisLab({ embedded = false, context = null, mat
                 </select></label>
               </div>
               <label>Jugada del PRE<select value={clipDraft.classification.playId} disabled={!canEdit} onChange={(event) => selectTacticalPlay(event.target.value)}>
-                <option value="">Sin jugada vinculada</option>{playsForClassification(tacticalContext, clipDraft.classification).map((play) => <option key={play.id} value={play.id}>{play.name}</option>)}
+                  <option value="">Sin jugada vinculada</option>{playsForClassification({ ...tacticalContext, plays: existingTacticalPlays }, clipDraft.classification).map((play) => <option key={play.id} value={play.id}>{play.name}</option>)}
               </select></label>
               {clipDraft.classification.playId && <small className="tactical-play-snapshot">{clipDraft.classification.playDescriptionSnapshot || 'La jugada no tiene descripción registrada.'}</small>}
-            </> : <p className="property-help">Este PRE todavía no tiene jugadas guardadas en Sistemas enfrentados. Puedes conservar el corte sin clasificación y vincularlo más adelante.</p>}
+            </> : tacticalMode === 'new' ? <>
+              <div className="property-times"><label>Nombre<input value={newPlayDraft?.name || ''} disabled={!canEdit} onChange={(event) => updateNewPlayField('name', event.target.value)} /></label>
+                <label>Equipo<select value={newPlayDraft?.team || 'both'} disabled={!canEdit} onChange={(event) => updateNewPlayField('team', event.target.value)}><option value="local">Local</option><option value="visitor">Visitante</option><option value="both">Ambos</option></select></label></div>
+              <div className="property-times"><label>Fase<select value={newPlayDraft?.phase || ''} disabled={!canEdit} onChange={(event) => updateNewPlayField('phase', event.target.value)}><option value="">Sin especificar</option>{tacticalContext.phases.map((phase) => <option key={phase.value} value={phase.value}>{phase.label}</option>)}</select></label>
+                <label>Situación<input value={newPlayDraft?.situation || ''} disabled={!canEdit} onChange={(event) => updateNewPlayField('situation', event.target.value)} /></label></div>
+              <div className="property-times"><label>Sistema propio<select value={newPlayDraft?.systemOwn || ''} disabled={!canEdit} onChange={(event) => updateNewPlayField('systemOwn', event.target.value)}><option value="">Sin especificar</option>{tacticalContext.systemsOwn.map((value) => <option key={value} value={value}>{value}</option>)}</select></label>
+                <label>Sistema rival<select value={newPlayDraft?.systemRival || ''} disabled={!canEdit} onChange={(event) => updateNewPlayField('systemRival', event.target.value)}><option value="">Sin especificar</option>{tacticalContext.systemsRival.map((value) => <option key={value} value={value}>{value}</option>)}</select></label></div>
+              <div className="property-times"><label>Zona del campo<input value={newPlayDraft?.fieldZone || ''} disabled={!canEdit} onChange={(event) => updateNewPlayField('fieldZone', event.target.value)} /></label><label>Resultado<input value={newPlayDraft?.result || ''} disabled={!canEdit} onChange={(event) => updateNewPlayField('result', event.target.value)} /></label></div>
+              <label>Notas<textarea rows="2" value={newPlayDraft?.notes || ''} disabled={!canEdit} onChange={(event) => updateNewPlayField('notes', event.target.value)} /></label>
+              <label>Descripción táctica<textarea rows="3" value={newPlayDraft?.description || ''} disabled={!canEdit} onChange={(event) => updateNewPlayField('description', event.target.value)} /></label>
+              {tacticalContext.plays.filter((play) => play.source === 'local').length > 0 && <label>Jugada local existente<select value={clipDraft.classification.playId} disabled={!canEdit} onChange={(event) => selectLocalPlay(event.target.value)}><option value="">Crear otra</option>{tacticalContext.plays.filter((play) => play.source === 'local').map((play) => <option key={play.id} value={play.id}>{play.name}</option>)}</select></label>}
+              <button type="button" className="button button-secondary" disabled={!canEdit} onClick={createLocalPlayForClip}>Crear y vincular jugada local</button>
+            </> : <p className="property-help">Este PRE todavía no tiene jugadas guardadas en Sistemas enfrentados. Puedes conservar el corte sin clasificación o crear una jugada local.</p>}
           </div>
           <div className="property-actions"><button className="button button-primary" onClick={saveClipProperties} disabled={!canEdit}>Aplicar cambios</button>
             <button className="button button-secondary" disabled={!canView} onClick={() => play({ id: selectedClip.id,
