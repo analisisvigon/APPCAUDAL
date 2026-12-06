@@ -24102,7 +24102,10 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
 
   const handleTeamChange = (event) => {
     const { name, value } = event.target;
-    const nextValue = name === 'name' ? getSafeRivalNameInput(value) : value;
+    // El nombre se conserva literalmente mientras se edita. Sanitizarlo en
+    // cada pulsación podía interferir con espacios intermedios y pegados.
+    // La validación final continúa aplicándose en rivalFormToDb al guardar.
+    const nextValue = value;
     setTeamFormState((prev) => ({
       ...prev,
       [name]: nextValue,
@@ -37887,7 +37890,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
                   <div className="mt-4 grid gap-3 sm:grid-cols-2">
                     <label className="space-y-1.5 text-xs font-bold uppercase tracking-[0.12em] text-slate-500 sm:col-span-2">
                       <span>Nombre del rival</span>
-                      <input name="name" value={safeTeamFormName} onChange={handleTeamChange} autoComplete="off" autoCorrect="off" autoCapitalize="words" spellCheck="false" className="w-full rounded-2xl border border-white/10 bg-white/[0.055] px-4 py-3 text-base font-black normal-case tracking-normal text-white shadow-inner placeholder:text-slate-600" placeholder="Ej. C.D. Praviano" />
+                      <input name="name" value={teamFormState.name} onChange={handleTeamChange} autoComplete="off" autoCorrect="off" autoCapitalize="words" spellCheck="false" className="w-full rounded-2xl border border-white/10 bg-white/[0.055] px-4 py-3 text-base font-black normal-case tracking-normal text-white shadow-inner placeholder:text-slate-600" placeholder="Ej. C.D. Praviano" />
                     </label>
                     <label className="space-y-1.5 text-xs font-bold uppercase tracking-[0.12em] text-slate-500">
                       <span>Estadio</span>
