@@ -7,7 +7,9 @@ import {
 import {
   ANALYSIS_VERSION, findLocalAnalysisByFingerprint, fingerprintLocalFile, listLocalAnalyses,
   newLocalAnalysis, saveLocalAnalysis, snapshotLocalAnalysis,
+  loadButtonBoards, saveButtonBoards,
 } from './localAnalysisStore';
+import { createBoardButton, createBoardGroup, DEFAULT_BUTTON_BOARDS, normalizeButtonBoards } from './buttonBoards';
 import {
   associateLocalAnalysis, canSeeLocalAnalysis, isAnalysisForMatch, preparePreMatches,
 } from './matchAssociations';
@@ -69,6 +71,11 @@ export default function VideoAnalysisLab({ embedded = false, context = null, mat
   const [clipDraft, setClipDraft] = useState(null);
   const [tacticalMode, setTacticalMode] = useState('existing');
   const [newPlayDraft, setNewPlayDraft] = useState(null);
+  const [buttonBoards, setButtonBoards] = useState(DEFAULT_BUTTON_BOARDS);
+  const [activeBoardId, setActiveBoardId] = useState('board-default');
+  const [editingBoards, setEditingBoards] = useState(false);
+  const [autoCutButtonId, setAutoCutButtonId] = useState('');
+  const autoCutRef = useRef(null);
   const [tool, setTool] = useState('select');
   const [color, setColor] = useState(COLORS[0]);
   const [lineWidth, setLineWidth] = useState(3);
@@ -84,6 +91,7 @@ export default function VideoAnalysisLab({ embedded = false, context = null, mat
   const scopeWritable = !scopedMode || context?.seasonStatus === 'open';
   const analysis = draft?.analysis || null;
   const clips = draft?.clips || [];
+  const activeBoard = buttonBoards.find((board) => board.id === activeBoardId) || buttonBoards[0];
   const tacticalContext = useMemo(() => buildTacticalClassificationContext(selectedMatch, analysis?.localTacticalPlays), [selectedMatch, analysis?.localTacticalPlays]);
   const existingTacticalPlays = useMemo(() => tacticalContext.plays.filter((play) => play.source !== 'local'), [tacticalContext.plays]);
   const sourceVerified = Boolean(source && analysis && source.id === analysis.id);
@@ -115,6 +123,57 @@ export default function VideoAnalysisLab({ embedded = false, context = null, mat
     return { ...current, clips: nextClips, revision: current.revision + 1 };
   });
 
+  const persistBoards = (next) => {
+    setButtonBoards(next);
+    void saveButtonBoards(next).catch(() => setMessage('No se pudo guardar la botonera en este navegador.'));
+  };
+
+  const updateBoard = (boardId, update) => persistBoards(buttonBoards.map((board) => board.id === boardId ? update(board) : board));
+  const createBoard = () => {
+    const board = { id: `board-${Date.now()}`, name: 'Nueva botonera', groups: [createBoardGroup({ name: 'Grupo 1' })], buttons: [] };
+    persistBoards([...buttonBoards, board]); setActiveBoardId(board.id);
+  };
+  const duplicateBoard = () => {
+    if (!activeBoard) return;
+    const copy = { ...activeBoard, id: `board-${Date.now()}`, name: `${activeBoard.name} (copia)`, buttons: activeBoard.buttons.map((button) => ({ ...button, id: `${button.id}-copy-${Date.now()}` })), groups: activeBoard.groups.map((group) => ({ ...group, id: `${group.id}-copy-${Date.now()}`, buttonIds: group.buttonIds.map((id) => `${id}-copy-${Date.now()}`) })) };
+    persistBoards([...buttonBoards, copy]); setActiveBoardId(copy.id);
+  };
+  const deleteBoard = () => {
+    if (!activeBoard || buttonBoards.length <= 1 || !window.confirm(`¿Eliminar la botonera «${activeBoard.name}»? Las etiquetas históricas no se borrarán.`)) return;
+    const next = buttonBoards.filter((board) => board.id !== activeBoard.id); persistBoards(next); setActiveBoardId(next[0].id);
+  };
+  const addBoardButton = () => {
+    if (!activeBoard) return;
+    const button = createBoardButton();
+    updateBoard(activeBoard.id, (board) => ({ ...board, buttons: [...board.buttons, button], groups: board.groups.length ? board.groups.map((group, index) => index ? group : { ...group, buttonIds: [...group.buttonIds, button.id] }) : [createBoardGroup({ buttonIds: [button.id] })] }));
+  };
+  const addBoardGroup = () => { if (activeBoard) updateBoard(activeBoard.id, (board) => ({ ...board, groups: [...board.groups, createBoardGroup()] })); };
+  const editBoardButton = (buttonId, patch) => { if (activeBoard) updateBoard(activeBoard.id, (board) => ({ ...board, buttons: board.buttons.map((button) => button.id === buttonId ? { ...button, ...patch } : button) })); };
+
+  const addButtonTag = (button) => {
+    if (!canEdit) return;
+    if (!selectedClip && autoCutRef.current) {
+      autoCutRef.current.tags = [...(autoCutRef.current.tags || []), { id: uid(), label: button.name, buttonId: button.id }];
+      setMessage(`Etiqueta «${button.name}» añadida al corte en curso.`);
+      return;
+    }
+    if (!selectedClip) { setMessage('Selecciona o crea un corte antes de añadir una etiqueta.'); return; }
+    const tag = { id: uid(), label: button.name, buttonId: button.id };
+    setClips((current) => current.map((clip) => clip.id === selectedClip.id ? { ...clip, tags: [...(Array.isArray(clip.tags) ? clip.tags : []), tag] } : clip));
+    setMessage(`Etiqueta «${button.name}» añadida al corte.`);
+  };
+  const toggleAutomaticCut = (button) => {
+    if (!canEdit || !duration) return;
+    const current = autoCutRef.current;
+    if (!current) { autoCutRef.current = { buttonId: button.id, button, start: time }; setAutoCutButtonId(button.id); setMessage(`Grabando «${button.name}» desde ${formatTime(time)}.`); return; }
+    if (current.buttonId !== button.id) { setMessage(`Termina primero el corte automático «${current.button.name}».`); return; }
+    const clip = createClip({ id: uid(), sourceId: source.id, title: button.name, start: current.start, end: time, duration });
+    if (!clip) { setMessage('El corte automático necesita al menos 0,1 s.'); return; }
+    clip.tags = [{ id: uid(), label: button.name, buttonId: button.id }, ...(current.tags || [])];
+    setClips((items) => [...items, clip]); setSelectedId(clip.id); autoCutRef.current = null; setAutoCutButtonId('');
+    setMessage(`Corte «${button.name}» guardado.`);
+  };
+
   useEffect(() => {
     let active = true;
     const previous = draftRef.current;
@@ -129,8 +188,10 @@ export default function VideoAnalysisLab({ embedded = false, context = null, mat
       setMessage('No se pudo verificar la identidad y el equipo-temporada.');
       return undefined;
     }
-    listLocalAnalyses().then((rows) => {
+    Promise.all([listLocalAnalyses(), loadButtonBoards()]).then(([rows, storedBoards]) => {
       if (!active) return;
+      const boards = normalizeButtonBoards(storedBoards);
+      setButtonBoards(boards); setActiveBoardId(boards[0]?.id || '');
       const accessible = visibleRows(rows);
       setSavedAnalyses(accessible);
       if (!scopedMode && accessible.length) {
@@ -600,6 +661,20 @@ export default function VideoAnalysisLab({ embedded = false, context = null, mat
     return () => window.removeEventListener('keydown', onKeyDown);
   });
 
+  useEffect(() => {
+    const onBoardKeyDown = (event) => {
+      const tag = event.target?.tagName;
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(tag) || event.target?.isContentEditable || event.ctrlKey || event.metaKey || event.altKey) return;
+      const key = event.key.toLowerCase();
+      const button = activeBoard?.buttons.find((item) => item.shortcut && item.shortcut.toLowerCase() === key);
+      if (!button) return;
+      event.preventDefault();
+      if (button.behavior === 'auto') toggleAutomaticCut(button); else addButtonTag(button);
+    };
+    window.addEventListener('keydown', onBoardKeyDown);
+    return () => window.removeEventListener('keydown', onBoardKeyDown);
+  }, [activeBoard, canEdit, selectedClip, time, duration, source]);
+
   const pointAt = (event) => normalizedPoint(event.clientX, event.clientY,
     event.currentTarget.getBoundingClientRect());
   const startDrawing = (event) => {
@@ -762,6 +837,17 @@ export default function VideoAnalysisLab({ embedded = false, context = null, mat
             </svg>}
           </div>
         </div>
+
+        <section className="button-board" aria-label="Botonera de videoanálisis">
+          <div className="button-board-header"><div><span className="eyebrow">BOTONERA</span><strong>{activeBoard?.name || 'Sin botonera'}</strong></div>
+            <label className="board-select"><span className="sr-only">Seleccionar botonera</span><select value={activeBoard?.id || ''} onChange={(event) => setActiveBoardId(event.target.value)}>{buttonBoards.map((board) => <option key={board.id} value={board.id}>{board.name}</option>)}</select></label>
+            <button type="button" className="tool-button" onClick={() => setEditingBoards((value) => !value)}>Editar botonera</button></div>
+          {!editingBoards && <div className="button-board-groups">{activeBoard?.groups.map((group) => <div className="button-group" key={group.id}><span className="group-label">{group.name}</span>{group.buttonIds.map((buttonId) => activeBoard.buttons.find((button) => button.id === buttonId)).filter(Boolean).map((button) => <button type="button" key={button.id} className={`quick-button ${autoCutButtonId === button.id ? 'recording' : ''}`} style={{ '--button-color': button.color }} disabled={!canEdit} onClick={() => button.behavior === 'auto' ? toggleAutomaticCut(button) : addButtonTag(button)}>{button.name}<small>{button.behavior === 'auto' ? (autoCutButtonId === button.id ? 'REC · pulsa para cerrar' : 'Corte automático') : 'Etiqueta'}{button.shortcut ? ` · ${button.shortcut}` : ''}</small></button>)}</div>)}</div>}
+          {editingBoards && activeBoard && <div className="button-board-editor"><div className="property-actions"><button type="button" className="button button-secondary" onClick={createBoard}>Nueva</button><button type="button" className="button button-secondary" onClick={duplicateBoard}>Duplicar</button><button type="button" className="text-danger" disabled={buttonBoards.length <= 1} onClick={deleteBoard}>Eliminar</button><button type="button" className="button button-secondary" onClick={addBoardGroup}>Añadir grupo</button><button type="button" className="button button-secondary" onClick={addBoardButton}>Añadir botón</button></div>
+            <label>Nombre de botonera<input value={activeBoard.name} onChange={(event) => updateBoard(activeBoard.id, (board) => ({ ...board, name: event.target.value }))} /></label>
+            {activeBoard.groups.map((group) => <div className="button-editor-group" key={group.id}><input value={group.name} onChange={(event) => updateBoard(activeBoard.id, (board) => ({ ...board, groups: board.groups.map((item) => item.id === group.id ? { ...item, name: event.target.value } : item) }))} />{group.buttonIds.map((buttonId) => activeBoard.buttons.find((button) => button.id === buttonId)).filter(Boolean).map((button) => <div className="button-editor-row" key={button.id}><input value={button.name} onChange={(event) => editBoardButton(button.id, { name: event.target.value })} /><input type="color" value={button.color} onChange={(event) => editBoardButton(button.id, { color: event.target.value })} /><input maxLength="1" placeholder="Atajo" value={button.shortcut} onChange={(event) => editBoardButton(button.id, { shortcut: event.target.value })} /><select value={button.behavior} onChange={(event) => editBoardButton(button.id, { behavior: event.target.value })}><option value="label">Etiqueta</option><option value="auto">Corte automático</option></select></div>)}</div>)}
+          </div>}
+        </section>
 
         <div className="tool-strip">
           <span className="strip-label">ANOTAR</span>

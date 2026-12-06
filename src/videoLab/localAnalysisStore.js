@@ -1,6 +1,7 @@
 const DB_NAME = 'nexo-video-analysis-local-v1';
 const STORE_NAME = 'analyses';
 export const ANALYSIS_VERSION = 1;
+export const BUTTON_BOARD_RECORD_ID = '__video-button-boards__';
 
 function openDatabase() {
   return new Promise((resolve, reject) => {
@@ -53,6 +54,15 @@ export async function saveLocalAnalysis(analysis) {
   } finally {
     database.close();
   }
+}
+
+export async function loadButtonBoards() {
+  const record = await readRequest((store) => store.get(BUTTON_BOARD_RECORD_ID));
+  return Array.isArray(record?.boards) ? record.boards : null;
+}
+
+export async function saveButtonBoards(boards) {
+  return saveLocalAnalysis({ id: BUTTON_BOARD_RECORD_ID, type: 'button-boards', version: ANALYSIS_VERSION, boards, updatedAt: new Date().toISOString() });
 }
 
 const CHUNK_SIZE = 4 * 1024 * 1024;

@@ -33,6 +33,7 @@ export function createClip({ id, sourceId, title, start, end, duration }) {
     out: end,
     // Prepared for the future canonical-play link and tactical classification.
     tacticalLink: null,
+    tags: [],
     observations: '',
     annotations: [],
   };
