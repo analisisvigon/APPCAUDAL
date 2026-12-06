@@ -14,13 +14,14 @@ const analysis = {
   moments: [{ label: 'Inicio', count: 1, color: '#f59e0b', minutes: 20 }],
   quality: { missingType: 0, missingPhase: 1, missingMoment: 2, indeterminate: 0 },
   microcycles: [{ key: 'mc:1', label: 'Microciclo 1', from: '2026-11-30', to: '2026-11-30', sessions: 2, count: 4, minutes: 95 }],
-  microcycleBreakdown: [{ key: 'mc:1', from: '2026-11-30', to: '2026-11-30', sessions: 2, count: 4, minutes: 95,
+  microcycleBreakdown: [{ key: 'mc:1',
     types: [{ label: 'Posesión', count: 2, color: '#2563eb' }], phases: [{ label: 'Ataque', count: 2, color: '#16a34a' }], moments: [{ label: 'Inicio', count: 1, color: '#f59e0b' }] }],
 };
 const source = readFileSync(new URL('./seasonMemoryComposer.js', import.meta.url), 'utf8');
 assert.match(source, /addMicrocycleComparisonCards/, 'la comparativa por microciclo permanece en el compositor');
 assert.match(source, /Periodo analizado/, 'el periodo analizado permanece en el capitulo 05');
 assert.match(source, /media.*sesion/, 'la duracion media por microciclo permanece en el PDF');
+assert.doesNotMatch(source, /undefined sesiones|NaN minutos/, 'el compositor no imprime valores artificiales de microciclos');
 
 const pdf = composeSeasonMemoryPdf({ context, rosterData: { active: [player], historical: [player] }, training, model });
 assert.ok(Math.abs(pdf.internal.pageSize.getWidth() - 210) < 0.01);

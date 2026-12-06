@@ -12,6 +12,13 @@ const C = { ink: [17, 24, 39], muted: [107, 114, 128], line: [209, 213, 219], pa
 const themeAccent = (context) => pdfColor(context?.primaryColor || context?.brandColor || context?.colors?.primary || context?.accentColor) || C.accent;
 const visibleScope = (context) => `${context?.displayName || context?.teamName || 'Equipo'} · ${context?.seasonLabel || 'Temporada'}`;
 const plural = (count, singular, pluralForm) => `${count} ${Number(count) === 1 ? singular : pluralForm}`;
+const normalizePdfText = (value) => {
+  const replacements = [['\u00c3\u00a1', 'á'], ['\u00c3\u00a9', 'é'], ['\u00c3\u00ad', 'í'], ['\u00c3\u00b3', 'ó'], ['\u00c3\u00ba', 'ú'], ['\u00c3\u00b1', 'ñ'], ['\u00c3\u0081', 'Á'], ['\u00c3\u0089', 'É'], ['\u00c3\u008d', 'Í'], ['\u00c3\u0093', 'Ó'], ['\u00c3\u009a', 'Ú'], ['\u00c3\u0091', 'Ñ'], ['\u00c3\u00bc', 'ü'], ['\u00c2\u00b7', '·'], ['\u00e2\u0080\u0094', '—'], ['\u00e2\u0080\u0093', '–'], ['\u00e2\u0080\u0098', '‘'], ['\u00e2\u0080\u0099', '’'], ['\u00c2\u00bf', '¿'], ['\u00c2\u00a1', '¡']];
+  return replacements.reduce((result, [from, to]) => result.split(from).join(to), String(value ?? ''))
+    .replace(/\u00c3\u00a1/g, String.fromCharCode(0xe1)).replace(/\u00c3\u00a9/g, String.fromCharCode(0xe9)).replace(/\u00c3\u00ad/g, String.fromCharCode(0xed)).replace(/\u00c3\u00b3/g, String.fromCharCode(0xf3)).replace(/\u00c3\u00ba/g, String.fromCharCode(0xfa)).replace(/\u00c3\u00b1/g, String.fromCharCode(0xf1))
+    .replace(/\u00c3\u0081/g, String.fromCharCode(0xc1)).replace(/\u00c3\u0089/g, String.fromCharCode(0xc9)).replace(/\u00c3\u008d/g, String.fromCharCode(0xcd)).replace(/\u00c3\u0093/g, String.fromCharCode(0xd3)).replace(/\u00c3\u009a/g, String.fromCharCode(0xda)).replace(/\u00c3\u0091/g, String.fromCharCode(0xd1)).replace(/\u00c3\u00bc/g, String.fromCharCode(0xfc))
+    .replace(/\u00c2\u00b7/g, String.fromCharCode(0xb7)).replace(/\u00e2\u0080\u0094/g, String.fromCharCode(0x2014)).replace(/\u00e2\u0080\u0093/g, String.fromCharCode(0x2013)).replace(/\u00c2\u00bf/g, String.fromCharCode(0xbf)).replace(/\u00c2\u00a1/g, String.fromCharCode(0xa1)).replace(/\bsesion\b/g, String.fromCharCode(115, 101, 115, 105, 243, 110)).replace(/\bTipologias\b/g, `Tipolog${String.fromCharCode(237)}as`).replace(/\bDistribucion\b/g, `Distribuci${String.fromCharCode(243)}n`).replace(/\bCompeticion\b/g, `Competici${String.fromCharCode(243)}n`).replace(/\bAnalisis\b/g, `An${String.fromCharCode(225)}lisis`).replace(/\bmetodologico\b/g, `metodol${String.fromCharCode(243)}gico`).replace(/\bDocumentacion\b/g, `Documentaci${String.fromCharCode(243)}n`);
+};
 function addPlayerPositionMap(pdf, usage, page) {
   const model = buildPlayerPositionMapModel(usage);
   if (!model.officialMinutes || !model.positions.length) return;
@@ -23,8 +30,8 @@ function addPlayerPositionMap(pdf, usage, page) {
   const legendX = 168; text(pdf, 'POSICIONES', legendX, y + 3, { size: 4.2, bold: true, color: C.muted });
   model.positions.slice(0, 4).forEach((position, index) => { const yy = y + 9 + index * 6; text(pdf, `${position.markerNumber}. ${position.position}`, legendX, yy, { size: 4.1, bold: true, maxWidth: 27 }); text(pdf, `${Math.round(position.minutes)}' · ${position.percentage}%`, 196, yy + 3.5, { size: 3.8, color: C.muted, align: 'right' }); });
 }
-const text = (pdf, value, x, y, options = {}) => { pdf.setFont('helvetica', options.bold ? 'bold' : 'normal'); pdf.setFontSize(options.size || 9); pdf.setTextColor(...(options.color || C.ink)); pdf.text(String(value ?? ''), x, y, { align: options.align || 'left', maxWidth: options.maxWidth }); };
-const wrap = (pdf, value, x, y, width, options = {}) => { pdf.setFont('helvetica', options.bold ? 'bold' : 'normal'); pdf.setFontSize(options.size || 9); pdf.setTextColor(...(options.color || C.ink)); const rows = pdf.splitTextToSize(String(value ?? ''), width); rows.forEach((row, i) => pdf.text(row, x, y + i * (options.leading || 5))); return y + rows.length * (options.leading || 5); };
+const text = (pdf, value, x, y, options = {}) => { pdf.setFont('helvetica', options.bold ? 'bold' : 'normal'); pdf.setFontSize(options.size || 9); pdf.setTextColor(...(options.color || C.ink)); pdf.text(normalizePdfText(value), x, y, { align: options.align || 'left', maxWidth: options.maxWidth }); };
+const wrap = (pdf, value, x, y, width, options = {}) => { pdf.setFont('helvetica', options.bold ? 'bold' : 'normal'); pdf.setFontSize(options.size || 9); pdf.setTextColor(...(options.color || C.ink)); const rows = pdf.splitTextToSize(normalizePdfText(value), width); rows.forEach((row, i) => pdf.text(row, x, y + i * (options.leading || 5))); return y + rows.length * (options.leading || 5); };
 const rect = (pdf, x, y, w, h, color, radius = 0) => { pdf.setFillColor(...color); radius ? pdf.roundedRect(x, y, w, h, radius, radius, 'F') : pdf.rect(x, y, w, h, 'F'); };
 const pdfColor = (value) => {
   if (Array.isArray(value)) return value;
@@ -383,8 +390,8 @@ function addPlayerV2(pdf, context, player, index, total, trainingRows = [], imag
 
 // Reemplazo de maquetacion del indice: filas mas visibles y mejor uso vertical.
 function addIndexV2(pdf, sections, context) {
-  addHeader(pdf, 'Indice general');
-  text(pdf, 'INDICE', M, 43, { size: 24, bold: true, color: C.dark });
+  addHeader(pdf, 'Índice general');
+  text(pdf, 'ÍNDICE', M, 43, { size: 24, bold: true, color: C.dark });
   text(pdf, `${context?.displayName || 'Equipo'} · ${context?.seasonLabel || ''}`, M, 54, { size: 9, color: C.muted });
   const descriptions = { '': 'Visión general de la temporada.', '01': 'Composición e identidad del equipo.', '02': 'Seguimiento y participación individual.', '03': 'Resultados, clasificaciones y partidos acreditados.', '04': 'Cuaderno histórico, microciclos y sesiones realizadas.', '05': 'Balance metodológico y competitivo.' };
   let y = 72;
@@ -442,9 +449,10 @@ function addPlayerV2Compact(pdf, context, player, index, total, trainingRows = [
 // Composicion compacta del capitulo 05: evita paginas casi vacias cuando no
 // existen partidos y mantiene las clasificaciones en bloques de dos columnas.
 function addMicrocycleComparisonCards(pdf, context, state, analysis) {
-  const rows = analysis?.microcycleBreakdown || [];
+  const metadata = new Map((analysis?.microcycles || []).map((item) => [String(item.key), item]));
+  const rows = (analysis?.microcycleBreakdown || []).map((row) => ({ ...(metadata.get(String(row.key)) || {}), ...row }));
   for (const row of rows) {
-    const categories = [['Tipologias', row.types || []], ['Fases', row.phases || []], ['Momentos', row.moments || []]];
+    const categories = [[`Tipolog${String.fromCharCode(237)}as`, row.types || []], ['Fases', row.phases || []], ['Momentos', row.moments || []]];
     const maxRows = Math.max(1, ...categories.map(([, values]) => values.filter((item) => item.count > 0).length));
     const height = 30 + maxRows * 7;
     state = groupNeed(pdf, context, state, height, 'Comparativa por microciclo');
@@ -463,9 +471,9 @@ function addMicrocycleComparisonCards(pdf, context, state, analysis) {
 }
 
 function addGroupChapterV2(pdf, context, training, model) {
-  addChapterCoverV2(pdf, context, '05', 'Analisis grupal', 'Informe metodologico y competitivo de los registros acreditados.');
+  addChapterCoverV2(pdf, context, '05', 'Análisis grupal', 'Informe metodológico y competitivo de los registros acreditados.');
   const analysis = training?.analysis; let state = beginGroupPage(pdf, context, '05.1 · Entrenamientos');
-  if (!analysis) { text(pdf, 'Analisis de entrenamientos no disponible.', M, state.cursor, { size: 8, color: C.muted }); addFooter(pdf, context); return; }
+  if (!analysis) { text(pdf, 'Análisis de entrenamientos no disponible.', M, state.cursor, { size: 8, color: C.muted }); addFooter(pdf, context); return; }
   pdf.__groupActivityCount = analysis.activityCount;
   state = addGroupMetricsCompact(pdf, context, state, analysis, training);
   state = addEvolutionCompact(pdf, state, training?.sessions);
@@ -475,13 +483,13 @@ function addGroupChapterV2(pdf, context, training, model) {
   if (microRows.length) {
     state = groupNeed(pdf, context, state, 17 + microRows.length * 8, '05.1 · Entrenamientos');
     text(pdf, 'Resumen por microciclo', M, state.cursor + 6, { size: 7, bold: true });
-    microRows.forEach((row, index) => { const y = state.cursor + 13 + index * 8; const period = row.from === row.to ? memoryDate(row.from) : `${memoryDate(row.from) || '—'} – ${memoryDate(row.to) || '—'}`; const average = formatTrainingDuration(Math.round((row.minutes || 0) / Math.max(1, row.sessions || 0))); text(pdf, row.label, M, y, { size: 5.3, bold: true }); text(pdf, `${period} · ${plural(row.sessions, 'sesion', 'sesiones')} · ${row.count} tareas · media ${average}/sesion`, M + 35, y, { size: 5, color: C.muted, maxWidth: 130 }); text(pdf, formatTrainingDuration(row.minutes), 196, y, { size: 5.2, bold: true, align: 'right' }); });
+    microRows.forEach((row, index) => { const y = state.cursor + 13 + index * 8; const period = row.from === row.to ? memoryDate(row.from) : `${memoryDate(row.from) || '—'} – ${memoryDate(row.to) || '—'}`; const average = formatTrainingDuration(Math.round((row.minutes || 0) / Math.max(1, row.sessions || 0))); text(pdf, row.label, M, y, { size: 5.3, bold: true }); text(pdf, `${period} · ${plural(row.sessions, 'sesión', 'sesiones')} · ${row.count} tareas · media ${average}/sesión`, M + 35, y, { size: 5, color: C.muted, maxWidth: 130 }); text(pdf, formatTrainingDuration(row.minutes), 196, y, { size: 5.2, bold: true, align: 'right' }); });
     state.cursor += 17 + microRows.length * 8;
   }
   const typeDenominator = (analysis.types || []).reduce((sum, row) => sum + row.count, 0);
   state = groupNeed(pdf, context, state, 55, '05.1 · Entrenamientos');
-  text(pdf, 'Distribucion metodologica', M, state.cursor + 6, { size: 8, bold: true }); state.cursor += 9;
-  state = addDistributionCompact(pdf, context, state, 'Tipologias de tareas', analysis.types, typeDenominator, analysis.activityCount, 2);
+  text(pdf, 'Distribución metodológica', M, state.cursor + 6, { size: 8, bold: true }); state.cursor += 9;
+  state = addDistributionCompact(pdf, context, state, 'Tipologías de tareas', analysis.types, typeDenominator, analysis.activityCount, 2);
   state = addDistributionCompact(pdf, context, state, 'Fases del juego', analysis.phases, analysis.phaseActivityCount, analysis.activityCount, 2);
   state = addDistributionCompact(pdf, context, state, 'Momentos del juego', analysis.moments, analysis.momentActivityCount, analysis.activityCount, 2);
   state = addMicrocycleComparisonCards(pdf, context, state, analysis);
