@@ -286,7 +286,7 @@ export function CalendarWeekView({ days, grouped, events, selectedDay, onSelectD
 
 export default function TeamCalendarSection({ client, clubId, membership, preferredContextId,
   matches, teams, competitions = [], onRefreshMatches, onOpenSession, onOpenMatch, onOpenPerformance,
-  onOpenMicrocycle, onDirtyChange, mode = 'calendar', initialMicrocycleRequest = null }) {
+  onOpenMicrocycle, onDirtyChange, onContextChange, mode = 'calendar', initialMicrocycleRequest = null }) {
   const [month, setMonth] = useState(() => { const now = new Date(); return new Date(now.getFullYear(), now.getMonth(), 1); });
   const [weekAnchor, setWeekAnchor] = useState(() => initialMicrocycleRequest?.date || calendarLocalDateKey());
   const [selectedWeekDay, setSelectedWeekDay] = useState(() => initialMicrocycleRequest?.date || '');
@@ -334,6 +334,7 @@ export default function TeamCalendarSection({ client, clubId, membership, prefer
   const [error, setError] = useState('');
   const [matchError, setMatchError] = useState('');
   const selectedContext = contexts.find((row) => row.id === contextId) || null;
+  useEffect(() => { onContextChange?.(contextId); }, [contextId, onContextChange]);
   const weekDays = useMemo(() => calendarWeekDays(weekAnchor), [weekAnchor]);
   const monday = weekDays[0];
   const boundedWeek = seasonWeekForDate(selectedContext,

@@ -7,6 +7,7 @@ import GroupTrainingAnalysis from './components/GroupTrainingAnalysis.jsx';
 import GroupTrainingContext from './components/GroupTrainingContext.jsx';
 import { groupRosterPlayers } from './utils/rosterGroups';
 import { SportsContextCoordinator, loadAuthorizedSportsContexts, loadOperationalPreferredContextId, verifySelectableSportsContext, verifySportsContext } from './sports/authorizedContext';
+import { authorizeMatchCreation, chooseMatchCreateCtsId } from './sports/matchCreationContext.js';
 import {
   assertCtsCreate, assertCtsMatchWrite, canWriteOperationalCts,
   createAndConfirmCtsPlayer, resolveRosterContext,
@@ -5435,6 +5436,11 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
   const [matchSubmitSuccess, setMatchSubmitSuccess] = useState('');
   const [matchFieldErrors, setMatchFieldErrors] = useState({});
   const [isSavingMatch, setIsSavingMatch] = useState(false);
+  const [calendarCtsId, setCalendarCtsId] = useState('');
+  const [matchCreateContexts, setMatchCreateContexts] = useState([]);
+  const [matchCreateCtsId, setMatchCreateCtsId] = useState('');
+  const [matchCreateContextLoading, setMatchCreateContextLoading] = useState(false);
+  const [matchCreateContextError, setMatchCreateContextError] = useState('');
   const [ownClubStadium, setOwnClubStadium] = useState('');
   const [ownDefaultFormation, setOwnDefaultFormation] = useState(DEFAULT_OWN_FORMATION);
   const [matchStadiumManuallyEdited, setMatchStadiumManuallyEdited] = useState(false);
@@ -25243,6 +25249,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
     setMatchSubmitSuccess('');
     setMatchFieldErrors({});
     setMatchStadiumManuallyEdited(Boolean(match?.stadium));
+    setMatchCreateCtsId(match ? '' : (selectedCtsId || calendarCtsId));
     if (match) {
       setEditingMatchId(match.id);
       setMatchFormState({ ...normalizeMatch(match), time: calendarTime(match.time) });
@@ -25257,6 +25264,28 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
     setMatchFormSection(section);
     setIsMatchPanelOpen(true);
   };
+
+  useEffect(() => {
+    if (!isMatchPanelOpen || editingMatchId) return undefined;
+    let active = true;
+    setMatchCreateContextLoading(true);
+    setMatchCreateContextError('');
+    loadAuthorizedSportsContexts(supabase).then((contexts) => {
+      if (!active) return;
+      const available = contexts.filter((context) =>
+        context.clubId === identity?.membership?.club_id && context.seasonStatus === 'open');
+      setMatchCreateContexts(available);
+      setMatchCreateCtsId((current) => chooseMatchCreateCtsId(
+        available, selectedCtsId, calendarCtsId, current));
+    }).catch(() => {
+      if (active) {
+        setMatchCreateContexts([]);
+        setMatchCreateCtsId('');
+        setMatchCreateContextError('No se pudieron verificar los equipos y temporadas autorizados.');
+      }
+    }).finally(() => { if (active) setMatchCreateContextLoading(false); });
+    return () => { active = false; };
+  }, [isMatchPanelOpen, editingMatchId, selectedCtsId, calendarCtsId, identity?.membership?.club_id]);
 
   const closeMatchForm = () => {
     setIsMatchPanelOpen(false);
@@ -25566,18 +25595,25 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
     try {
       setIsSavingMatch(true);
       const snapshot = sportsSnapshotRef.current;
-      if (snapshot) {
-        if (editingMatchId) {
-          await assertCtsMatchWrite(supabase, sportsContextCoordinatorRef.current, snapshot, editingMatchId);
-        } else {
-          await assertCtsCreate(supabase, sportsContextCoordinatorRef.current, snapshot);
+      let writeContext = snapshot?.context || null;
+      if (!editingMatchId) {
+        if (matchCreateContextLoading || matchCreateContextError ||
+            !matchCreateContexts.some((context) => context.id === matchCreateCtsId)) {
+          throw new Error('Selecciona un equipo y temporada abiertos y autorizados antes de crear el partido.');
         }
+        writeContext = await authorizeMatchCreation(supabase, matchCreateCtsId,
+          identity?.membership?.club_id, selectedCtsId);
+      } else if (snapshot) {
+        await assertCtsMatchWrite(supabase, sportsContextCoordinatorRef.current, snapshot, editingMatchId);
       }
-      const payload = createPartidoPayload(matchFormState, teams, competitions, snapshot?.context);
+      const payload = createPartidoPayload(matchFormState, teams, competitions, writeContext);
       if (snapshot) sportsContextCoordinatorRef.current.assertWritable(snapshot);
+      if (!editingMatchId && payload.club_team_season_id !== matchCreateCtsId) {
+        throw new Error('No se pudo confirmar el equipo y temporada del partido.');
+      }
       const request = editingMatchId
         ? supabase.from("partidos").update(payload).eq("id", editingMatchId).select("id").single()
-        : supabase.from("partidos").insert(payload).select("id").single();
+        : supabase.from("partidos").insert(payload).select("id,club_team_season_id").single();
       const { data: savedMatch, error: saveError } = await request;
       if (saveError) {
         console.error("[CREATE_MATCH_ERROR]", saveError);
@@ -25585,6 +25621,10 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
         return;
       }
       const savedMatchId = editingMatchId || savedMatch?.id;
+      if (!editingMatchId && savedMatch?.club_team_season_id !== matchCreateCtsId) {
+        setMatchSubmitError('El servidor no confirmó la vinculación al equipo y temporada. Revisa el partido antes de continuar.');
+        return;
+      }
       const rivalLineup = safeArray(matchFormState.preRivalLineup);
       if (savedMatchId && rivalLineup.some(Boolean)) {
         try {
@@ -25632,7 +25672,9 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
       closeMatchForm();
     } catch (saveError) {
       console.error('[CREATE_MATCH_ERROR]', saveError);
-      setMatchSubmitError('No se ha podido crear el encuentro.');
+      const message = saveError?.message || '';
+      setMatchSubmitError(!editingMatchId && /equipo|temporada|permiso/i.test(message)
+        ? message : 'No se ha podido crear el encuentro.');
     } finally {
       setIsSavingMatch(false);
     }
@@ -33796,6 +33838,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
         {activeTab === 'Calendario' ? (
           <TeamCalendarSection mode="calendar" client={supabase} clubId={identity?.membership?.club_id || ''}
             membership={identity?.membership} preferredContextId={selectedCtsId}
+            onContextChange={setCalendarCtsId}
             matches={matches} teams={teams} competitions={competitions} onRefreshMatches={loadPartidos}
             onOpenSession={(target) => {
               setCalendarSessionTarget(target);
@@ -33812,6 +33855,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
             initialMicrocycleRequest={microcycleRequest} onDirtyChange={setMicrocyclesDirty}
             client={supabase} clubId={identity?.membership?.club_id || ''}
             membership={identity?.membership} preferredContextId={microcycleRequest?.contextId || selectedCtsId}
+            onContextChange={setCalendarCtsId}
             matches={matches} teams={teams} competitions={competitions} onRefreshMatches={loadPartidos}
             onOpenSession={(target) => { setCalendarSessionTarget(target); setActiveTab('Sesiones'); }}
             onOpenMatch={(match) => { setActiveTab('Partidos'); openMatchPage(match, 'PRE'); }}
@@ -38122,6 +38166,21 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
             </div>
 
             <form noValidate onSubmit={handleMatchSubmit} className="mobile-form-controls min-h-0 space-y-5 overflow-y-auto px-6 py-6 sm:px-8">
+              {!editingMatchId && <label className="block space-y-2 text-sm text-slate-300">
+                <span className="text-xs font-black uppercase tracking-[0.16em] text-slate-500">Equipo y temporada</span>
+                <select value={matchCreateCtsId} disabled={matchCreateContextLoading || isSavingMatch}
+                  onChange={(event) => setMatchCreateCtsId(event.target.value)}
+                  className="w-full rounded-2xl border border-white/10 bg-[#091428] px-4 py-3 text-sm text-white">
+                  <option value="">Selecciona un equipo y temporada</option>
+                  {matchCreateContexts.map((context) => <option key={context.id} value={context.id}>
+                    {context.teamName} · {context.seasonLabel}
+                  </option>)}
+                </select>
+                {matchCreateContextLoading && <span className="block text-xs">Verificando equipos y temporadas autorizados…</span>}
+                {matchCreateContextError && <span role="alert" className="block text-xs text-red-200">{matchCreateContextError}</span>}
+                {!matchCreateContextLoading && !matchCreateContextError && !matchCreateContexts.length &&
+                  <span role="status" className="block text-xs text-amber-200">No hay un equipo y temporada abiertos con acceso autorizado. No se puede crear el partido.</span>}
+              </label>}
               <div className="grid gap-4 md:grid-cols-2">
                 <label className="space-y-2 text-sm text-slate-300">
                   <span className="text-xs font-black uppercase tracking-[0.16em] text-slate-500">Rival</span>
