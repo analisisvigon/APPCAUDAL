@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
+import { isRevisionConflictError } from '../src/utils/revisionConflict.js';
 
 const source = readFileSync(new URL('../src/components/training/PlannedSessionsSection.jsx', import.meta.url), 'utf8');
 
@@ -14,7 +15,7 @@ assert.match(source, /operationRef\.current \|\| creationUncertain\) return;/,
   'Guardar no vuelve a crear un borrador tras una respuesta incierta');
 assert.match(source, /disabled=\{busy \|\| !dirty \|\| conflict \|\| creationUncertain \|\| dateNeedsReconciliation\}/,
   'el botón Guardar comunica el bloqueo');
-assert.match(source, /const nextRevision = await savePlannedSession\([\s\S]*?advance\(nextRevision\)[\s\S]*?const data = await loadPlannedSession\([\s\S]*?assertPlanned03cReload\(working, fresh, revision, orderChanged\)[\s\S]*?Guardado y verificado/,
+assert.match(source, /const nextRevision = [\s\S]*?savePlannedSession\([\s\S]*?advance\(nextRevision\)[\s\S]*?const data = await loadPlannedSession\([\s\S]*?assertPlanned03cReload\(working, fresh, revision, orderChanged\)[\s\S]*?Guardado y verificado/,
   'el éxito completo solo se muestra después de confirmar y recargar el snapshot');
 assert.match(source, /if \(!\['42501', '23514', '22023', '0A000', '22001'\].includes\(cause\?\.code\)\) setCreationUncertain\(true\);/,
   'si 03C confirma pero falla la recarga se bloquean nuevos guardados hasta verificar el snapshot');
@@ -38,6 +39,9 @@ for (const scenario of ['validation', 'conflict', 'lost-read']) {
     savableDistributionDirty: false, exerciseDimensionsDirty: false, v12Supported: false, valueDirty: false,
     mcDirty: false, mcV4Supported: false, materialSupported: false, rosterSyncReady: false,
     rosterSyncProbeComplete: true, editorDirty: true, client: {}, hasPlannedLibraryItems: () => false,
+    plannedLibraryVideoLinkChanges: () => [], plannedFreeVideoLinkChanges: () => [],
+    checkPlannedFreeVideoLinksReady: async () => true,
+    savePlannedLibraryVideoLinks: async () => {}, savePlannedFreeVideoLinks: async () => {},
     setEditor: noop, setBaseline: noop, setBusy: noop, setNotice: noop, setError: e => errors.push(e),
     setCreationUncertain: v => uncertain.push(v), setConflict: v => conflicts.push(v),
     createPlannedDraft: () => { calls.push('create'); return 'draft'; }, createEmptyPlannedEditor: () => ({}),
@@ -48,6 +52,7 @@ for (const scenario of ['validation', 'conflict', 'lost-read']) {
     },
     loadPlannedSession: () => { calls.push('read'); fail('08006'); },
     readError: e => e.message, errorKind: e => e.code,
+    isRevisionConflictError,
   };
   await runInNewContext(handler + '\nsave()', ctx);
   assert.deepEqual(calls, scenario === 'lost-read' ? ['create','save','read'] : ['create','save']);

@@ -1,3 +1,5 @@
+import { isRevisionConflictError } from '../utils/revisionConflict.js';
+
 export const STANDINGS_BUCKET = 'season-memory-standings';
 const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const VIDEO_MAX_LENGTH = 2048;
@@ -134,7 +136,11 @@ export async function saveSeasonMemoryVideoSelection(client, { context, matchId,
     p_rows: rows,
   });
   if (error) {
-    if (String(error.code || '') === '40001') throw new Error('La selección cambió en otra pestaña o por otro usuario. Recarga antes de reintentar.');
+    if (isRevisionConflictError(error)) {
+      const conflict = new Error('La selección cambió en otra pestaña o por otro usuario. Recarga antes de reintentar.');
+      conflict.code = String(error.code || '').toUpperCase();
+      throw conflict;
+    }
     if (String(error.code || '') === '42501') throw new Error('No tienes permiso para modificar los vídeos de este CTS o la temporada está cerrada.');
     throw new Error(error.message || 'No se pudo guardar la selección de vídeos.');
   }

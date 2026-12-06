@@ -1,5 +1,6 @@
 import { blankMicrocycleDraft, hydrateMicrocycleDraft, loadMicrocycle2b,
   saveMicrocycle2b, verifyMicrocycleSave } from './microcycles2bStore.js';
+import { REVISION_CONFLICT_CODES } from '../utils/revisionConflict.js';
 
 const validWeek = (days) => {
   if (!Array.isArray(days) || days.length !== 7 || !/^\d{4}-\d{2}-\d{2}$/.test(days[0])) return false;
@@ -33,7 +34,7 @@ export const copyMicrocycleDraft = (source, sourceDays, targetDays, includeObser
 };
 
 const stale = () => Object.assign(new Error('La planificación cambió desde que se abrió. Recarga antes de copiar.'),
-  { code: '40001' });
+  { code: REVISION_CONFLICT_CODES[0] });
 
 export const applyMicrocycleCopy = async (client, { sourcePlan, sourceContextId, sourceDays,
   targetPlan, targetContextId, targetDays, includeObservations, overwriteConfirmed = false, season }) => {

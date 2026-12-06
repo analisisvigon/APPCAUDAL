@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { loadMicrocycle2b } from '../../data/microcycles2bStore.js';
 import { applyMicrocycleCopy, copyMicrocycleDraft } from '../../data/microcycles2cCopy.js';
 import { calendarWeekDays, shiftCalendarWeek } from '../../utils/teamCalendar.js';
+import { isRevisionConflictError } from '../../utils/revisionConflict.js';
 
 const label = (monday) => monday ? new Date(`${monday}T12:00:00`).toLocaleDateString('es-ES', {
   day: 'numeric', month: 'long', year: 'numeric',
@@ -89,7 +90,7 @@ export default function MicrocycleCopyDialog({ client, contexts, initialContextI
       setSaved(row);
     } catch (cause) {
       setRetryBlocked(true);
-      setSaveError(cause?.code === '40001'
+      setSaveError(isRevisionConflictError(cause)
         ? 'Otra persona modificó el origen o el destino. Recarga ambas semanas antes de volver a copiar.'
         : `No se pudo confirmar la copia. No repitas el guardado sin comprobar el destino. ${cause?.message || ''}`);
     } finally { setSaving(false); }

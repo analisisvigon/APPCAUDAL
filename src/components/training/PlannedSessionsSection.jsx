@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { isRevisionConflictError } from '../../utils/revisionConflict.js';
 import {
   assertPlanned03cReload,
   buildPlannedSavePayload,
@@ -110,7 +111,7 @@ const readError = (error) => error?.message || 'No se pudo completar la operaci�
 const blankTask = (id) => ({ id, kind: 'free', title: '', description: '', comments: '', url: '', minutes: '' });
 const errorKind = (error) => {
   if (error?.code === '42501' || error?.code === 'PGRST301' || error?.status === 401 || error?.status === 403) return 'Permisos';
-  if (error?.code === '40001') return 'Conflicto de revisión';
+  if (isRevisionConflictError(error)) return 'Conflicto de revisión';
   if (['23505', '23514', '22023', '0A000', '22001'].includes(error?.code)) return 'Validación';
   return 'Conexión o servidor';
 };
@@ -521,7 +522,7 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
       window.dispatchEvent(new Event('planned-session-data-changed'));
     } catch (cause) {
       if (scope !== deletionScopeRef.current) return;
-      if (cause?.code === '40001') setConflict(true);
+      if (isRevisionConflictError(cause)) setConflict(true);
       setError(`No se pudo confirmar la eliminación. ${readError(cause)}`);
     } finally { operationRef.current = false; setBusy(false); }
   };
@@ -564,7 +565,7 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
           : 'Sesión reactivada y verificada en el servidor.');
       window.dispatchEvent(new Event('planned-session-data-changed'));
     } catch (cause) {
-      if (cause?.code === '40001') setConflict(true);
+      if (isRevisionConflictError(cause)) setConflict(true);
       setError(`${errorKind(cause)}: no se pudo verificar el cambio de estado. ${readError(cause)}`);
     } finally { operationRef.current = false; setBusy(false); }
   };
@@ -1304,7 +1305,7 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
         setError(`Conexión o servidor: no se pudo confirmar si se creó el borrador. No repitas Guardar: actualiza la lista y comprueba si apareció una sesión nueva antes de iniciar otra. ${readError(cause)}`);
       } else if (stage === 'guardar número MC' && ['23505', '23514'].includes(cause?.code)) {
         setError(`Validación de MC: ${readError(cause)}. ${completed.length ? 'Ya se guardó: ' + completed.join(', ') + '. ' : ''}Revisa el número antes de reintentar.`);
-      } else if (cause?.code === '40001') {
+      } else if (isRevisionConflictError(cause)) {
         setConflict(true);
         setError(`Revisión obsoleta al ${stage}. ${completed.length ? `Ya se guardó: ${completed.join(', ')}. ` : ''}Los demás cambios siguen en pantalla; recarga antes de reintentar.`);
       } else {
@@ -1345,7 +1346,7 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
       window.dispatchEvent(new Event('planned-session-data-changed'));
       await refreshList(selected.id);
     } catch (cause) {
-      if (cause?.code === '40001') setConflict(true);
+      if (isRevisionConflictError(cause)) setConflict(true);
       setError(`${errorKind(cause)}: no se pudo confirmar. ${readError(cause)}`);
     } finally { operationRef.current = false; setBusy(false); }
   };
@@ -1397,7 +1398,7 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
       window.dispatchEvent(new Event('planned-session-data-changed'));
       await refreshList(selected.id);
     } catch (cause) {
-      if (cause?.code === '40001') setConflict(true);
+      if (isRevisionConflictError(cause)) setConflict(true);
       if (cause?.confirmationUncertain || realizationVerified) {
         setRealizationLoadError(readError(cause));
         setRealizationLoadedFor(editor.id);
@@ -1449,7 +1450,7 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
   };
 
   const handle04bError = (cause, action) => {
-    if (cause?.code === '40001') {
+    if (isRevisionConflictError(cause)) {
       setConflict(true);
       setError(`La revisión cambió mientras intentabas ${action}. No se sobrescribieron tus cambios; recarga la sesión para continuar.`);
     } else {
@@ -1729,7 +1730,7 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
       const fresh = hydratePlannedEditor(data.session, data.slots, data.items);
       setEditor(fresh); setBaseline(fresh); setFieldDimensions(next); setFieldBaseline(next);
       setNotice('Dimensiones guardadas y verificadas.');
-    } catch (cause) { if (cause?.code === '40001') setConflict(true);
+    } catch (cause) { if (isRevisionConflictError(cause)) setConflict(true);
       setError(`${errorKind(cause)}: no se pudieron guardar las dimensiones. ${readError(cause)}`); }
     finally { operationRef.current = false; setBusy(false); }
   };
@@ -1782,7 +1783,7 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
       setEditor(fresh); setBaseline(fresh); setSessionValue(received); setBaselineSessionValue(received);
       setNotice('VALOR guardado y verificado desde el servidor.');
     } catch (cause) {
-      if (cause?.code === '40001') {
+      if (isRevisionConflictError(cause)) {
         setConflict(true);
         setError('Revisión obsoleta: VALOR sigue en pantalla. Recarga la sesión antes de volver a guardar.');
       } else {
@@ -1838,7 +1839,7 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
         ? 'Zonas guardadas. El cambio de sistema vacío sigue pendiente: la RPC actual requiere plantilla congelada para guardarlo.'
         : 'Pizarras guardadas y verificadas desde el servidor.');
     } catch (cause) {
-      if (cause?.code === '40001') {
+      if (isRevisionConflictError(cause)) {
         setConflict(true);
         setError('Revisión obsoleta: tus pizarras siguen en pantalla. Recarga la sesión antes de volver a guardar.');
       } else {

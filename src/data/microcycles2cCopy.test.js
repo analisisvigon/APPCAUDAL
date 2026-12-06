@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { blankMicrocycleDraft, serializeMicrocycleDraft } from './microcycles2bStore.js';
 import { copyMicrocycleDraft, applyMicrocycleCopy } from './microcycles2cCopy.js';
+import { isRevisionConflictError } from '../utils/revisionConflict.js';
 
 const sourceDays = ['2026-12-28', '2026-12-29', '2026-12-30', '2026-12-31',
   '2027-01-01', '2027-01-02', '2027-01-03'];
@@ -95,14 +96,14 @@ assert.equal(second.revision, 2);
 assert.equal(lastRpc.p_expected_revision, 1);
 assert.equal(lastRpc.p_weekly.observations, 'Solo origen');
 await assert.rejects(applyMicrocycleCopy(client, { ...args, targetPlan: first,
-  overwriteConfirmed: true }), (error) => error.code === '40001');
+  overwriteConfirmed: true }), isRevisionConflictError);
 allowed = false;
 await assert.rejects(applyMicrocycleCopy(client, { ...args, targetPlan: second,
   overwriteConfirmed: true }), /No tienes permiso/);
 allowed = true;
 writeError = { code: '40001', message: 'Revisión semanal obsoleta' };
 await assert.rejects(applyMicrocycleCopy(client, { ...args, targetPlan: second,
-  overwriteConfirmed: true }), (error) => error.code === '40001');
+  overwriteConfirmed: true }), isRevisionConflictError);
 assert.equal(destination.revision, 2);
 await assert.rejects(applyMicrocycleCopy(client, { ...args, season: { ...season, status: 'closed' } }),
   /Origen o destino/);

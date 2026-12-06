@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { blankMicrocycleDraft, hydrateMicrocycleDraft } from '../../data/microcycles2bStore.js';
+import { isRevisionConflictError } from '../../utils/revisionConflict.js';
 
 export const WEEK_PRIORITIES = ['Táctica', 'Técnica', 'Física', 'Estratégica / ABP', 'Recuperación', 'Otros'];
 export const DAY_TYPES = ['', 'Entrenamiento', 'Descanso', 'Recuperación', 'Partido', 'Otro'];
@@ -64,7 +65,7 @@ export default function MicrocyclePlanningPreview({ days, selectedDay, onSelectD
       setSavedRevision({ id: confirmed.id, revision: confirmed.revision });
       onEditingChange?.(false);
     } catch (cause) {
-      setSaveError({ conflict: cause?.code === '40001', message: cause?.code === '40001'
+      setSaveError({ conflict: isRevisionConflictError(cause), message: isRevisionConflictError(cause)
         ? 'Otra edición cambió esta semana. Tus cambios siguen en pantalla; recarga antes de volver a guardar.'
         : `No se pudo verificar el guardado. Tus cambios siguen en pantalla. ${cause?.message || ''}` });
     }

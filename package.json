@@ -45,6 +45,7 @@
     "test:session-deletion": "node src/data/plannedSessionDeletionStore.test.js && node scripts/plannedSessionDeletionSqlAudit.test.mjs && node src/data/plannedSessionsStore.test.js",
     "test:session-numbering": "node src/utils/plannedSessions03c.test.js && node src/data/plannedSessionsStore.test.js && node src/data/plannedSessionsBatchExport.test.js && node scripts/plannedSessionOperationalNumberingSqlAudit.test.mjs",
     "test:session-realization": "node src/utils/playerSessionAvailability.test.js && node src/data/playerSessionAvailabilityStore.test.js && node src/utils/playerRealizedTrainingStats.test.js && node src/data/playerRealizedTrainingStore.test.js && node scripts/plannedSessionRealizationSqlAudit.test.mjs && node scripts/plannedSessionRealizationUiAudit.test.mjs",
+    "test:rpc-conflict": "node src/utils/revisionConflict.test.js && node scripts/rpcConflictSqlstateHotfix.test.mjs && node scripts/plannedSessionsFirstSaveSafety.test.mjs",
     "test:performance-load": "node src/utils/performanceRpe.test.js && node src/utils/performanceLoad.test.js && node src/utils/performanceLoadStore.test.js && node scripts/trainingLoadSqlAudit.test.mjs && node scripts/performanceLoadUiAudit.test.mjs && node scripts/playerTeamLoadEvolutionUiAudit.test.mjs && node scripts/performanceLoadRuntime.test.mjs",
     "test:league-results": "node src/utils/leagueResults.test.js",
     "test:competition-filters": "node src/utils/competitionFilters.test.js",
