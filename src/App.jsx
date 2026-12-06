@@ -25356,10 +25356,14 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
     setMatchFieldErrors((current) => ({ ...current, [name]: '' }));
     if (name === 'opponent') {
       const selectedTeam = findTeamByDisplayName(teams, value);
+      // Conservar el texto mientras se escribe. Solo sustituir por el nombre
+      // catalogado cuando la entrada coincide completamente con el rival.
+      const exactSelectedTeam = selectedTeam
+        && comparableTeamName(value) === comparableTeamName(selectedTeam.name);
       const automountedPre = buildAutomountedPreFromTeam(selectedTeam, matchFormState);
       const nextBase = {
         ...matchFormState,
-        opponent: cleanTeamDisplayName(selectedTeam?.name || value),
+        opponent: exactSelectedTeam ? cleanTeamDisplayName(selectedTeam.name) : value,
         opponentCrest: selectedTeam?.crest ?? matchFormState.opponentCrest,
         ...automountedPre,
       };
@@ -38195,6 +38199,8 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
                 {matchCreateContextError && <span role="alert" className="block text-xs text-red-200">{matchCreateContextError}</span>}
                 {!matchCreateContextLoading && !matchCreateContextError && !matchCreateContexts.length &&
                   <span role="status" className="block text-xs text-amber-200">No hay un equipo y temporada abiertos con acceso autorizado. No se puede crear el partido.</span>}
+                {!matchCreateContextLoading && !matchCreateContextError && matchCreateContexts.length > 0 && !matchCreateCtsId &&
+                  <span role="alert" className="block text-xs text-amber-200">Selecciona el equipo y la temporada antes de guardar el partido.</span>}
               </label>}
               <div className="grid gap-4 md:grid-cols-2">
                 <label className="space-y-2 text-sm text-slate-300">
