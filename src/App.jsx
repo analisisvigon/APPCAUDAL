@@ -25620,7 +25620,11 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
       const { data: savedMatch, error: saveError } = await request;
       if (saveError) {
         console.error("[CREATE_MATCH_ERROR]", saveError);
-        setMatchSubmitError('No se ha podido crear el encuentro.');
+        const detail = [saveError.message, saveError.details, saveError.hint]
+          .filter((value) => String(value || '').trim())
+          .map((value) => String(value).trim())
+          .join(' ');
+        setMatchSubmitError(detail || 'No se ha podido crear el encuentro.');
         return;
       }
       const savedMatchId = editingMatchId || savedMatch?.id;
@@ -25640,7 +25644,11 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
           if (!editingMatchId) {
             const { error: rollbackError } = await supabase.from("partidos").delete().eq("id", savedMatchId);
             if (rollbackError) console.error('[CREATE_MATCH_ROLLBACK_ERROR]', rollbackError);
-            setMatchSubmitError('No se ha podido crear el encuentro.');
+            const detail = [lineupError?.message, lineupError?.details, lineupError?.hint]
+              .filter((value) => String(value || '').trim())
+              .map((value) => String(value).trim())
+              .join(' ');
+            setMatchSubmitError(detail || 'No se ha podido crear el encuentro.');
             return;
           }
           await loadPartidos();
@@ -25676,8 +25684,12 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
     } catch (saveError) {
       console.error('[CREATE_MATCH_ERROR]', saveError);
       const message = saveError?.message || '';
-      setMatchSubmitError(!editingMatchId && /equipo|temporada|permiso/i.test(message)
-        ? message : 'No se ha podido crear el encuentro.');
+      const detail = [saveError?.message, saveError?.details, saveError?.hint]
+        .filter((value) => String(value || '').trim())
+        .map((value) => String(value).trim())
+        .join(' ');
+      setMatchSubmitError(detail || (!editingMatchId && /equipo|temporada|permiso/i.test(message)
+        ? message : 'No se ha podido crear el encuentro.'));
     } finally {
       setIsSavingMatch(false);
     }
@@ -38396,8 +38408,15 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
 
               <div className="app-modal-actions app-safe-area-footer sticky bottom-0 z-10 -mx-6 flex justify-end gap-3 border-t border-white/10 bg-caudal-950/95 px-6 pt-4 backdrop-blur sm:static sm:mx-0 sm:border-0 sm:bg-transparent sm:px-0 sm:pb-0 sm:pt-0">
                 <button type="button" onClick={closeMatchForm} disabled={isSavingMatch} className="rounded-2xl border border-white/10 bg-white/5 px-5 py-3 text-sm font-semibold text-slate-200 disabled:cursor-not-allowed disabled:opacity-60">Cancelar</button>
-                <button type="submit" disabled={isSavingMatch} className="rounded-2xl bg-caudal-electric px-6 py-3 text-sm font-semibold text-slate-950 disabled:cursor-not-allowed disabled:opacity-70">
-                  {isSavingMatch ? 'Guardando...' : 'Guardar encuentro'}
+                <button
+                  type="submit"
+                  disabled={isSavingMatch || (!editingMatchId && (matchCreateContextLoading
+                    || Boolean(matchCreateContextError)
+                    || !matchCreateCtsId
+                    || !matchCreateContexts.some((context) => context.id === matchCreateCtsId)))}
+                  className="rounded-2xl bg-caudal-electric px-6 py-3 text-sm font-semibold text-slate-950 disabled:cursor-not-allowed disabled:opacity-70"
+                >
+                  {isSavingMatch ? 'Guardando...' : (!editingMatchId && matchCreateContextLoading ? 'Verificando CTS...' : 'Guardar encuentro')}
                 </button>
               </div>
             </form>
