@@ -28,11 +28,14 @@ const client = {
 
 const images = await loadPlannedLibraryTaskImages(client, ['task-1'], {
   'task-1': [{ id: 'media-1', kind: 'image', source: 'upload',
-    storage_path: 'club/task/author/media-image.webp', original_name: 'ejercicio.webp' }],
+    storage_path: 'club/task/author/media-image.webp', original_name: 'ejercicio.webp' },
+    { id: 'media-2', kind: 'image', source: 'upload',
+      storage_path: 'club/task/author/media-image-2.webp', original_name: 'ejercicio-2.webp' }],
 });
-assert.equal(images['task-1'].signedUrl, 'signed:club/task/author/media-image.webp',
+assert.equal(images['task-1'][0].signedUrl, 'signed:club/task/author/media-image.webp',
   'firma la referencia original solo al leer la sesión');
-assert.deepEqual(signedCalls, ['club/task/author/media-image.webp']);
+assert.equal(images['task-1'].length, 2, 'conserva todas las fotografÃ­as del snapshot hasta el lÃ­mite permitido');
+assert.deepEqual(signedCalls, ['club/task/author/media-image.webp', 'club/task/author/media-image-2.webp']);
 
 const unavailableClient = {
   ...client,
@@ -44,7 +47,7 @@ const unavailable = await loadPlannedLibraryTaskImages(unavailableClient, ['task
   'task-1': [{ id: 'media-1', kind: 'image', source: 'upload',
     storage_path: 'club/task/author/media-image.webp' }],
 });
-assert.equal(unavailable['task-1'].unavailable, true,
+assert.equal(unavailable['task-1'][0].unavailable, true,
   'una imagen original ausente no impide abrir la sesión y devuelve estado explicable');
 
 console.log('planned session original image references tests passed');

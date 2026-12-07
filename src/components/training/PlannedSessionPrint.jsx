@@ -53,8 +53,11 @@ function PrintTask({ item, index, hasExerciseDimensions, pitchAppearance, activi
   const parsedBoard = readTrainingTaskEditorPayload(payload);
   const hasBoard = library && parsedBoard.kind === 'v1' && Boolean(parsedBoard.scene.board.elements?.length);
   const historic = item.snapshot?.historic_images === true;
-  const libraryImage = library && !historic && !hasBoard && parsedBoard.kind === 'empty'
-    ? libraryTaskImages[item.sourceTaskId] : null;
+  const libraryImages = library && !historic
+    ? (Array.isArray(libraryTaskImages[item.sourceTaskId])
+      ? libraryTaskImages[item.sourceTaskId]
+      : libraryTaskImages[item.sourceTaskId] ? [libraryTaskImages[item.sourceTaskId]] : []).slice(0, 4)
+    : [];
   const links = getPlannedSessionPrintLinks(item);
   return <div className="planned-print-task" data-print-task-id={item.id}>
     <div className="planned-print-task-name"><b>Tarea {String.fromCharCode(65 + index)}</b><strong>{value(name)}</strong></div>
@@ -65,12 +68,15 @@ function PrintTask({ item, index, hasExerciseDimensions, pitchAppearance, activi
       </div>
       <div className="planned-print-graphic"><b>REPRESENTACIÓN GRÁFICA</b>
         {historic && activityImages?.length ? <PlannedSessionActivityImageGrid images={activityImages} className="planned-print-activity-images" />
+          : hasBoard && libraryImages.length ? <div className="planned-print-board-with-images">
+            <div className="planned-print-board"><TrainingTaskBoardPreview payload={payload} pitchAppearance={pitchAppearance} /></div>
+            <PlannedSessionActivityImageGrid images={libraryImages} className="planned-print-activity-images" />
+          </div>
           : hasBoard ? <div className="planned-print-board"><TrainingTaskBoardPreview payload={payload} pitchAppearance={pitchAppearance} /></div>
-          : libraryImage?.signedUrl ? <div className="planned-print-library-image"><img src={libraryImage.signedUrl}
-            alt={libraryImage.originalName || `Representación de ${value(name)}`} /></div>
+          : libraryImages.length ? <PlannedSessionActivityImageGrid images={libraryImages} className="planned-print-library-images" />
           : activityImages?.length ? <PlannedSessionActivityImageGrid images={activityImages} className="planned-print-activity-images" />
           : <div className="planned-print-board-empty" aria-label="Pizarra sin contenido" />}
-        {libraryImage?.unavailable && !historic && !hasBoard
+        {libraryImages.some((image) => image.unavailable) && !historic
           ? <small className="planned-print-library-image-unavailable">Imagen original no disponible.</small> : null}
         {teams.length ? <div className="planned-print-teams">{teams.map((team) =>
           <div key={team.key} style={{ borderLeftColor: team.colorValue || '#333' }}>

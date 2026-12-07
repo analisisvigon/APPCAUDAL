@@ -5,7 +5,6 @@ import { normalizeOwnClubName } from '../constants/clubIdentity.js';
 import {
   getTaskMediaSignedUrl,
   normalizeTrainingTaskMedia,
-  selectTrainingTaskPreviewMedia,
   TRAINING_TASK_MEDIA_BUCKET,
 } from '../utils/trainingTaskMedia.js';
 
@@ -374,31 +373,33 @@ const hydratePlannedLibraryImages = async (client, tasks) => {
     return groups;
   }, {});
   const entries = await Promise.all(tasks.map(async (task) => {
-    const featured = selectTrainingTaskPreviewMedia(byTask[task.id] || []);
+    const imageRows = (byTask[task.id] || []).slice(0, 4);
     const legacyPath = task.preview_path ||
       (String(task.attachment_mime || '').startsWith('image/') ? task.attachment_path : '');
     try {
-      if (featured?.source === 'url' && featured.originalUrl) {
-        return [task.id, { id: featured.id, signedUrl: featured.originalUrl,
-          originalName: featured.title || featured.originalName || task.name }];
-      }
-      if (featured?.storagePath) {
-        return [task.id, { id: featured.id, signedUrl: await getTaskMediaSignedUrl(client, featured),
-          originalName: featured.title || featured.originalName || task.name }];
+      if (imageRows.length) {
+        const images = await Promise.all(imageRows.map(async (image) => ({
+          id: image.id, signedUrl: image.source === 'url' && image.originalUrl
+            ? image.originalUrl : await getTaskMediaSignedUrl(client, image),
+          originalName: image.title || image.originalName || task.name,
+        })));
+        return [task.id, images];
       }
       if (legacyPath) {
         const { data, error } = await client.storage.from(TRAINING_TASK_MEDIA_BUCKET)
           .createSignedUrl(legacyPath, 3600);
         if (error) throw error;
-        return [task.id, { id: `legacy-${task.id}`, signedUrl: data.signedUrl,
-          originalName: task.attachment_name || task.name }];
+        return [task.id, [{ id: `legacy-${task.id}`, signedUrl: data.signedUrl,
+          originalName: task.attachment_name || task.name }]];
       }
     } catch {
       // Una imagen inaccesible no debe impedir abrir ni imprimir la sesión;
       // conservamos un estado explícito para que la interfaz pueda explicarlo.
-      if (featured?.storagePath || legacyPath) {
-        return [task.id, { id: featured?.id || `legacy-${task.id}`, signedUrl: '',
-          unavailable: true, originalName: featured?.originalName || task.attachment_name || task.name }];
+      if (imageRows.length || legacyPath) {
+        return [task.id, imageRows.map((image) => ({ id: image.id, signedUrl: '',
+          unavailable: true, originalName: image.originalName || task.attachment_name || task.name })) ||
+          [{ id: `legacy-${task.id}`, signedUrl: '', unavailable: true,
+            originalName: task.attachment_name || task.name }]];
       }
     }
     return [task.id, null];
@@ -413,25 +414,34 @@ export const loadPlannedLibraryTaskImages = async (client, taskIds, snapshotMedi
     .select('id,name,preview_path,attachment_path,attachment_name,attachment_mime')
     .in('id', ids)) || [];
   const current = await hydratePlannedLibraryImages(client, tasks);
-  const entries = { ...current };
+  const entries = {};
   await Promise.all(ids.map(async (taskId) => {
     const snapshotImages = (snapshotMediaByTask[taskId] || [])
-      .filter((row) => row?.source === 'upload' && row?.kind === 'image' &&
-        (row.storage_path || row.storagePath));
-    if (!snapshotImages.length || entries[taskId]?.signedUrl) return;
-    const preferred = snapshotImages[0];
-    const storagePath = preferred.storage_path || preferred.storagePath;
-    try {
-      const { data, error } = await client.storage.from(TRAINING_TASK_MEDIA_BUCKET)
-        .createSignedUrl(storagePath, 3600);
-      if (error) throw error;
-      entries[taskId] = { id: preferred.id || `snapshot-${taskId}`, signedUrl: data.signedUrl,
-        originalName: preferred.original_name || preferred.originalName || taskId };
-    } catch {
-      entries[taskId] = { id: preferred.id || `snapshot-${taskId}`, signedUrl: '',
-        unavailable: true, originalName: preferred.original_name || preferred.originalName || taskId };
-    }
+      .filter((row) => row?.kind === 'image' &&
+        ((row.source === 'upload' && (row.storage_path || row.storagePath)) ||
+          (row.source === 'url' && (row.original_url || row.originalUrl))));
+    if (!snapshotImages.length) return;
+    entries[taskId] = await Promise.all(snapshotImages.slice(0, 4).map(async (image) => {
+      const storagePath = image.storage_path || image.storagePath;
+      if (image.source === 'url' && (image.original_url || image.originalUrl)) {
+        return { id: image.id || `snapshot-${taskId}`, signedUrl: image.original_url || image.originalUrl,
+          originalName: image.original_name || image.originalName || image.title || taskId };
+      }
+      try {
+        const { data, error } = await client.storage.from(TRAINING_TASK_MEDIA_BUCKET)
+          .createSignedUrl(storagePath, 3600);
+        if (error) throw error;
+        return { id: image.id || `snapshot-${taskId}`, signedUrl: data.signedUrl,
+          originalName: image.original_name || image.originalName || taskId };
+      } catch {
+        return { id: image.id || `snapshot-${taskId}`, signedUrl: '', unavailable: true,
+          originalName: image.original_name || image.originalName || taskId };
+      }
+    }));
   }));
+  ids.forEach((taskId) => {
+    if (!entries[taskId] && current[taskId]) entries[taskId] = current[taskId];
+  });
   return entries;
 };
 

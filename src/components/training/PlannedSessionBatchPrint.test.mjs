@@ -49,10 +49,10 @@ try {
       { id: 'image-1', originalName: 'Uno.png', signedUrl: 'https://example.test/uno.png' },
       { id: 'image-2', originalName: 'Dos.webp', signedUrl: 'https://example.test/dos.webp' },
     ] } : {},
-    libraryTaskImages: id === 'one' ? { 'photo-source': {
-      id: 'photo-image', originalName: 'Fotografía completa.webp',
-      signedUrl: 'https://example.test/fotografia-completa.webp',
-    } } : {},
+    libraryTaskImages: id === 'one' ? { 'photo-source': [1, 2, 3, 4].map((index) => ({
+      id: `photo-image-${index}`, originalName: `Fotografía ${index}.webp`,
+      signedUrl: `https://example.test/fotografia-${index}.webp`,
+    })) } : {},
   });
   const markup = renderToStaticMarkup(React.createElement(PlannedSessionBatchPrintPages, {
     sessions: [session('one', 7, [slot('activation', 'activation'), librarySlot, photoSlot]),
@@ -76,8 +76,9 @@ try {
   assert.doesNotMatch(markup, /Dos toques/, 'la copia editada sustituye su valor original en el PDF');
   assert.ok(markup.includes('data-image-count="2"') && markup.includes('https://example.test/uno.png'),
     'las imágenes de actividades libres se incluyen en el PDF conjunto con su cuadrícula');
-  assert.match(markup, /planned-print-library-image[\s\S]*https:\/\/example\.test\/fotografia-completa\.webp/,
-    'una tarea sin pizarra representa su fotografía completa en el PDF conjunto');
+  assert.match(markup, /planned-print-library-images[\s\S]*https:\/\/example\.test\/fotografia-1\.webp/,
+    'una tarea sin pizarra representa sus fotografÃ­as completas en el PDF conjunto');
+  assert.match(markup, /data-image-count="4"/, 'la tarea de Biblioteca conserva hasta cuatro fotografÃ­as');
   for (const url of ['https://youtu.be/AbCdEf12345', 'https://youtu.be/Library001',
     'https://video.example.test/library-2']) assert.match(markup, new RegExp(`href="${url}"`));
   assert.equal((markup.match(/>Ver vídeo del ejercicio/g) || []).length, 3,
