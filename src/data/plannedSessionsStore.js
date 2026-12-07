@@ -497,7 +497,7 @@ export const savePlannedLibraryVideoLinks = async (client, ctsId, sessionId, rev
 
 export const savePlannedFreeVideoLinks = async (client, ctsId, sessionId, revision, changes) => {
   if (!changes.length) return;
-  unwrap(await client.rpc('save_planned_session_free_video_links_v1', {
+  return unwrap(await client.rpc('save_planned_session_free_video_links_v1', {
     p_cts_id: ctsId, p_session_id: sessionId, p_expected_revision: revision, p_changes: changes,
   }));
 };
@@ -586,7 +586,15 @@ export const savePlannedSession = async (client, payload, use03c = false, librar
         }),
       })),
     };
-    return unwrap(await rpc(dosagePayload));
+    try {
+      return unwrap(await rpc(dosagePayload));
+    } catch (error) {
+      // The immutable snapshot may already have been created by the first
+      // phase. Expose that revision so the caller can reconcile the local
+      // editor before a manual retry, instead of re-sending source_task_id
+      // with the stale revision.
+      throw Object.assign(error, { partialRevision: Number(firstRevision) });
+    }
   }
   const response = await rpc(payload);
   // Las imágenes de Biblioteca se conservan como referencias privadas en el

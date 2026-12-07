@@ -118,7 +118,8 @@ const failingSecondStepClient = { rpc: async () => {
       { data: 11, error: null };
 } };
 await assert.rejects(savePlannedSession(failingSecondStepClient, dosagePayload, true, [dosageLibraryItem]),
-  (error) => error.code === '22023', 'un fallo del segundo paso no se oculta');
+  (error) => error.code === '22023' && error.partialRevision === 10,
+  'un fallo del segundo paso conserva la revisiÃ³n del snapshot ya creado');
 const retryPayload = {
   ...dosagePayload, p_expected_revision: 10,
   p_slots: dosagePayload.p_slots.map((slot) => ({ ...slot,

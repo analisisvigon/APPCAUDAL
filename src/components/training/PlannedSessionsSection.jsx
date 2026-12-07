@@ -1106,12 +1106,22 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
         }
         if (libraryVideoChanges.length) {
           stage = 'guardar enlaces de Biblioteca';
-          await savePlannedLibraryVideoLinks(client, selected.id, working.id, nextRevision, libraryVideoChanges);
+          const linksRevision = await savePlannedLibraryVideoLinks(client, selected.id, working.id, revision, libraryVideoChanges);
+          const normalizedLinksRevision = Number(linksRevision?.revision ?? linksRevision);
+          if (Number.isInteger(normalizedLinksRevision) && normalizedLinksRevision >= revision) {
+            revision = normalizedLinksRevision;
+            advance(revision);
+          }
           completed.push('enlaces de Biblioteca');
         }
         if (freeVideoChanges.length && freeLinksReady) {
           stage = 'guardar enlaces de actividades libres';
-          await savePlannedFreeVideoLinks(client, selected.id, working.id, nextRevision, freeVideoChanges);
+          const freeLinksRevision = await savePlannedFreeVideoLinks(client, selected.id, working.id, revision, freeVideoChanges);
+          const normalizedFreeLinksRevision = Number(freeLinksRevision?.revision ?? freeLinksRevision);
+          if (Number.isInteger(normalizedFreeLinksRevision) && normalizedFreeLinksRevision >= revision) {
+            revision = normalizedFreeLinksRevision;
+            advance(revision);
+          }
           completed.push('enlaces de actividades libres');
         }
         stage = 'verificar datos generales y ejercicios';
@@ -1294,7 +1304,52 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
           slot.items.filter((item) => item.kind === 'free').map((item) => item.id))),
       };
     } catch (cause) {
-      if (cause?.code === '0A000' && readError(cause).includes('los archivos subidos requieren copia histórica verificada')) {
+      if (Number.isInteger(Number(cause?.partialRevision)) && working?.id) {
+        try {
+          const reconciledData = await loadPlannedSession(client, working.id, selected.id);
+          const serverEditor = hydratePlannedEditor(reconciledData.session, reconciledData.slots, reconciledData.items);
+          const localSlots = new Map(working.slots.map((slot) => [slot.id, slot]));
+          const reconciled = {
+            ...serverEditor,
+            revision: Number(cause.partialRevision),
+            slots: serverEditor.slots.map((slot) => {
+              const local = localSlots.get(slot.id);
+              if (!local) return slot;
+              const localItems = new Map(local.items.map((item) => [item.id, item]));
+              return { ...slot, duration: local.duration,
+                items: slot.items.map((item) => {
+                  const pending = localItems.get(item.id);
+                  return pending ? { ...item, minutes: pending.minutes, working: pending.working } : item;
+                }) };
+            }),
+          };
+          setEditor(reconciled);
+          setBaseline({ ...serverEditor, revision: Number(cause.partialRevision) });
+          setConflict(false);
+          setError(`Guardado parcial: se creó la copia histórica de Biblioteca, pero no se aplicaron todos los cambios. La revisión ${cause.partialRevision} está disponible para reintentar manualmente; no se ha repetido ninguna escritura.`);
+        } catch (reloadError) {
+          setError(`Guardado parcial: la copia histórica puede haberse creado, pero no se pudo recargar la sesión (${readError(reloadError)}). Conserva los cambios y recarga antes de reintentar.`);
+        }
+      } else if (readError(cause).includes('Origen de Biblioteca inmutable') && working?.id) {
+        try {
+          const reconciledData = await loadPlannedSession(client, working.id, selected.id);
+          const serverEditor = hydratePlannedEditor(reconciledData.session, reconciledData.slots, reconciledData.items);
+          const localSlots = new Map(working.slots.map((slot) => [slot.id, slot]));
+          const reconciled = { ...serverEditor, slots: serverEditor.slots.map((slot) => {
+            const local = localSlots.get(slot.id);
+            if (!local) return slot;
+            const localItems = new Map(local.items.map((item) => [item.id, item]));
+            return { ...slot, duration: local.duration, items: slot.items.map((item) => {
+              const pending = localItems.get(item.id);
+              return pending ? { ...item, minutes: pending.minutes, working: pending.working } : item;
+            }) };
+          }) };
+          setEditor(reconciled); setBaseline(serverEditor); setConflict(false);
+          setError(`La sesión ya contiene la copia histórica de Biblioteca. Se ha reconciliado la revisión ${serverEditor.revision} sin repetir escrituras; conserva tus cambios y pulsa Guardar cambios para aplicar únicamente la copia editable.`);
+        } catch (reloadError) {
+          setError(`La sesión ya puede contener una copia histórica, pero no se pudo recargar (${readError(reloadError)}). Recarga antes de reintentar.`);
+        }
+      } else if (cause?.code === '0A000' && readError(cause).includes('los archivos subidos requieren copia histórica verificada')) {
         setError(`La Biblioteca incluye archivos que requieren copia histórica antes de incorporarse a la sesión. El servidor ha rechazado el guardado de ejercicios. ${completed.length ? 'Ya se guardó: ' + completed.join(', ') + '. ' : ''}Los ejercicios pendientes siguen en pantalla. Conserva esta ficha mientras se revisa la copia histórica de archivos.`);
       } else if (cause?.code === 'PHOTO_PREP') {
         setError(`No se pudo preparar la copia histórica. Los ejercicios pendientes siguen en pantalla. ${readError(cause)}`);
