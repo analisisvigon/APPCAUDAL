@@ -5,7 +5,7 @@ const escapedNodes = (sheet) => {
   const style = getComputedStyle(sheet);
   const bottom = bounds.bottom - (parseFloat(style.paddingBottom) || 0);
   const right = bounds.right - (parseFloat(style.paddingRight) || 0);
-  const nodes = sheet.querySelectorAll('.planned-print-exercise,.planned-print-roster,.planned-print-field,img,svg');
+  const nodes = sheet.querySelectorAll('.planned-print-exercise,.planned-print-roster,.planned-print-field,.planned-distribution-field,img,svg');
   return [...nodes].filter((node) => {
     const rect = node.getBoundingClientRect();
     return rect.bottom > bottom + EPSILON_PX || rect.right > right + EPSILON_PX;
@@ -13,7 +13,7 @@ const escapedNodes = (sheet) => {
 };
 
 const overflowingNodes = (sheet) => [...sheet.querySelectorAll(
-  '.planned-print-exercise,.planned-print-tasks,.planned-print-task,.planned-print-task-content,.planned-print-development,.planned-print-graphic,.planned-distribution-field,.planned-distribution-legend',
+  '.planned-print-exercise,.planned-print-tasks,.planned-print-task,.planned-print-task-content,.planned-print-development,.planned-print-graphic',
 )].filter((node) => node.scrollHeight > node.clientHeight + EPSILON_PX ||
   node.scrollWidth > node.clientWidth + EPSILON_PX);
 
