@@ -9,6 +9,7 @@ import {
   getPlayerAvailabilityPresentation,
   isPlayerAvailable,
   normalizePlayerAvailability,
+  saveCtsPlayerAvailability,
   transitionPlayerAvailability,
 } from './playerAvailability.js';
 
@@ -27,11 +28,13 @@ assert.equal(getPlayerAvailabilityPresentation({ ...suspended, suspensionMatches
 assert.equal(getPlayerAvailabilityPresentation(injured).label, 'LESIONADO');
 assert.equal(getPlayerAvailabilityPresentation(unavailable).label, 'NO DISPONIBLE');
 
-assert.deepEqual(buildAvailabilityRpcInput('i', 'injured', 9), {
-  p_jugador_id: 'i', p_availability_status: 'injured', p_suspension_matches_remaining: 0,
+assert.deepEqual(buildAvailabilityRpcInput('i', 'cts-a', 'injured', 9), {
+  p_jugador_id: 'i', p_cts_id: 'cts-a', p_availability_status: 'injured',
+  p_suspension_matches_remaining: 0, p_confirm_cancel_cycle_id: null,
 }, 'F: lesión persistente no lleva contador');
-assert.deepEqual(buildAvailabilityRpcInput('i', 'available', 2), {
-  p_jugador_id: 'i', p_availability_status: 'available', p_suspension_matches_remaining: 0,
+assert.deepEqual(buildAvailabilityRpcInput('i', 'cts-a', 'available', 2, 'cycle-a'), {
+  p_jugador_id: 'i', p_cts_id: 'cts-a', p_availability_status: 'available',
+  p_suspension_matches_remaining: 0, p_confirm_cancel_cycle_id: 'cycle-a',
 }, 'G/I: alta manual limpia contador');
 assert.deepEqual(normalizePlayerAvailability({ availabilityStatus: 'suspended', suspensionMatchesRemaining: 0 }), {
   status: 'available', remaining: 0,
@@ -64,6 +67,58 @@ const mockSupabase = {
 const consumptions = await consumeSuspensionsForEligibleMatches({ supabase: mockSupabase, matches: matches.slice(1), now: new Date(2026, 7, 20) });
 assert.deepEqual(rpcCalls.map((call) => call.payload.p_partido_id), ['league', 'cup', 'playoff']);
 assert.equal(consumptions[0].partidoId, 'league');
+
+const futureToday = { ...matches[1], time: '19:30' };
+assert.deepEqual(getEligibleSuspensionMatches([futureToday], [], new Date(2026, 7, 11, 12)), []);
+const morning = { ...matches[1], id: 'morning', time: '9:15' };
+const later = { ...matches[1], id: 'later', time: '10:00' };
+assert.deepEqual(getEligibleSuspensionMatches([later, morning], [], new Date(2026, 7, 20)), [morning, later]);
+const dynamic = { ...matches[1], competitionKey: 'local_cup' };
+assert.deepEqual(getEligibleSuspensionMatches([dynamic], [
+  { key: 'local_cup', competition_type: 'official' },
+], new Date(2026, 7, 20)), [dynamic], 'El filtro UI usa el catálogo; el servidor decide el consumo');
+
+let current = true;
+let finishRequest;
+const token = { context: { id: 'cts-a' } };
+const requests = [];
+const args = {
+  client: { rpc: (...args) => {
+    requests.push(args);
+    return new Promise((resolve) => { finishRequest = resolve; });
+  } },
+  coordinator: { assertWritable: (snapshot) => {
+    assert.equal(snapshot, token);
+    if (!current) throw new Error('El equipo o temporada ha cambiado.');
+  } },
+  token, playerId: 's', status: 'available', remaining: 0, confirmedCycleId: 'cycle-a',
+};
+const save = saveCtsPlayerAvailability(args);
+assert.deepEqual(requests[0], ['set_player_availability_v2',
+  buildAvailabilityRpcInput('s', 'cts-a', 'available', 0, 'cycle-a')]);
+current = false;
+finishRequest({ data: [{ jugador_id: 's' }] });
+await assert.rejects(save, /ha cambiado/);
+await assert.rejects(saveCtsPlayerAvailability(args), /ha cambiado/);
+assert.equal(requests.length, 1, 'No hay escritura nueva con un contexto obsoleto');
+current = true;
+const conflict = saveCtsPlayerAvailability(args);
+finishRequest({ error: { code: 'PT409', message: 'La sanción cambió' } });
+await assert.rejects(conflict, { code: 'PT409' });
+assert.equal(requests.length, 2, 'Un PT409 no se reintenta automáticamente');
+
+current = true;
+const batchCalls = [];
+const batch = await consumeSuspensionsForEligibleMatches({
+  supabase: { rpc: async (_name, input) => {
+    batchCalls.push(input.p_partido_id);
+    current = false;
+    return { data: [{ jugador_id: 's' }] };
+  } },
+  matches: matches.slice(1), now: new Date(2026, 7, 20), isCurrent: () => current,
+});
+assert.deepEqual(batchCalls, ['league']);
+assert.deepEqual(batch, []);
 
 const historicalCallup = { player: { ...available, availabilityStatus: 'injured' }, status: 'Titular' };
 assert.equal(addAllAvailableOutsidePlayers([historicalCallup])[0].status, 'Titular', 'H: la acción masiva no reinterpreta un titular histórico');

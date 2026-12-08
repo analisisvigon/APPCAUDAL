@@ -362,11 +362,12 @@ import {
 import { buildMatchSquadSnapshot, getActiveStatsCalledPlayerNames } from './utils/statsSquadSnapshot';
 import {
   PLAYER_AVAILABILITY,
-  buildAvailabilityRpcInput,
+  saveCtsPlayerAvailability,
   consumeSuspensionsForEligibleMatches,
   getAvailableOutsidePlayerNames,
   getPlayerAvailabilityPresentation,
   isPlayerAvailable,
+  normalizePlayerAvailability,
 } from './utils/playerAvailability';
 import {
   getPlayerSourceFunctionUserMessage,
@@ -7537,6 +7538,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
   const clearAuthenticatedData = () => {
     rosterSnapshotRef.current = null;
     rosterCoordinatorRef.current.change(null);
+    setAvailabilityEditor(null);
     ownPlayerCreateAttemptRef.current = null;
     setRosterAccess({ contexts: [], context: null, canWrite: false });
     sportsSnapshotRef.current = null;
@@ -7850,22 +7852,26 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
     const rosterMatches = matches.filter((match) => match.clubTeamSeasonId === token.context.id);
     if (!suspendedPlayers.length || !rosterMatches.length) return;
     const signature = [
-      token.context.id,
+      authenticatedUserId, token.context.id, token.generation,
       ...suspendedPlayers.map((player) => `${player.id}:${player.suspensionCycleId}:${player.suspensionMatchesRemaining}`),
       ...rosterMatches.map((match) => `${match.id}:${match.status}:${match.homeScore}:${match.awayScore}:${match.goalsFor}:${match.goalsAgainst}`),
     ].join('|');
     if (suspensionProcessingSignatureRef.current === signature) return;
     suspensionProcessingSignatureRef.current = signature;
+    const isCurrent = () => rosterCoordinatorRef.current.isCurrent(token);
     assertCtsCreate(supabase, rosterCoordinatorRef.current, token)
-      .then(() => consumeSuspensionsForEligibleMatches({ supabase, matches: rosterMatches, competitionCatalog: competitions }))
+      .then(() => consumeSuspensionsForEligibleMatches({
+        supabase, matches: rosterMatches, competitionCatalog: competitions, isCurrent,
+      }))
       .then(async (consumptions) => {
-        if (!consumptions.length) return;
+        if (!isCurrent() || !consumptions.length) return;
         const jugadores = (await loadCtsRoster(supabase, rosterCoordinatorRef.current, token)).map(normalizeSupabaseJugador);
+        if (!isCurrent()) return;
         setPlayers(jugadores);
         setEmpty(jugadores.length === 0);
       })
       .catch((processingError) => {
-        console.error('Error consumiendo sanciones de partidos oficiales:', processingError);
+        if (isCurrent()) console.error('Error consumiendo sanciones de partidos oficiales:', processingError);
       });
   }, [authLoading, authenticatedUserId, competitions, matches, players, rosterAccess.canWrite]);
 
@@ -16420,9 +16426,12 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
   };
 
   const openAvailabilityEditor = (player) => {
-    if (!rosterAccess.canWrite || !players.some((row) => row.id === player.id)) return;
-    const presentation = getPlayerAvailabilityPresentation(player);
-    setAvailabilityEditor(player);
+    const token = rosterSnapshotRef.current;
+    const currentPlayer = players.find((row) => row.id === player.id);
+    if (availabilitySaving || !rosterAccess.canWrite || !currentPlayer ||
+        !rosterCoordinatorRef.current.isCurrent(token)) return;
+    const presentation = getPlayerAvailabilityPresentation(currentPlayer);
+    setAvailabilityEditor({ ...currentPlayer, rosterSnapshot: token });
     setAvailabilityDraft({
       status: presentation.status,
       remaining: presentation.status === PLAYER_AVAILABILITY.suspended ? presentation.remaining : 1,
@@ -16439,39 +16448,39 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
 
   const savePlayerAvailability = async () => {
     if (!availabilityEditor?.id || availabilitySaving) return;
+    const { rosterSnapshot: token, ...player } = availabilityEditor;
     const current = getPlayerAvailabilityPresentation(availabilityEditor);
+    const next = normalizePlayerAvailability({
+      availabilityStatus: availabilityDraft.status, suspensionMatchesRemaining: availabilityDraft.remaining,
+    });
     const pendingSanctionText = current.remaining === 1 ? 'Queda 1 partido' : `Quedan ${current.remaining} partidos`;
-    const leavingSanctionMessage = availabilityDraft.status === PLAYER_AVAILABILITY.available
+    const leavingSanctionMessage = next.status === PLAYER_AVAILABILITY.available
       ? `${pendingSanctionText} de sanción. ¿Marcar al jugador como disponible igualmente?`
       : `${pendingSanctionText} de sanción. ¿Cerrar la sanción y cambiar el estado igualmente?`;
-    if (
-      current.status === PLAYER_AVAILABILITY.suspended
-      && current.remaining > 0
-      && availabilityDraft.status !== PLAYER_AVAILABILITY.suspended
-      && !window.confirm(leavingSanctionMessage)
-    ) return;
+    const cancelsCycle = current.status === PLAYER_AVAILABILITY.suspended
+      && next.status !== PLAYER_AVAILABILITY.suspended;
+    if (cancelsCycle && !window.confirm(leavingSanctionMessage)) return;
     setAvailabilitySaving(true);
     setAvailabilityError('');
     try {
-      const token = rosterSnapshotRef.current;
       await assertCtsCreate(supabase, rosterCoordinatorRef.current, token);
       const roster = await loadCtsRoster(supabase, rosterCoordinatorRef.current, token);
       if (!roster.some((row) => row.id === availabilityEditor.id)) {
         throw new Error('El jugador no pertenece a la plantilla seleccionada.');
       }
-      const { data, error: rpcError } = await supabase.rpc(
-        'set_player_availability',
-        buildAvailabilityRpcInput(availabilityEditor.id, availabilityDraft.status, availabilityDraft.remaining)
-      );
-      if (rpcError) throw rpcError;
+      const updatedRow = await saveCtsPlayerAvailability({
+        client: supabase, coordinator: rosterCoordinatorRef.current, token, playerId: player.id,
+        status: availabilityDraft.status, remaining: availabilityDraft.remaining,
+        confirmedCycleId: cancelsCycle ? player.suspensionCycleId : null,
+      });
       rosterCoordinatorRef.current.assertWritable(token);
-      const updatedRow = Array.isArray(data) ? data[0] : data;
-      if (!updatedRow) throw new Error('Supabase no devolvió el estado de disponibilidad actualizado.');
-      const updatedPlayer = normalizeSupabaseJugador({ ...availabilityEditor, ...updatedRow });
+      const updatedPlayer = normalizeSupabaseJugador({ ...player, ...updatedRow });
       setPlayers((currentPlayers) => currentPlayers.map((player) => (player.id === updatedPlayer.id ? { ...player, ...updatedPlayer } : player)));
       setAvailabilityEditor(null);
     } catch (saveError) {
-      setAvailabilityError(saveError.message || 'No se pudo guardar la disponibilidad.');
+      if (rosterCoordinatorRef.current.isCurrent(token)) {
+        setAvailabilityError(saveError.message || 'No se pudo guardar la disponibilidad.');
+      }
     } finally {
       setAvailabilitySaving(false);
     }

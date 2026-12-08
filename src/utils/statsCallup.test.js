@@ -86,7 +86,9 @@ assert.ok(appSource.includes('aria-controls={contentId}'), 'los controles enlaza
 assert.ok(appSource.includes('aria-label={`${collapsed ? \'Abrir\' : \'Cerrar\'} ${title.toLowerCase()} ${group.label.toLowerCase()}`}'), 'cada grupo declara una etiqueta accesible contextual');
 assert.ok(appSource.includes("supabase.rpc('save_match_squad_lineup_atomic', snapshot)"), 'la convocatoria masiva reutiliza el snapshot transaccional');
 assert.ok(appSource.includes("player && isPlayerAvailable(player)"), 'la escritura masiva vuelve a validar disponibilidad y evita selecciones obsoletas');
-assert.ok(appSource.includes("'set_player_availability'"), 'Plantilla y Convocatoria reutilizan la misma RPC persistente');
+assert.ok(appSource.includes('await saveCtsPlayerAvailability({') &&
+  appSource.includes('setAvailabilityEditor({ ...currentPlayer, rosterSnapshot: token })'),
+'Plantilla y Convocatoria reutilizan la operación con el CTS verificado al abrir el editor');
 assert.ok(appSource.includes('window.confirm(leavingSanctionMessage)') && appSource.includes("'Queda 1 partido'"), 'I: el alta manual con sanción pendiente exige confirmación');
 assert.ok(appSource.includes('availabilityDraft.status === PLAYER_AVAILABILITY.suspended') && appSource.includes('min="0"'), 'J: el contador permite cero y la RPC normaliza el alta');
 assert.ok(appSource.includes('if (!refreshed) throw new Error'), 'la acción solo confirma Guardado después de releer el estado persistido');
