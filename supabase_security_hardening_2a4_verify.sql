@@ -19,6 +19,26 @@ where r.voided_at is null
 group by r.club_team_season_id
 order by r.club_team_season_id;
 
+select pg_get_constraintdef(k.oid) as definicion, k.convalidated, k.condeferrable
+from pg_constraint k
+where k.conrelid = 'public.legacy_jugador_cts_links_v1'::regclass
+order by k.contype, k.conname;
+
+select count(*) as pertenencias_con_mas_de_una_ficha
+from (select l.club_team_season_player_id from public.legacy_jugador_cts_links_v1 l
+  group by l.club_team_season_player_id having count(*) > 1) ambiguous;
+
+select c.relrowsecurity and not exists (
+    select 1 from (values ('anon'), ('authenticated'), ('service_role')) r(role_name)
+    where has_any_column_privilege(r.role_name, c.oid, 'select,insert,update,references')
+      or has_table_privilege(r.role_name, c.oid, 'delete,truncate,trigger')
+  ) as contexto_privado,
+  (select count(*) = 2 from pg_trigger t where not t.tgisinternal
+    and t.tgenabled in ('O', 'A')
+    and t.tgfoid = to_regprocedure('public.invalidate_suspension_link_2a4()')
+    and t.tgname in ('invalidate_suspension_link_2a4', 'invalidate_suspension_stage_2a4')) as invalidacion_activa
+from (select 1) base left join pg_class c on c.oid = to_regclass('public.suspension_cycle_context_2a4');
+
 select p.policyname, p.permissive, p.roles, p.cmd, p.qual, p.with_check
 from pg_catalog.pg_policies p
 where p.schemaname = 'public'
@@ -29,6 +49,8 @@ with expected(signature, callable, definer, marker) as (values
   ('public.set_player_availability_v2(uuid,uuid,text,integer,uuid)', true, true, 'public.lock_availability_roster_2a4'),
   ('public.set_player_availability(uuid,text,integer)', true, true, 'public.set_player_availability_v2'),
   ('public.consume_player_suspensions_for_match(uuid)', true, true, 'public.lock_availability_roster_2a4'),
+  ('public.consume_player_suspensions_for_match_v2(uuid)', true, false, 'public.consume_player_suspensions_for_match'),
+  ('public.invalidate_suspension_link_2a4()', false, true, 'public.suspension_cycle_context_2a4'),
   ('public.lock_availability_cts_2a4(uuid)', false, false, 'public.club_team_season_permissions'),
   ('public.lock_availability_roster_2a4(uuid,uuid,date,boolean)', false, false, 'public.legacy_jugador_cts_links_v1'),
   ('public.guard_availability_columns_2a4()', false, false, 'current_user')

@@ -4,11 +4,31 @@ set local lock_timeout = '5s';
 set local statement_timeout = '30s';
 
 -- Congela el inventario mientras se sustituye el contrato anterior.
-lock table public.jugadores, public.jugador_suspension_consumptions in share row exclusive mode;
+lock table public.jugadores, public.jugador_suspension_consumptions,
+  public.legacy_jugador_cts_links_v1 in share row exclusive mode;
 do $preflight$
 begin
   if auth.uid() is not null then
     raise exception '2A.4 requiere una intervención administrativa';
+  end if;
+  if not exists (
+    select 1 from pg_constraint k
+    where k.conrelid = 'public.legacy_jugador_cts_links_v1'::regclass
+      and k.contype = 'p' and k.convalidated and not k.condeferrable
+      and k.conkey = array[(select attnum from pg_attribute
+        where attrelid = k.conrelid and attname = 'jugador_id' and not attisdropped)]
+  ) or not exists (
+    select 1 from pg_constraint k
+    where k.conrelid = 'public.legacy_jugador_cts_links_v1'::regclass
+      and k.confrelid = 'public.club_team_season_players'::regclass
+      and k.contype = 'f' and k.convalidated and not k.condeferrable
+      and k.confdeltype = 'r'
+      and k.conkey = array[(select attnum from pg_attribute
+        where attrelid = k.conrelid and attname = 'club_team_season_player_id' and not attisdropped)]
+      and k.confkey = array[(select attnum from pg_attribute
+        where attrelid = k.confrelid and attname = 'id' and not attisdropped)]
+  ) then
+    raise exception '2A.4: revisar la PK y FK inmediata del vínculo CTS antes de instalar';
   end if;
   if exists (select 1 from public.jugadores where availability_status = 'suspended'
       or suspension_matches_remaining <> 0 or suspension_cycle_id is not null
@@ -18,6 +38,33 @@ begin
   end if;
 end
 $preflight$;
+
+create table public.suspension_cycle_context_2a4 (
+  jugador_id uuid primary key references public.jugadores(id) on delete cascade,
+  cycle_id uuid not null,
+  cts_id uuid not null,
+  roster_id uuid not null,
+  stage_id uuid not null
+);
+alter table public.suspension_cycle_context_2a4 enable row level security;
+revoke all on public.suspension_cycle_context_2a4 from public, anon, authenticated, service_role;
+
+create function public.invalidate_suspension_link_2a4()
+returns trigger language plpgsql security definer set search_path = pg_catalog
+as $fn$
+begin
+  delete from public.suspension_cycle_context_2a4 proof where proof.jugador_id = old.jugador_id;
+  return null;
+end
+$fn$;
+create trigger invalidate_suspension_link_2a4 after update or delete
+  on public.legacy_jugador_cts_links_v1 for each row
+  execute function public.invalidate_suspension_link_2a4();
+create trigger invalidate_suspension_stage_2a4 after update of membership_id, global_player_id
+  on public.jugadores for each row
+  when (old.membership_id is distinct from new.membership_id
+    or old.global_player_id is distinct from new.global_player_id)
+  execute function public.invalidate_suspension_link_2a4();
 
 -- Orden: temporada → CTS → membresía → asignación STAFF → partido/ficha.
 create function public.lock_availability_cts_2a4(p_cts_id uuid)
@@ -69,7 +116,7 @@ $fn$;
 -- pertenencia no anulada del UUID global y etapa del mismo equipo.
 create function public.lock_availability_roster_2a4(
   p_jugador_id uuid, p_cts_id uuid, p_on date, p_historical boolean
-) returns boolean
+) returns uuid
 language plpgsql security invoker set search_path = pg_catalog
 as $fn$
 declare
@@ -84,19 +131,27 @@ begin
       and stage.player_id = r.player_id and stage.team_id = c.team_id
     where j.id = p_jugador_id and r.club_team_season_id = p_cts_id
       and r.voided_at is null
-      and (r.joined_on <= p_on or (not p_historical and r.joined_on is null))
       and case when p_historical
-        then (r.left_on > p_on or (r.left_on is null and not r.has_departed))
-        else (r.left_on is null and not r.has_departed and j.active_in_squad is not false)
+        then exists (
+          select 1 from public.suspension_cycle_context_2a4 proof
+          where proof.jugador_id = j.id and proof.cycle_id = j.suspension_cycle_id
+            and proof.cts_id = c.id and proof.roster_id = r.id and proof.stage_id = stage.id
+        ) and ((r.joined_on <= p_on
+            and (r.left_on > p_on or (r.left_on is null and not r.has_departed)))
+          or (r.joined_on is null and r.left_on is null and not r.has_departed
+            and j.active_in_squad is not false))
+        else (r.joined_on is null or r.joined_on <= p_on)
+          and r.left_on is null and not r.has_departed and j.active_in_squad is not false
       end
     -- FOR UPDATE de r estabiliza también el conjunto de fichas de esa
     -- pertenencia: insertar otro vínculo necesita bloquear su FK a r.
     for update of r for share of link, stage;
-  return found and not exists (
+  if not found or exists (
     select 1 from public.legacy_jugador_cts_links_v1 other
       where other.club_team_season_player_id = v_roster_id
         and other.jugador_id <> p_jugador_id
-  );
+  ) then return null; end if;
+  return v_roster_id;
 end
 $fn$;
 
@@ -116,6 +171,7 @@ declare
   v_remaining integer := coalesce(p_suspension_matches_remaining, 0);
   v_cycle_id uuid;
   v_started_at timestamptz;
+  v_roster_id uuid;
 begin
   perform public.lock_availability_cts_2a4(p_cts_id);
   if v_status not in ('available', 'injured', 'suspended', 'unavailable') then
@@ -128,9 +184,11 @@ begin
     join public.legacy_jugador_cts_links_v1 link on link.jugador_id = j.id
     join public.club_team_season_players r on r.id = link.club_team_season_player_id
     where j.id = p_jugador_id and r.club_team_season_id = p_cts_id for update of j;
-  if not found or public.lock_availability_roster_2a4(
-    p_jugador_id, p_cts_id, (statement_timestamp() at time zone 'Europe/Madrid')::date, false
-  ) is not true then
+  if found then
+    v_roster_id := public.lock_availability_roster_2a4(
+      p_jugador_id, p_cts_id, (statement_timestamp() at time zone 'Europe/Madrid')::date, false);
+  end if;
+  if v_roster_id is null then
     raise exception 'La ficha no pertenece de forma inequívoca a la plantilla activa seleccionada'
       using errcode = '42501';
   end if;
@@ -147,6 +205,20 @@ begin
   if v_status = 'suspended' then
     v_cycle_id := coalesce(v_player.suspension_cycle_id, gen_random_uuid());
     v_started_at := coalesce(v_player.suspension_started_at, clock_timestamp());
+    if v_player.suspension_cycle_id is null then
+      insert into public.suspension_cycle_context_2a4 (jugador_id, cycle_id, cts_id, roster_id, stage_id)
+      values (p_jugador_id, v_cycle_id, p_cts_id, v_roster_id, v_player.membership_id);
+    elsif not exists (
+      select 1 from public.suspension_cycle_context_2a4 proof
+      where proof.jugador_id = p_jugador_id and proof.cycle_id = v_cycle_id
+        and proof.cts_id = p_cts_id and proof.roster_id = v_roster_id
+        and proof.stage_id = v_player.membership_id
+    ) then
+      raise exception 'El ciclo perdió su vínculo original. Cancela el ciclo antes de abrir otro'
+        using errcode = 'PT409';
+    end if;
+  else
+    delete from public.suspension_cycle_context_2a4 proof where proof.jugador_id = p_jugador_id;
   end if;
 
   return query update public.jugadores j
@@ -256,13 +328,12 @@ begin
     join public.legacy_jugador_cts_links_v1 link on link.jugador_id = j.id
     join public.club_team_season_players r on r.id = link.club_team_season_player_id
     where r.club_team_season_id = v_cts_id and r.player_id = j.global_player_id
-      and r.voided_at is null and r.joined_on <= v_match.date
-      and (r.left_on > v_match.date or (r.left_on is null and not r.has_departed))
+      and r.voided_at is null
       and j.availability_status = 'suspended' and j.suspension_matches_remaining > 0
       and j.suspension_cycle_id is not null and v_match_start > j.suspension_started_at
     order by j.id for update of j
   loop
-    if public.lock_availability_roster_2a4(v_player.id, v_cts_id, v_match.date, true) is not true
+    if public.lock_availability_roster_2a4(v_player.id, v_cts_id, v_match.date, true) is null
        or exists (
          select 1 from public.jugador_suspension_consumptions h
          join public.partidos previous on previous.id = h.partido_id
@@ -290,6 +361,9 @@ begin
         suspension_cycle_id = case when v_player.suspension_matches_remaining > 1 then v_player.suspension_cycle_id end,
         suspension_started_at = case when v_player.suspension_matches_remaining > 1 then v_player.suspension_started_at end
     where j.id = v_player.id;
+    if v_player.suspension_matches_remaining = 1 then
+      delete from public.suspension_cycle_context_2a4 proof where proof.jugador_id = v_player.id;
+    end if;
     jugador_id := v_player.id;
     matches_remaining_before := v_player.suspension_matches_remaining;
     matches_remaining_after := v_player.suspension_matches_remaining - 1;
@@ -297,6 +371,16 @@ begin
     return next;
   end loop;
 end
+$fn$;
+
+-- Variante con firma distinta para que clientes nuevos no llamen al consumo
+-- antiguo durante la ventana anterior a la instalación.
+create function public.consume_player_suspensions_for_match_v2(p_partido_id uuid)
+returns table (jugador_id uuid, matches_remaining_before integer,
+  matches_remaining_after integer, suspension_cycle_id uuid)
+language sql security invoker set search_path = pg_catalog
+as $fn$
+  select * from public.consume_player_suspensions_for_match(p_partido_id);
 $fn$;
 
 -- Los permisos legacy de edición de la ficha siguen vigentes para sus otros
@@ -342,16 +426,21 @@ alter function public.set_player_availability_v2(uuid, uuid, text, integer, uuid
 alter function public.set_player_availability(uuid, text, integer) owner to postgres;
 alter function public.consume_player_suspensions_for_match(uuid) owner to postgres;
 alter function public.guard_availability_columns_2a4() owner to postgres;
+alter function public.invalidate_suspension_link_2a4() owner to postgres;
+alter table public.suspension_cycle_context_2a4 owner to postgres;
 revoke all on function public.lock_availability_cts_2a4(uuid),
   public.lock_availability_roster_2a4(uuid, uuid, date, boolean),
   public.guard_availability_columns_2a4(),
   public.set_player_availability_v2(uuid, uuid, text, integer, uuid),
   public.set_player_availability(uuid, text, integer),
-  public.consume_player_suspensions_for_match(uuid) from public, anon, authenticated, service_role;
+  public.consume_player_suspensions_for_match(uuid),
+  public.consume_player_suspensions_for_match_v2(uuid),
+  public.invalidate_suspension_link_2a4() from public, anon, authenticated, service_role;
 alter function public.lock_availability_cts_2a4(uuid) owner to postgres;
 alter function public.lock_availability_roster_2a4(uuid, uuid, date, boolean) owner to postgres;
 grant execute on function public.set_player_availability_v2(uuid, uuid, text, integer, uuid),
   public.set_player_availability(uuid, text, integer),
-  public.consume_player_suspensions_for_match(uuid) to authenticated;
+  public.consume_player_suspensions_for_match(uuid),
+  public.consume_player_suspensions_for_match_v2(uuid) to authenticated;
 
 commit;

@@ -66,6 +66,7 @@ const mockSupabase = {
 };
 const consumptions = await consumeSuspensionsForEligibleMatches({ supabase: mockSupabase, matches: matches.slice(1), now: new Date(2026, 7, 20) });
 assert.deepEqual(rpcCalls.map((call) => call.payload.p_partido_id), ['league', 'cup', 'playoff']);
+assert.ok(rpcCalls.every(({ name }) => name === 'consume_player_suspensions_for_match_v2'));
 assert.equal(consumptions[0].partidoId, 'league');
 
 const futureToday = { ...matches[1], time: '19:30' };
@@ -106,6 +107,19 @@ const conflict = saveCtsPlayerAvailability(args);
 finishRequest({ error: { code: 'PT409', message: 'La sanción cambió' } });
 await assert.rejects(conflict, { code: 'PT409' });
 assert.equal(requests.length, 2, 'Un PT409 no se reintenta automáticamente');
+const missingRpc = saveCtsPlayerAvailability(args);
+finishRequest({ error: { code: 'PGRST202' } });
+await assert.rejects(missingRpc, /aún no está habilitado/);
+assert.equal(requests.length, 3, 'Una RPC ausente no activa ningún fallback');
+const unavailableCalls = [];
+assert.deepEqual(await consumeSuspensionsForEligibleMatches({
+  supabase: { rpc: async (name) => {
+    unavailableCalls.push(name);
+    return { error: { code: 'PGRST202' } };
+  } },
+  matches: matches.slice(1), now: new Date(2026, 7, 20),
+}), []);
+assert.deepEqual(unavailableCalls, ['consume_player_suspensions_for_match_v2']);
 
 current = true;
 const batchCalls = [];

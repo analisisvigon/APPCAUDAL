@@ -65,6 +65,9 @@ export const saveCtsPlayerAvailability = async ({ client, coordinator, token, pl
   const { data, error } = await client.rpc('set_player_availability_v2',
     buildAvailabilityRpcInput(playerId, token.context.id, status, remaining, confirmedCycleId));
   coordinator.assertWritable(token);
+  if (['PGRST202', '42883'].includes(error?.code)) {
+    throw new Error('El guardado de disponibilidad aún no está habilitado en el servidor. Actualiza la aplicación cuando termine la instalación.');
+  }
   if (error) throw error;
   const row = Array.isArray(data) ? data[0] : data;
   if (row?.jugador_id !== playerId) throw new Error('No se pudo verificar el estado actualizado del jugador.');
@@ -94,8 +97,9 @@ export const consumeSuspensionsForEligibleMatches = async ({
   const results = [];
   for (const match of getEligibleSuspensionMatches(matches, competitionCatalog, now)) {
     if (!isCurrent()) return [];
-    const response = await supabase.rpc('consume_player_suspensions_for_match', { p_partido_id: match.id });
+    const response = await supabase.rpc('consume_player_suspensions_for_match_v2', { p_partido_id: match.id });
     if (!isCurrent()) return [];
+    if (['PGRST202', '42883'].includes(response.error?.code)) return results;
     if (response.error) throw response.error;
     results.push(...(response.data || []).map((consumption) => ({ ...consumption, partidoId: match.id })));
   }

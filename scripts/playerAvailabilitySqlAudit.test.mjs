@@ -34,7 +34,8 @@ const roster = hardening.slice(hardening.indexOf('create function public.lock_av
   hardening.indexOf('create function public.set_player_availability_v2'));
 assert.match(roster, /j\.global_player_id = r\.player_id/);
 assert.match(roster, /r\.club_team_season_id = p_cts_id\s+and r\.voided_at is null/);
-assert.match(roster, /r\.joined_on <= p_on or \(not p_historical and r\.joined_on is null\)/);
+assert.match(roster, /proof\.cts_id = c\.id and proof\.roster_id = r\.id and proof\.stage_id = stage\.id/);
+assert.match(roster, /r\.joined_on is null and r\.left_on is null and not r\.has_departed/);
 assert.match(roster, /r\.left_on > p_on or \(r\.left_on is null and not r\.has_departed\)/);
 assert.match(roster, /other\.club_team_season_player_id = v_roster_id\s+and other\.jugador_id <> p_jugador_id/);
 assert.match(hardening, /p_confirm_cancel_cycle_id is distinct from v_player\.suspension_cycle_id[\s\S]+errcode = 'PT409'/);
@@ -43,7 +44,11 @@ const consume = hardening.slice(hardening.indexOf('create or replace function pu
   hardening.indexOf('create function public.guard_availability_columns_2a4'));
 assert.match(consume, /can_write_match\(p_partido_id\) is not true[\s\S]+lock_availability_cts_2a4\(v_cts_id\)[\s\S]+for update of p/);
 assert.match(consume, /r\.club_team_season_id = v_cts_id and r\.player_id = j\.global_player_id/);
-assert.match(consume, /lock_availability_roster_2a4\(v_player\.id, v_cts_id, v_match\.date, true\)/);
+assert.match(consume, /lock_availability_roster_2a4\(v_player\.id, v_cts_id, v_match\.date, true\) is null/);
+assert.match(consume, /if v_player\.suspension_matches_remaining = 1 then\s+delete from public\.suspension_cycle_context_2a4/);
+assert.match(hardening, /if v_player\.suspension_cycle_id is null then\s+insert into public\.suspension_cycle_context_2a4/);
+assert.match(hardening, /create trigger invalidate_suspension_link_2a4 after update or delete/);
+assert.match(hardening, /k\.convalidated and not k\.condeferrable/);
 assert.match(consume, /v_match_start >= v_now/);
 assert.match(consume, /lower\(btrim\(c\.competition_type\)\) = 'official'/);
 assert.match(consume, /v_match_start > j\.suspension_started_at/);
