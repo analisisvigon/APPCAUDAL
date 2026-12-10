@@ -1,0 +1,15 @@
+﻿BEGIN;
+SET LOCAL lock_timeout = '5s';
+ALTER POLICY "allow authenticated read escudos" ON storage.objects USING (bucket_id = 'escudos' AND public.is_app_staff());
+ALTER POLICY "allow authenticated upload escudos" ON storage.objects WITH CHECK (bucket_id = 'escudos' AND public.is_app_staff());
+ALTER POLICY "allow authenticated update escudos" ON storage.objects USING (bucket_id = 'escudos' AND public.is_app_staff()) WITH CHECK (bucket_id = 'escudos' AND public.is_app_staff());
+ALTER POLICY "allow authenticated delete escudos" ON storage.objects USING (bucket_id = 'escudos' AND public.is_app_staff());
+ALTER POLICY "Authenticated staff can read rival player assets" ON storage.objects USING (bucket_id = 'rival-player-assets' AND public.is_app_staff());
+ALTER POLICY "Authenticated staff can upload rival player assets" ON storage.objects WITH CHECK (bucket_id = 'rival-player-assets' AND public.is_app_staff());
+ALTER POLICY "Authenticated staff can update rival player assets" ON storage.objects USING (bucket_id = 'rival-player-assets' AND public.is_app_staff()) WITH CHECK (bucket_id = 'rival-player-assets' AND public.is_app_staff());
+ALTER POLICY "Authenticated staff can delete rival player assets" ON storage.objects USING (bucket_id = 'rival-player-assets' AND public.is_app_staff());
+ALTER POLICY "Authenticated staff can read competition assets" ON storage.objects USING (bucket_id = 'competition-assets' AND public.is_app_staff());
+ALTER POLICY "Authenticated staff can upload own competition assets" ON storage.objects WITH CHECK (bucket_id = 'competition-assets' AND public.is_app_staff() AND (storage.foldername(name))[1] = auth.uid()::text);
+ALTER POLICY "Authenticated staff can update own competition assets" ON storage.objects USING (bucket_id = 'competition-assets' AND public.is_app_staff() AND (storage.foldername(name))[1] = auth.uid()::text) WITH CHECK (bucket_id = 'competition-assets' AND public.is_app_staff() AND (storage.foldername(name))[1] = auth.uid()::text);
+ALTER POLICY "Authenticated staff can delete own competition assets" ON storage.objects USING (bucket_id = 'competition-assets' AND public.is_app_staff() AND (storage.foldername(name))[1] = auth.uid()::text);
+COMMIT;
