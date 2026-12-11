@@ -101,11 +101,14 @@ export const distributionPayloadKey = (distribution) => JSON.stringify({
 export const specificPositionMap = (rows = []) => {
   const grouped = new Map();
   for (const row of rows) {
-    const list = grouped.get(row.player_id) || [];
-    list.push(row.position_key || null);
-    grouped.set(row.player_id, list);
+    const positions = grouped.get(row.player_id) || { primary: [], secondary: [] };
+    positions[row.is_primary === false ? 'secondary' : 'primary'].push(row.position_key || null);
+    grouped.set(row.player_id, positions);
   }
-  return new Map([...grouped].map(([id, keys]) => [id, keys.length === 1 ? keys[0] : null]));
+  return new Map([...grouped].map(([id, { primary, secondary }]) => {
+    const key = primary.length === 1 ? primary[0] : null;
+    return [id, secondary.length ? [key, ...secondary.sort()] : key];
+  }));
 };
 
 export const rosterSnapshotPositions = roster => roster
@@ -117,24 +120,32 @@ export const rosterSnapshotPositions = roster => roster
 // roster snapshot of the same session; never consult the current squad here.
 export const mergeSpecificPositionSnapshots = (preferred = [], fallback = []) => {
   const preferredIds = new Set(preferred.map((row) => row.player_id));
-  return [...preferred, ...fallback.filter((row) => !preferredIds.has(row.player_id))];
+  return [...preferred, ...fallback.filter((row) => row.is_primary === false || !preferredIds.has(row.player_id))];
 };
+
+const wingerBand = { left_winger: 'left_midfield', right_winger: 'right_midfield' };
 
 export const autoPlayerLayout = (roster, positionById, formationKey) => {
   if (!SESSION_SYSTEMS.includes(formationKey)) return [];
   const slots = getFormationSlotsForSavedLineup(formationKey);
   const occupancy = new Map();
   const assigned = new Map();
+  const system = systems[formationKey];
+  const candidates = new Map(roster.map(({ player_id }) => {
+    const position = positionById.get(player_id);
+    const keys = Array.isArray(position) ? position : [position];
+    const indexes = keys.map((key) => system[key] || system[wingerBand[key]])
+      .find((options) => Array.isArray(options) && options.length && options.every((index) => slots[index]));
+    return [player_id, indexes];
+  }));
   const ordered = [...roster].sort((a, b) => {
-    const aCount = systems[formationKey][positionById.get(a.player_id)]?.length ?? Infinity;
-    const bCount = systems[formationKey][positionById.get(b.player_id)]?.length ?? Infinity;
+    const aCount = candidates.get(a.player_id)?.length ?? Infinity;
+    const bCount = candidates.get(b.player_id)?.length ?? Infinity;
     return aCount - bCount || String(a.player_id).localeCompare(String(b.player_id));
   });
   for (const player of ordered) {
-    const key = positionById.get(player.player_id);
-    const indexes = systems[formationKey][key];
-    const valid = indexes?.filter((index) => slots[index]) || [];
-    if (!valid.length || valid.length !== indexes.length) {
+    const valid = candidates.get(player.player_id);
+    if (!valid) {
       assigned.set(player.player_id, { player_id: player.player_id, placement: 'unplaced', x: null, y: null });
       continue;
     }

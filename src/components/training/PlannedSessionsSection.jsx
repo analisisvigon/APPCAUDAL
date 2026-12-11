@@ -834,6 +834,11 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
         }
         nextPositions = mergeSpecificPositionSnapshots(savedDistribution.specific_positions_snapshot,
           rosterSnapshotPositions(players.roster));
+        if (liveRoster) {
+          const currentPositions = await loadPlannedSpecificPositions(client, players.roster.map((row) => row.player_id))
+            .catch(() => []);
+          nextPositions = mergeSpecificPositionSnapshots(nextPositions, currentPositions);
+        }
         nextDistribution = applySessionBoardSeed(nextDistribution, savedRow, seed,
           players.roster, specificPositionMap(nextPositions), autoPlayerLayout);
         if (liveRoster) nextDistribution = reconcilePlayerLayoutWithRoster(nextDistribution,
@@ -1180,8 +1185,14 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
           const nextPositions = await loadPlannedSpecificPositions(client,
             players.roster.map((row) => row.player_id));
           setSpecificPositions(nextPositions);
-          setDistribution((current) => current ? reconcilePlayerLayoutWithRoster(current,
-            players.roster, specificPositionMap(nextPositions)) : current);
+          const positions = specificPositionMap(nextPositions);
+          setDistribution((current) => {
+            if (!current) return current;
+            if (wasNew && !current.player_layout.length && boardDefaults?.formation_key === current.formation_key) {
+              return { ...current, player_layout: seededPlayerLayout(boardDefaults, players.roster, positions, autoPlayerLayout) };
+            }
+            return reconcilePlayerLayoutWithRoster(current, players.roster, positions);
+          });
         } catch (cause) {
           setBoardsError(`${errorKind(cause)}: no se pudieron cargar las posiciones específicas. ${readError(cause)}`);
         }
@@ -1861,8 +1872,10 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
       setDistributionBaseline(saved);
       if (v12Supported) { setExerciseDimensions(loadedDimensions);
         setExerciseDimensionsBaseline(loadedDimensions); setExerciseDimensionsLoadedFor(editor.id); }
-      if (saved.specific_positions_snapshot.length) setSpecificPositions(
-        mergeSpecificPositionSnapshots(saved.specific_positions_snapshot, rosterSnapshotPositions(roster)));
+      if (saved.specific_positions_snapshot.length) setSpecificPositions((current) =>
+        mergeSpecificPositionSnapshots(
+          mergeSpecificPositionSnapshots(saved.specific_positions_snapshot, rosterSnapshotPositions(roster)),
+          current.filter((row) => row.is_primary === false)));
       setNotice(pendingEmptyFormation
         ? 'Zonas guardadas. El cambio de sistema vacío sigue pendiente: la RPC actual requiere plantilla congelada para guardarlo.'
         : 'Pizarras guardadas y verificadas desde el servidor.');

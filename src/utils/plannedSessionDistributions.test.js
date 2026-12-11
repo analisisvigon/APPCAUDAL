@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { getFormationSlotsForSavedLineup } from './formationSlotCoordinates.js';
 import {
   autoPlayerLayout, distributionPayloadKey, emptyDistribution, layoutPlayerBoardCards, movePlayerBoardLayout, normalizeDistribution,
   mergeSpecificPositionSnapshots, overlappingZonePairs, playerCompactLabels, reconcilePlayerLayoutWithRoster, reconcileSpaceZones, SESSION_SYSTEMS,
@@ -12,6 +13,26 @@ import { fieldIsMeasured, metresFromZone, seededPlayerLayout, taskZoneMetres,
   initialBoardFromDefaults, applySessionBoardSeed } from './plannedSessionFieldScale.js';
 
 const field = { length_m: 105, width_m: 68 };
+const wideRoster = ['left', 'right', 'another-left', 'secondary', 'unknown'].map((player_id) => ({ player_id }));
+const widePositions = specificPositionMap([
+  { player_id: 'left', position_key: 'left_winger' },
+  { player_id: 'left', position_key: 'right_winger', is_primary: false },
+  { player_id: 'right', position_key: 'right_winger' },
+  { player_id: 'another-left', position_key: 'left_winger' },
+  { player_id: 'secondary', position_key: 'libero' },
+  { player_id: 'secondary', position_key: 'right_winger', is_primary: false },
+]);
+for (const [formation, left, right] of [['4-4-2', 8, 5], ['4-3-3', 10, 8], ['4-2-3-1', 9, 7]]) {
+  const slots = getFormationSlotsForSavedLineup(formation);
+  const layout = autoPlayerLayout(wideRoster, widePositions, formation);
+  assert.deepEqual(layout.slice(0, 4).map(({ x, y }) => [x, y]),
+    [left, right, left, right].map((index) => [slots[index].x, slots[index].y]), formation);
+  assert.equal(layout[4].placement, 'unplaced');
+  const fixed = { ...layout[0], placement: 'manual', x: slots[right].x, y: slots[right].y };
+  const seed = JSON.parse(JSON.stringify({ formation_key: formation, player_layout: [fixed] }));
+  const reopened = seededPlayerLayout(seed, wideRoster, widePositions, autoPlayerLayout);
+  assert.deepEqual(reopened, [fixed, ...layout.slice(1)], 'el ajuste habitual prevalece y las otras plazas se calculan');
+}
 const defaults = { formation_key: '4-3-3', player_layout: [],
   field_length_m: 105, field_width_m: 68 };
 const sessionTwo = initialBoardFromDefaults(defaults);

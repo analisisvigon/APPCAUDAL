@@ -735,7 +735,7 @@ export const loadPlannedSpecificPositions = async (client, playerIds) => {
   return unwrap(await client.from('player_positions')
     .select('player_id,position_key,position_type,is_primary')
     .in('player_id', [...new Set(playerIds)])
-    .eq('position_type', 'specific').eq('is_primary', true)) || [];
+    .eq('position_type', 'specific')) || [];
 };
 
 export const savePlannedDistribution = async (client, sessionId, revision, distribution) =>
