@@ -8,6 +8,7 @@ do $preflight$
 declare
   helper oid := to_regprocedure('public.has_authorized_staff_scope()');
   target text;
+  needed text;
 begin
   if current_user <> 'postgres' or auth.uid() is not null then
     raise exception '2A cierre: ejecutar como postgres sin identidad de aplicación';
@@ -53,6 +54,35 @@ begin
       and p.prosecdef and p.prorettype = 'jsonb'::regtype
       and p.proconfig = array['search_path=pg_catalog'] and pg_get_userbyid(p.proowner) = 'postgres')
   then raise exception '2A cierre: revisar la implementación de sustituciones'; end if;
+
+  foreach needed in array array['current_membership()', 'is_player()', 'current_jugador_id()',
+    'can_read_club_team_season(uuid)', 'can_write_club_team_season(uuid)',
+    'can_read_match(uuid)', 'can_write_match(uuid)', 'can_read_match_snapshot_v1(uuid)',
+    'can_write_match_snapshot_v1(uuid)', 'legacy_jugador_in_cts_v1(uuid,uuid)',
+    'legacy_jugador_in_match_cts_v1(uuid,uuid)', 'legacy_jugador_in_snapshot_cts_v1(uuid,uuid)',
+    'can_read_legacy_jugador_v1(uuid,uuid,uuid)', 'can_write_legacy_jugador_v1(uuid,uuid,uuid)',
+    'create_own_player_atomic_v2(uuid,uuid,jsonb,jsonb,jsonb,jsonb)',
+    'save_cts_daily_training_load_4b(uuid,date,text,integer,numeric,numeric,integer,integer,integer,numeric,numeric,text,uuid)']
+  loop
+    if not coalesce(has_function_privilege('authenticated', to_regprocedure('public.' || needed), 'execute'), false) then
+      raise exception '2A cierre: falta EXECUTE authenticated en %', needed;
+    end if;
+  end loop;
+
+  foreach target in array array['wellness_entries','rpe_entries']
+  loop
+    if not exists (select 1 from pg_trigger t join pg_attribute a on a.attrelid = t.tgrelid
+      where t.tgrelid = to_regclass('public.' || target) and t.tgname = target || '_attribute_cts_4d'
+        and not t.tgisinternal and t.tgenabled in ('O','A')
+        and t.tgfoid = to_regprocedure('public.attribute_collective_recovery_cts_4d()')
+        and a.attname = 'club_team_season_id' and a.atttypid = 'uuid'::regtype and not a.attisdropped
+        and exists (select 1 from pg_constraint k where k.conrelid = t.tgrelid
+          and k.contype = 'f' and k.convalidated and k.conkey = array[a.attnum]
+          and k.confrelid = 'public.club_team_seasons'::regclass
+          and k.confkey = array[(select attnum from pg_attribute
+            where attrelid = k.confrelid and attname = 'id' and not attisdropped)]))
+    then raise exception '2A cierre: falta contrato 4D efectivo en %', target; end if;
+  end loop;
 end
 $preflight$;
 
@@ -126,16 +156,69 @@ as $fn$
       public.security_2a_legacy_archive()) end;
 $fn$;
 
-create function public.security_2a_rpe_access(p_jugador_id uuid, p_date date, p_session_id uuid, p_write boolean)
+create function public.security_2a_recovery_access(
+  p_cts_id uuid, p_jugador_id uuid, p_date date, p_session_id uuid, p_write boolean
+)
 returns boolean language sql stable security definer set search_path = pg_catalog
 as $fn$
-  select case when p_write is false and public.security_2a_legacy_archive()
-    and not exists (select 1 from public.microcycle_physical_session_links l
-      where l.training_session_id = p_session_id) then true
-    else exists (select 1 from public.microcycle_physical_session_links l
-      where l.training_session_id = p_session_id
-        and l.club_team_season_id = public.security_2a_player_cts(p_jugador_id, p_date, p_write)) end;
+  select case when p_cts_id is null
+    then p_write is false and public.security_2a_legacy_archive()
+    else p_cts_id = public.security_2a_player_cts(p_jugador_id, p_date, p_write)
+      and (p_session_id is null or exists (
+        select 1 from public.microcycle_physical_session_links l
+        join public.training_sessions s on s.id = l.training_session_id
+        where s.id = p_session_id and l.club_team_season_id = p_cts_id and s.session_date = p_date
+      )) end;
 $fn$;
+
+-- Antes de 4D se rechaza el cambio de identidad, incluso si 4D iba a
+-- normalizar el CTS. Después de 4D se comprueba la atribución ya calculada.
+create function public.security_2a_guard_recovery()
+returns trigger language plpgsql security definer set search_path = pg_catalog
+as $fn$
+declare
+  scope_id uuid;
+  attached_session uuid;
+begin
+  if tg_when = 'BEFORE' then
+    scope_id := old.club_team_season_id;
+    if tg_op = 'UPDATE' then
+      if (new.id,new.jugador_id,new.entry_date,new.club_team_season_id) is distinct from
+         (old.id,old.jugador_id,old.entry_date,old.club_team_season_id) then
+        raise exception 'La identidad y la atribución del registro son inmutables' using errcode = '23514';
+      end if;
+      if tg_table_name = 'rpe_entries' and to_jsonb(new)->'session_id' is distinct from to_jsonb(old)->'session_id' then
+        raise exception 'La sesión de RPE es inmutable' using errcode = '23514';
+      end if;
+    end if;
+  else
+    scope_id := new.club_team_season_id;
+    attached_session := (to_jsonb(new)->>'session_id')::uuid;
+    if scope_id is not null and attached_session is not null
+       and not exists (select 1 from public.microcycle_physical_session_links l
+         join public.training_sessions s on s.id = l.training_session_id
+         where s.id = attached_session and l.club_team_season_id = scope_id and s.session_date = new.entry_date)
+    then raise exception 'La sesión de RPE no corresponde al CTS y fecha acreditados' using errcode = '23514'; end if;
+  end if;
+  if scope_id is not null then
+    perform 1 from public.club_team_seasons c join public.club_seasons s
+      on s.id = c.season_id and s.club_id = c.club_id
+      where c.id = scope_id and s.status = 'open' for share of s;
+    if not found then raise exception 'Temporada cerrada: registro de solo lectura' using errcode = '42501'; end if;
+  end if;
+  if tg_op = 'DELETE' then return old; end if;
+  return new;
+end
+$fn$;
+
+create trigger security_2a_guard_recovery before update or delete on public.wellness_entries
+  for each row execute function public.security_2a_guard_recovery();
+create trigger security_2a_guard_recovery before update or delete on public.rpe_entries
+  for each row execute function public.security_2a_guard_recovery();
+create trigger security_2a_guard_recovery_insert after insert on public.wellness_entries
+  for each row execute function public.security_2a_guard_recovery();
+create trigger security_2a_guard_recovery_insert after insert on public.rpe_entries
+  for each row execute function public.security_2a_guard_recovery();
 
 create function public.security_2a_metric_access(p_session_id uuid, p_jugador_id uuid, p_write boolean)
 returns boolean language sql stable security definer set search_path = pg_catalog
@@ -174,9 +257,10 @@ begin
       'public.has_authorized_staff_scope() and public.can_write_legacy_jugador_v1(id,global_player_id,membership_id)', 'false'),
     ('partidos', 'public.has_authorized_staff_scope() and (public.can_read_club_team_season(club_team_season_id) or (club_team_season_id is null and public.security_2a_legacy_archive()))',
       'public.has_authorized_staff_scope() and public.can_write_club_team_season(club_team_season_id)', null),
-    ('wellness_entries', 'public.security_2a_legacy_archive() or (public.is_player() and jugador_id = public.current_jugador_id())', 'false', null),
-    ('rpe_entries', 'public.security_2a_rpe_access(jugador_id,entry_date,session_id,false) or (public.is_player() and jugador_id = public.current_jugador_id())',
-      'public.security_2a_rpe_access(jugador_id,entry_date,session_id,true)', null),
+    ('wellness_entries', 'public.security_2a_recovery_access(club_team_season_id,jugador_id,entry_date,null,false) or (public.is_player() and jugador_id = public.current_jugador_id())',
+      'public.security_2a_recovery_access(club_team_season_id,jugador_id,entry_date,null,true)', null),
+    ('rpe_entries', 'public.security_2a_recovery_access(club_team_season_id,jugador_id,entry_date,session_id,false) or (public.is_player() and jugador_id = public.current_jugador_id())',
+      'public.security_2a_recovery_access(club_team_season_id,jugador_id,entry_date,session_id,true)', null),
     ('rpe_sync_pending', 'public.security_2a_legacy_archive()', 'false', null),
     ('training_sessions', 'public.security_2a_physical_access(id,false)', 'public.security_2a_physical_access(id,true)', 'false'),
     ('training_session_load_metrics', 'public.security_2a_metric_access(session_id,jugador_id,false)', 'public.security_2a_metric_access(session_id,jugador_id,true)', null),
@@ -327,7 +411,9 @@ begin
     return new;
   end if;
   classification_changed := case tg_op
-    when 'INSERT' then new.competition_type is not null or new.club_id is not null
+    when 'INSERT' then new.competition_type is not null and new.competition_type is distinct from
+      case new.key when 'friendly' then 'friendly' when 'league' then 'official'
+        when 'copa_rfef' then 'official' when 'playoff' then 'official' end
     when 'UPDATE' then (new.id,new.key,new.club_id,new.competition_type)
       is distinct from (old.id,old.key,old.club_id,old.competition_type)
     else true end;
@@ -406,7 +492,8 @@ create policy security_2a_legacy_assets on storage.objects as restrictive for al
 
 revoke all on function public.security_2a_legacy_archive(), public.security_2a_shared_catalog(),
   public.security_2a_unlinked_player(uuid), public.security_2a_player_cts(uuid,date,boolean),
-  public.security_2a_physical_access(uuid,boolean), public.security_2a_rpe_access(uuid,date,uuid,boolean),
+  public.security_2a_physical_access(uuid,boolean), public.security_2a_recovery_access(uuid,uuid,date,uuid,boolean),
+  public.security_2a_guard_recovery(),
   public.security_2a_metric_access(uuid,uuid,boolean),
   public.security_2a_physio_access(uuid,uuid,date,boolean), public.security_2a_match_cts_immutable(),
   public.security_2a_competition_identity(),
@@ -414,7 +501,7 @@ revoke all on function public.security_2a_legacy_archive(), public.security_2a_s
   public.get_physio_player_summary() from public, anon, authenticated, service_role;
 grant execute on function public.security_2a_legacy_archive(), public.security_2a_shared_catalog(),
   public.security_2a_unlinked_player(uuid), public.security_2a_physical_access(uuid,boolean),
-  public.security_2a_rpe_access(uuid,date,uuid,boolean), public.security_2a_physio_access(uuid,uuid,date,boolean),
+  public.security_2a_recovery_access(uuid,uuid,date,uuid,boolean), public.security_2a_physio_access(uuid,uuid,date,boolean),
   public.security_2a_metric_access(uuid,uuid,boolean),
   public.mutate_match_substitution_atomic(text,uuid,uuid,jsonb,integer),
   public.get_physio_player_summary() to authenticated;

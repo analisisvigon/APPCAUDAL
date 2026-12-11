@@ -10,6 +10,39 @@ from pg_proc p where p.oid = to_regprocedure('public.has_authorized_staff_scope(
 
 select count(*) as clubes, count(*) = 1 as catalogos_legacy_compatibles from public.clubs;
 
+select name as firma,
+  coalesce(has_function_privilege('authenticated', to_regprocedure('public.' || name), 'execute'), false) as ejecutable,
+  p.prosecdef as ejecuta_como_propietario, p.proconfig as configuracion
+from unnest(array['current_membership()', 'is_player()', 'current_jugador_id()',
+  'can_read_club_team_season(uuid)', 'can_write_club_team_season(uuid)', 'can_read_match(uuid)', 'can_write_match(uuid)',
+  'can_read_match_snapshot_v1(uuid)', 'can_write_match_snapshot_v1(uuid)', 'legacy_jugador_in_cts_v1(uuid,uuid)',
+  'legacy_jugador_in_match_cts_v1(uuid,uuid)', 'legacy_jugador_in_snapshot_cts_v1(uuid,uuid)',
+  'can_read_legacy_jugador_v1(uuid,uuid,uuid)', 'can_write_legacy_jugador_v1(uuid,uuid,uuid)',
+  'create_own_player_atomic_v2(uuid,uuid,jsonb,jsonb,jsonb,jsonb)',
+  'save_cts_daily_training_load_4b(uuid,date,text,integer,numeric,numeric,integer,integer,integer,numeric,numeric,text,uuid)'
+]) deps(name)
+left join pg_proc p on p.oid = to_regprocedure('public.' || name)
+order by name;
+
+select t.tgrelid::regclass as tabla, t.tgname, t.tgenabled,
+  pg_get_triggerdef(t.oid) as trigger_4d, md5(p.prosrc) as huella_implementacion
+from pg_trigger t join pg_proc p on p.oid = t.tgfoid
+where t.tgfoid = to_regprocedure('public.attribute_collective_recovery_cts_4d()')
+order by tabla, t.tgname;
+
+-- Una restauración con webhooks o tareas activas no es apta para ensayar.
+select e.evtname, e.evtevent, e.evtenabled, e.evtfoid::regprocedure as funcion
+from pg_event_trigger e order by e.evtname;
+select t.tgrelid::regclass as tabla, t.tgname, t.tgenabled, t.tgfoid::regprocedure as funcion
+from pg_trigger t
+where not t.tgisinternal and t.tgrelid in (
+  'public.wellness_entries'::regclass, 'public.rpe_entries'::regclass,
+  'public.club_team_season_permissions'::regclass, 'public.partidos'::regclass,
+  'public.training_library'::regclass, 'public.players_database'::regclass,
+  'public.player_team_memberships'::regclass, 'public.club_team_season_players'::regclass,
+  'public.microcycle_physical_session_links'::regclass)
+order by tabla,t.tgname;
+
 select c.oid::regclass as relacion, c.relrowsecurity as rls, c.reloptions as opciones,
   has_table_privilege('anon', c.oid, 'select,insert,update,delete') as anon_tabla,
   has_any_column_privilege('anon', c.oid, 'select,insert,update') as anon_columnas,
@@ -69,10 +102,16 @@ order by relacion, t.tgname;
 
 select id as bucket, public as lectura_publica from storage.buckets order by id;
 select
-  (select count(*) from public.wellness_entries) as wellness_sin_atribucion_demostrada,
-  (select count(*) from public.rpe_entries r where not exists (
-    select 1 from public.microcycle_physical_session_links l where l.training_session_id = r.session_id
-  )) as rpe_sin_vinculo_de_sesion,
+  (select count(*) from public.wellness_entries w where to_jsonb(w)->>'club_team_season_id' is null) as wellness_sin_cts,
+  (select count(*) from public.rpe_entries r where to_jsonb(r)->>'club_team_season_id' is null) as rpe_sin_cts,
+  (select count(*) from public.rpe_entries r where to_jsonb(r)->>'club_team_season_id' is not null
+    and r.session_id is null) as rpe_con_cts_sin_sesion,
+  (select count(*) from public.rpe_entries r where to_jsonb(r)->>'club_team_season_id' is not null
+    and r.session_id is not null and not exists (
+      select 1 from public.microcycle_physical_session_links l
+      join public.training_sessions s on s.id = l.training_session_id
+      where s.id = r.session_id and l.club_team_season_id::text = to_jsonb(r)->>'club_team_season_id'
+        and s.session_date = r.entry_date)) as rpe_con_sesion_incoherente,
   (select count(*) from public.training_sessions s where not exists (
     select 1 from public.microcycle_physical_session_links l where l.training_session_id = s.id
   )) as sesiones_fisicas_sin_vinculo,
