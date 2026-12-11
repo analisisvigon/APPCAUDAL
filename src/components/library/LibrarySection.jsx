@@ -6,6 +6,7 @@ import LibraryPrintSheet from './LibraryPrintSheet';
 import SetPieceLaboratory from './SetPieceLaboratory';
 import { TRAINING_LIBRARY_SECTIONS, partitionTrainingLibraryItems } from '../../utils/setPieceLaboratory';
 import { createSetPieceThumbnailLayers } from '../../utils/setPieceRenderLayout';
+import { updateTrainingLibraryItem } from '../../utils/trainingLibraryStore';
 
 export const libraryCategories = [
   'Ejercicios técnicos',
@@ -37,6 +38,7 @@ const emptyDraft = {
 function ExerciseLibrarySection({ players = [] }) {
   const [items, setItems] = useState([]);
   const [selectedId, setSelectedId] = useState('');
+  const [draftVersion, setDraftVersion] = useState(null);
   const [draft, setDraft] = useState(emptyDraft);
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('Todas');
@@ -84,6 +86,7 @@ function ExerciseLibrarySection({ players = [] }) {
 
   const startNew = () => {
     setSelectedId('');
+    setDraftVersion(null);
     setDraft(emptyDraft);
     setStatus('');
     setError('');
@@ -91,6 +94,7 @@ function ExerciseLibrarySection({ players = [] }) {
 
   const editItem = (item) => {
     setSelectedId(item.id);
+    setDraftVersion(item.updated_at);
     setDraft({
       nombre: item.nombre || '',
       tipo: item.tipo || 'Ejercicio',
@@ -126,13 +130,17 @@ function ExerciseLibrarySection({ players = [] }) {
         material: draft.material,
         elements: Array.isArray(draft.elements) ? draft.elements : [],
       };
-      const request = selectedId
-        ? supabase.from('training_library').update(payload).eq('id', selectedId).select('*').single()
-        : supabase.from('training_library').insert(payload).select('*').single();
-      const { data, error: saveError } = await request;
-      if (saveError) throw saveError;
+      let data;
+      if (selectedId) {
+        data = await updateTrainingLibraryItem(supabase, selectedId, payload, draftVersion);
+      } else {
+        const result = await supabase.from('training_library').insert(payload).select('*').single();
+        if (result.error) throw result.error;
+        data = result.data;
+      }
       setItems((current) => selectedId ? current.map((item) => (item.id === selectedId ? data : item)) : [data, ...current]);
       setSelectedId(data.id);
+      setDraftVersion(data.updated_at);
       setStatus('Guardado en biblioteca.');
     } catch (saveError) {
       console.error('Error guardando en biblioteca:', saveError);

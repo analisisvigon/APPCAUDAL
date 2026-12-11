@@ -60,7 +60,7 @@ const createSharedTrainingTask = async (client, payload, context, taskId = crypt
     p_task_payload: rpcPayload,
   });
   if (error) throw error;
-  if (!data?.id) throw new Error('Supabase no confirmó la creación compartida.');
+  if (data?.id !== taskId) throw new Error('Supabase no confirmó la creación compartida.');
   return normalizeTrainingTask(data);
 };
 
@@ -73,9 +73,15 @@ export const saveTrainingTask = async (client, draft, context, existing = null) 
   let data;
   let error;
   if (existing) {
-    ({ data, error } = await client.from('training_tasks').update(payload).eq('id', existing.id).select('*').single());
+    if (!existing.updated_at) throw new Error('Recarga la tarea para verificar su versión antes de guardar.');
+    ({ data, error } = await client.from('training_tasks').update(payload)
+      .eq('id', existing.id).eq('updated_at', existing.updated_at).select('*').maybeSingle());
+    if (!error && !data) throw Object.assign(
+      new Error('La tarea cambió o ya no está disponible. Conserva tus cambios y reabre la versión actual.'),
+      { code: 'PT409' },
+    );
   } else {
-    return createSharedTrainingTask(client, payload, context);
+    return createSharedTrainingTask(client, payload, context, context.draftTaskId);
   }
   if (error) throw error;
   return normalizeTrainingTask(data);
@@ -101,8 +107,10 @@ export const duplicateTrainingTask = async (client, task, context) => {
   }
 };
 
-export const deleteTrainingTask = async (client, id) => {
-  const { data, error } = await client.from('training_tasks').delete().eq('id', id).select('id');
+export const deleteTrainingTask = async (client, id, expectedUpdatedAt) => {
+  let request = client.from('training_tasks').delete().eq('id', id);
+  if (expectedUpdatedAt) request = request.eq('updated_at', expectedUpdatedAt);
+  const { data, error } = await request.select('id');
   if (error) throw error;
   if (!data?.length) throw new Error('No se eliminó la tarea: comprueba tus permisos.');
 };

@@ -101,6 +101,44 @@ await savePlannedSession(simultaneousClient, { ...dosagePayload,
 }, true, [dosageLibraryItem, { id: 'simultaneous-item', preview: { duration_minutes: 20 }, working: simultaneousItem.working }]);
 assert.equal(simultaneousCalls[0].p_slots[0].duration_minutes, 30,
   'actividades simultáneas usan el máximo original, no la suma');
+
+const compoundCalls = [];
+const untouchedLibrary = { id: 'plain-item', kind: 'library_task', sort_order: 1,
+  source_task_id: 'plain-task', activity_minutes: 12 };
+const freeWithClassification = { id: 'free-item', kind: 'free', sort_order: 2, activity_minutes: 8,
+  statistical_classification: { task_type: 'rondos' }, statistical_classification_expected: null };
+const compoundPayload = { ...dosagePayload, p_header: { location: 'Campo A' },
+  p_removed_item_ids: ['obsolete-item'], p_removed_slot_ids: ['obsolete-slot'],
+  p_slots: [{ ...dosagePayload.p_slots[0], items: [dosageItem, untouchedLibrary, freeWithClassification] }],
+};
+const compoundClient = { rpc: async (_name, args) => {
+  const payload = args.p_payload;
+  compoundCalls.push(payload);
+  if (compoundCalls.length === 2) {
+    if (payload.p_removed_item_ids.length || payload.p_removed_slot_ids.length ||
+        payload.p_slots[0].items.some((item) => 'source_task_id' in item || 'statistical_classification_expected' in item)) {
+      return { data: null, error: { code: 'PT409', message: 'Mutación ya aplicada' } };
+    }
+  }
+  return { data: payload.p_expected_revision + 1, error: null };
+} };
+assert.equal(await savePlannedSession(compoundClient, compoundPayload, true, [dosageLibraryItem]), 8);
+assert.deepEqual(compoundCalls[0].p_removed_slot_ids, ['obsolete-slot']);
+assert.deepEqual(compoundCalls[0].p_removed_item_ids, ['obsolete-item']);
+assert.deepEqual(compoundCalls[0].p_slots[0].items.slice(1), [untouchedLibrary, freeWithClassification]);
+assert.deepEqual(compoundCalls[1].p_header, {});
+assert.equal(compoundCalls[1].p_expected_revision, 7);
+assert.deepEqual(compoundCalls[1].p_slots[0].items, [
+  { id: 'new-item', sort_order: 0, kind: 'library_task', activity_minutes: 20, working: dosageItem.working },
+  { id: 'plain-item', sort_order: 1, kind: 'library_task', activity_minutes: 12 },
+  { id: 'free-item', sort_order: 2, kind: 'free', activity_minutes: 8 },
+]);
+let conflictCalls = 0;
+await assert.rejects(savePlannedSession({ rpc: async () => ++conflictCalls === 1
+  ? { data: 7, error: null }
+  : { data: null, error: { code: 'PT409', message: 'Revisión obsoleta' } },
+}, compoundPayload, true, [dosageLibraryItem]), (error) => error.code === 'PT409' && error.partialRevision === 7);
+assert.equal(conflictCalls, 2, 'un conflicto en la segunda fase se devuelve sin reintentarlo');
 let firstStepCalls = 0;
 const failingFirstStepClient = { rpc: async () => {
   firstStepCalls += 1;

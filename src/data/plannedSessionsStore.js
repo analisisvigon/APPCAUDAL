@@ -570,18 +570,24 @@ export const savePlannedSession = async (client, payload, use03c = false, librar
         }),
       })),
     };
-    const firstRevision = unwrap(await rpc(bootstrapPayload));
-    if (!Number.isInteger(Number(firstRevision))) {
-      throw new Error('El servidor no devolviÃ³ una revisiÃ³n vÃ¡lida al crear la copia de Biblioteca.');
+    const firstRevision = Number(unwrap(await rpc(bootstrapPayload)));
+    if (!Number.isInteger(firstRevision) || firstRevision <= Number(payload.p_expected_revision)) {
+      throw new Error('No se pudo confirmar la revisión del primer guardado de Biblioteca.');
     }
     const dosagePayload = {
       ...payload,
-      p_expected_revision: Number(firstRevision),
+      p_expected_revision: firstRevision,
+      p_header: {},
+      p_requested_number: null,
+      p_removed_slot_ids: [],
+      p_removed_item_ids: [],
       p_slots: payload.p_slots.map((slot) => ({
         ...slot,
         items: (slot.items || []).map((item) => {
-          if (!initialDoseItems.includes(item)) return item;
-          const { source_task_id: _sourceTaskId, ...existingItem } = item;
+          // La primera transacción ya creó todas las copias y aplicó la
+          // clasificación de las actividades libres.
+          const { source_task_id: _sourceTaskId, statistical_classification: _classification,
+            statistical_classification_expected: _classificationExpected, ...existingItem } = item;
           return existingItem;
         }),
       })),

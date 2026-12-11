@@ -27,7 +27,7 @@ assert.match(source, /reconcilePlannedDate\(client, editor\.id, editor\.revision
 // Exercise the actual save handler up to a failure after the creation RPC,
 // or after the general-data CAS succeeds but its verification read fails.
 const handler = source.slice(source.indexOf('const save = async () =>'), source.indexOf('const confirm = async', source.indexOf('const save = async () =>')));
-for (const scenario of ['validation', 'conflict', 'lost-read']) {
+for (const scenario of ['validation', 'conflict', 'lost-read', 'parallel-video-probe']) {
   const calls = [], errors = [], revisions = [], uncertain = [], conflicts = [];
   const fail = code => { throw Object.assign(new Error('fallo de prueba'), { code }); };
   const noop = () => {};
@@ -39,8 +39,9 @@ for (const scenario of ['validation', 'conflict', 'lost-read']) {
     savableDistributionDirty: false, exerciseDimensionsDirty: false, v12Supported: false, valueDirty: false,
     mcDirty: false, mcV4Supported: false, materialSupported: false, rosterSyncReady: false,
     rosterSyncProbeComplete: true, editorDirty: true, client: {}, hasPlannedLibraryItems: () => false,
-    plannedLibraryVideoLinkChanges: () => [], plannedFreeVideoLinkChanges: () => [],
-    checkPlannedFreeVideoLinksReady: async () => true,
+    plannedLibraryVideoLinkChanges: () => [],
+    plannedFreeVideoLinkChanges: () => scenario === 'parallel-video-probe' ? [{ urls: [], expected_urls: [] }] : [],
+    checkPlannedFreeVideoLinksReady: async () => { calls.push('video-probe'); return true; },
     savePlannedLibraryVideoLinks: async () => {}, savePlannedFreeVideoLinks: async () => {},
     setEditor: noop, setBaseline: noop, setBusy: noop, setNotice: noop, setError: e => errors.push(e),
     setCreationUncertain: v => uncertain.push(v), setConflict: v => conflicts.push(v),
@@ -54,8 +55,11 @@ for (const scenario of ['validation', 'conflict', 'lost-read']) {
     readError: e => e.message, errorKind: e => e.code,
     isRevisionConflictError,
   };
-  await runInNewContext(handler + '\nsave()', ctx);
-  assert.deepEqual(calls, scenario === 'lost-read' ? ['create','save','read'] : ['create','save']);
+  const invocation = scenario === 'parallel-video-probe' ? 'Promise.all([save(), save()])' : 'save()';
+  await runInNewContext(handler + '\n' + invocation, ctx);
+  const expectedCalls = scenario === 'parallel-video-probe' ? ['video-probe', 'create', 'save']
+    : scenario === 'lost-read' ? ['create', 'save', 'read'] : ['create', 'save'];
+  assert.deepEqual(calls, expectedCalls);
   assert.deepEqual(revisions, [1]);
   assert.match(errors.at(-1), /borrador creado/);
   assert.equal(conflicts.includes(true), scenario === 'conflict');

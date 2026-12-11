@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { isRevisionConflictError } from '../../utils/revisionConflict.js';
 import {
   assertPlanned03cReload,
+  reconcilePlannedDoseSave,
   buildPlannedSavePayload,
   canWritePlannedContext,
   createPlannedLibraryItem,
@@ -1044,14 +1045,6 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
     }
     const libraryVideoChanges = plannedLibraryVideoLinkChanges(editor, baseline);
     const freeVideoChanges = plannedFreeVideoLinkChanges(editor, baseline);
-    let freeLinksReady = false;
-    if (freeVideoChanges.length) {
-      try { freeLinksReady = await checkPlannedFreeVideoLinksReady(client); }
-      catch (cause) { setError(`No se pudo comprobar el almacenamiento de vídeos: ${readError(cause)}`); return; }
-      if (!freeLinksReady && freeVideoChanges.some((change) => change.urls.length > 1 || change.expected_urls.length > 1)) {
-        setError('La ampliación de varios vídeos para actividades libres aún no está instalada.'); return;
-      }
-    }
     if (libraryVideoChanges.length && !libraryVideoLinksSupported) {
       setError('La ampliación segura de enlaces para copias de Biblioteca no está instalada.'); return;
     }
@@ -1077,6 +1070,14 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
       setBaseline((current) => current ? { ...current, id: working.id, revision } : current);
     };
     try {
+      let freeLinksReady = false;
+      if (freeVideoChanges.length) {
+        try { freeLinksReady = await checkPlannedFreeVideoLinksReady(client); }
+        catch (cause) { setError(`No se pudo comprobar el almacenamiento de vídeos: ${readError(cause)}`); return; }
+        if (!freeLinksReady && freeVideoChanges.some((change) => change.urls.length > 1 || change.expected_urls.length > 1)) {
+          setError('La ampliación de varios vídeos para actividades libres aún no está instalada.'); return;
+        }
+      }
       if (wasNew && !rosterSyncProbeComplete) {
         stage = 'comprobar la sincronización con Plantilla';
         syncSupportForSave = await checkPlannedSessionRosterSyncReady(client);
@@ -1304,51 +1305,26 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
           slot.items.filter((item) => item.kind === 'free').map((item) => item.id))),
       };
     } catch (cause) {
-      if (Number.isInteger(Number(cause?.partialRevision)) && working?.id) {
+      if (isRevisionConflictError(cause)) {
+        setConflict(true);
+        setError(`Revisión obsoleta al ${stage}. ${cause?.partialRevision ? 'La primera fase se guardó. ' : ''}${completed.length ? `Ya se guardó: ${completed.join(', ')}. ` : ''}Los demás cambios siguen en pantalla; recarga antes de reintentar.`);
+      } else if (Number.isInteger(cause?.partialRevision) && working?.id) {
         try {
           const reconciledData = await loadPlannedSession(client, working.id, selected.id);
           const serverEditor = hydratePlannedEditor(reconciledData.session, reconciledData.slots, reconciledData.items);
-          const localSlots = new Map(working.slots.map((slot) => [slot.id, slot]));
-          const reconciled = {
-            ...serverEditor,
-            revision: Number(cause.partialRevision),
-            slots: serverEditor.slots.map((slot) => {
-              const local = localSlots.get(slot.id);
-              if (!local) return slot;
-              const localItems = new Map(local.items.map((item) => [item.id, item]));
-              return { ...slot, duration: local.duration,
-                items: slot.items.map((item) => {
-                  const pending = localItems.get(item.id);
-                  return pending ? { ...item, minutes: pending.minutes, working: pending.working } : item;
-                }) };
-            }),
-          };
+          const reconciled = reconcilePlannedDoseSave(working, serverEditor, cause.partialRevision);
+          if (!reconciled) throw new Error('La revisión o el contenido del servidor ya no coincide con la primera fase.');
           setEditor(reconciled);
-          setBaseline({ ...serverEditor, revision: Number(cause.partialRevision) });
+          setBaseline(serverEditor);
           setConflict(false);
           setError(`Guardado parcial: se creó la copia histórica de Biblioteca, pero no se aplicaron todos los cambios. La revisión ${cause.partialRevision} está disponible para reintentar manualmente; no se ha repetido ninguna escritura.`);
         } catch (reloadError) {
+          setConflict(true);
           setError(`Guardado parcial: la copia histórica puede haberse creado, pero no se pudo recargar la sesión (${readError(reloadError)}). Conserva los cambios y recarga antes de reintentar.`);
         }
       } else if (readError(cause).includes('Origen de Biblioteca inmutable') && working?.id) {
-        try {
-          const reconciledData = await loadPlannedSession(client, working.id, selected.id);
-          const serverEditor = hydratePlannedEditor(reconciledData.session, reconciledData.slots, reconciledData.items);
-          const localSlots = new Map(working.slots.map((slot) => [slot.id, slot]));
-          const reconciled = { ...serverEditor, slots: serverEditor.slots.map((slot) => {
-            const local = localSlots.get(slot.id);
-            if (!local) return slot;
-            const localItems = new Map(local.items.map((item) => [item.id, item]));
-            return { ...slot, duration: local.duration, items: slot.items.map((item) => {
-              const pending = localItems.get(item.id);
-              return pending ? { ...item, minutes: pending.minutes, working: pending.working } : item;
-            }) };
-          }) };
-          setEditor(reconciled); setBaseline(serverEditor); setConflict(false);
-          setError(`La sesión ya contiene la copia histórica de Biblioteca. Se ha reconciliado la revisión ${serverEditor.revision} sin repetir escrituras; conserva tus cambios y pulsa Guardar cambios para aplicar únicamente la copia editable.`);
-        } catch (reloadError) {
-          setError(`La sesión ya puede contener una copia histórica, pero no se pudo recargar (${readError(reloadError)}). Recarga antes de reintentar.`);
-        }
+        setConflict(true);
+        setError('El servidor rechazó un cambio en el origen histórico de Biblioteca. Conserva los cambios visibles y revisa la sesión guardada antes de reintentar.');
       } else if (cause?.code === '0A000' && readError(cause).includes('los archivos subidos requieren copia histórica verificada')) {
         setError(`La Biblioteca incluye archivos que requieren copia histórica antes de incorporarse a la sesión. El servidor ha rechazado el guardado de ejercicios. ${completed.length ? 'Ya se guardó: ' + completed.join(', ') + '. ' : ''}Los ejercicios pendientes siguen en pantalla. Conserva esta ficha mientras se revisa la copia histórica de archivos.`);
       } else if (cause?.code === 'PHOTO_PREP') {
@@ -1360,9 +1336,6 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
         setError(`Conexión o servidor: no se pudo confirmar si se creó el borrador. No repitas Guardar: actualiza la lista y comprueba si apareció una sesión nueva antes de iniciar otra. ${readError(cause)}`);
       } else if (stage === 'guardar número MC' && ['23505', '23514'].includes(cause?.code)) {
         setError(`Validación de MC: ${readError(cause)}. ${completed.length ? 'Ya se guardó: ' + completed.join(', ') + '. ' : ''}Revisa el número antes de reintentar.`);
-      } else if (isRevisionConflictError(cause)) {
-        setConflict(true);
-        setError(`Revisión obsoleta al ${stage}. ${completed.length ? `Ya se guardó: ${completed.join(', ')}. ` : ''}Los demás cambios siguen en pantalla; recarga antes de reintentar.`);
       } else {
         if (!['42501', '23514', '22023', '0A000', '22001'].includes(cause?.code)) setCreationUncertain(true);
         setError(`${errorKind(cause)} al ${stage}. ${completed.length ? `Ya se guardó: ${completed.join(', ')}. ` : ''}No se garantiza que todo esté guardado; recarga la sesión antes de reintentar. ${readError(cause)}`);

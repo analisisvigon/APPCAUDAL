@@ -178,16 +178,19 @@ assert.equal(preparedCanonicalEmptyRow.objetivo, '', 'el estado React no conserv
 assert.equal(preparedCanonicalEmptyRow.descripcion, '', 'el estado React se sincroniza con la fuente canónica');
 assert.equal(preparedCanonicalEmptyRow.variantes, '', 'las columnas de compatibilidad quedan sincronizadas');
 
-const createSaveDouble = ({ responseId, error } = {}) => {
+const createSaveDouble = ({ responseId, error, stale = false } = {}) => {
   const trace = { table: '', operation: '', payload: null, filters: [], selected: false, single: false };
   const builder = {
     insert(value) { trace.operation = 'insert'; trace.payload = value; return builder; },
     update(value) { trace.operation = 'update'; trace.payload = value; return builder; },
     eq(column, value) { trace.filters.push([column, value]); return builder; },
+    is(column, value) { trace.filters.push([column, value]); return builder; },
     select() { trace.selected = true; return builder; },
+    async maybeSingle() { return builder.single(); },
     async single() {
       trace.single = true;
       if (error) return { data: null, error };
+      if (stale) return { data: null, error: null };
       const filterId = trace.filters.find(([column]) => column === 'id')?.[1];
       const id = responseId ?? trace.payload?.id ?? filterId;
       return {
@@ -302,7 +305,8 @@ assert.equal(savedBResult.inserted, false);
 assert.equal(savedBResult.rowId, persistenceRowId);
 assert.equal(updateDoubleB.trace.table, 'training_library');
 assert.equal(updateDoubleB.trace.operation, 'update', 'editar una ABP nunca ejecuta insert');
-assert.deepEqual(updateDoubleB.trace.filters, [['id', persistenceRowId]], 'el UPDATE usa exclusivamente training_library.id');
+assert.deepEqual(updateDoubleB.trace.filters, [['id', persistenceRowId], ['updated_at', existingPersistenceDraft.updated_at]],
+  'el UPDATE exige el UUID de la fila y la versión abierta al editar');
 assert.equal('id' in updateDoubleB.trace.payload, false, 'el id de fila no se mezcla con los campos actualizados');
 assert.equal(updateDoubleB.trace.selected && updateDoubleB.trace.single, true, 'el guardado exige una única fila devuelta');
 
@@ -416,6 +420,10 @@ await assert.rejects(
   'un error real de Supabase se propaga y no se anuncia como guardado',
 );
 assert.equal(JSON.stringify(draftC), failureDraftSnapshot, 'un update fallido no muta ni pierde el borrador local');
+await assert.rejects(saveSetPieceLaboratoryDraft(createSaveDouble({ stale: true }).client, draftC), /El elemento cambió/);
+const legacyDouble = createSaveDouble();
+await saveSetPieceLaboratoryDraft(legacyDouble.client, { ...draftC, updated_at: null });
+assert.deepEqual(legacyDouble.trace.filters, [['id', persistenceRowId], ['updated_at', null]]);
 await assert.rejects(
   saveSetPieceLaboratoryDraft(createSaveDouble({ responseId: '22222222-2222-4222-8222-222222222222' }).client, draftC),
   /fila distinta/,

@@ -4,6 +4,7 @@ import {
   isDefensiveSetPieceType,
   setSetPieceTacticalMeta,
 } from './setPieceProfessional.js';
+import { updateTrainingLibraryItem } from './trainingLibraryStore.js';
 
 export const SET_PIECE_LAB_CATEGORY = 'ABP Laboratorio';
 
@@ -311,16 +312,16 @@ export const saveSetPieceLaboratoryDraft = async (supabaseClient, draft) => {
 
   const payload = buildSetPieceLaboratoryPayload(draft);
   const inserted = draft?.isNew === true;
-  let request;
+  let data;
   if (inserted) {
-    request = supabaseClient.from('training_library').insert(payload).select('*').single();
+    const result = await supabaseClient.from('training_library').insert(payload).select('*').single();
+    if (result.error) throw result.error;
+    data = result.data;
   } else {
     const { id: ignoredId, ...fields } = payload;
-    request = supabaseClient.from('training_library').update(fields).eq('id', rowId).select('*').single();
+    data = await updateTrainingLibraryItem(supabaseClient, rowId, fields, draft.updated_at);
   }
 
-  const { data, error } = await request;
-  if (error) throw error;
   if (!data) throw new Error('Supabase no devolvió la fila guardada de training_library.');
   if (clean(data.id) !== rowId) throw new Error('Supabase devolvió una fila distinta de la jugada ABP editada.');
 

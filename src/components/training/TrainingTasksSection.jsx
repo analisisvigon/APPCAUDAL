@@ -181,6 +181,9 @@ export default function TrainingTasksSection({ membership = null, userId = '', p
   const [feedbackSaving, setFeedbackSaving] = useState(false);
   const [feedbackError, setFeedbackError] = useState('');
   const feedbackSaveLock = useRef(false);
+  const taskSaveLock = useRef(false);
+  const taskSaveNeedsReview = useRef(false);
+  const taskDraftId = useRef(null);
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
   const [draftBaseline, setDraftBaseline] = useState(null);
   const [exportOpen, setExportOpen] = useState(false);
@@ -347,7 +350,9 @@ export default function TrainingTasksSection({ membership = null, userId = '', p
     setSelected((current) => current?.id === taskId ? { ...current, media } : current);
   };
   const openNew = () => {
-    if (!canWrite) return;
+    if (!canWrite || taskSaveLock.current) return;
+    taskSaveNeedsReview.current = false;
+    taskDraftId.current = null;
     const nextDraft = createTrainingTaskDraft();
     setSelected(null); setFeedbackRows([]); setDraftBaseline(nextDraft); setDraft(nextDraft); setError('');
     resetFeedbackDraft();
@@ -361,11 +366,13 @@ export default function TrainingTasksSection({ membership = null, userId = '', p
     finally { setFeedbackLoading(false); }
   };
   const openEdit = (task) => {
-    if (!canWrite || task.author_user_id !== userId) return;
+    if (!canWrite || taskSaveLock.current || task.author_user_id !== userId) return;
+    taskSaveNeedsReview.current = false;
     const nextDraft = trainingTaskToDraft(task);
     setSelected(task); setDraftBaseline(nextDraft); setDraft(nextDraft); setError(''); setStatus(''); loadFeedback(task);
   };
   const closeEditor = () => {
+    if (taskSaveLock.current) return;
     if ((draftDirty || feedbackDraftDirty) && !window.confirm('Hay cambios sin guardar. ¿Quieres descartarlos?')) return;
     setDraft(null); setDraftBaseline(null); setError('');
     if (!selected) setFeedbackRows([]);
@@ -378,7 +385,11 @@ export default function TrainingTasksSection({ membership = null, userId = '', p
     return () => window.removeEventListener('beforeunload', warnBeforeUnload);
   }, [draftDirty, feedbackDraftDirty]);
   const save = async () => {
-    if (!canWrite) return;
+    if (!canWrite || taskSaveLock.current) return;
+    if (taskSaveNeedsReview.current) {
+      setError('Actualiza la Biblioteca y comprueba la ficha antes de volver a guardar.');
+      return;
+    }
     if (feedbackDraftDirty) {
       setStatus('');
       setError('Hay una experiencia POST sin guardar. Pulsa «Guardar POST» para conservarla antes de guardar la tarea.');
@@ -396,12 +407,14 @@ export default function TrainingTasksSection({ membership = null, userId = '', p
     }
     const validation = validateTrainingTaskDraft(draft || {});
     if (Object.keys(validation).length) { setError(Object.values(validation)[0]); return; }
+    taskSaveLock.current = true;
     setSaving(true);
     setError('');
     try {
       const { task: saved, cleanupPending, cleanupError } = await saveTrainingTaskWithFile(
         supabase, draft, { clubId, clubTeamSeasonId, authorUserId: userId, seriesEnabled: seriesSupported,
-          contentEnabled: contentSupported, playerDistributionEnabled: playerDistributionSupported }, selected
+          contentEnabled: contentSupported, playerDistributionEnabled: playerDistributionSupported,
+          draftTaskId: selected ? undefined : (taskDraftId.current ||= crypto.randomUUID()) }, selected
       );
       const savedTask = selected
         ? { ...selected, ...saved, media: selected.media || [] }
@@ -416,10 +429,14 @@ export default function TrainingTasksSection({ membership = null, userId = '', p
         ? `Tarea guardada. Limpieza pendiente de ${cleanupPending.join(', ')}: ${cleanupError?.message || 'error desconocido'}.`
         : selected ? 'Tarea actualizada.' : 'Tarea creada. Ya puedes añadir contenido multimedia.');
     } catch (saveError) {
-      setError(saveError.message || 'No se pudo guardar la tarea.');
-    } finally { setSaving(false); }
+      taskSaveNeedsReview.current = saveError.code === 'TASK_FILE_SAVE_UNCERTAIN';
+      setError(!selected && saveError.code === '23505'
+        ? 'La tarea puede estar ya en Biblioteca. Actualiza el listado y comprueba la ficha antes de crear otra.'
+        : saveError.message || 'No se pudo guardar la tarea.');
+    } finally { taskSaveLock.current = false; setSaving(false); }
   };
   const openTask = async (task) => {
+    if (taskSaveLock.current) return;
     setDraft(null);
     setDraftBaseline(null);
     setSelected(task);

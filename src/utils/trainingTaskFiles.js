@@ -48,8 +48,10 @@ export const saveTrainingTaskWithFile = async (client, draft, context, existing 
   // El objeto necesita una tarea existente para que Storage autorice el upload.
   const task = existing || await saveTrainingTask(client, { ...safeDraft, previewPath: '', attachmentPath: '', attachmentName: '', attachmentMime: '', attachmentSize: null }, context);
   let uploaded;
+  let savingReference = false;
   try {
     uploaded = await uploadTrainingTaskFile(client, task, safeDraft.file);
+    savingReference = true;
     const taskWithFile = await saveTrainingTask(client, {
       ...safeDraft,
       // Un PDF no puede conservar un preview_path cuyo objeto legacy se elimina debajo.
@@ -70,12 +72,24 @@ export const saveTrainingTaskWithFile = async (client, draft, context, existing 
       return { task: taskWithFile, cleanupPending: previousPaths, cleanupError };
     }
   } catch (error) {
+    const rejected = ['PT409', '42501', '23503', '23505', '23514', '22001', '22023'].includes(error?.code);
+    if (savingReference && !rejected) {
+      // La respuesta puede haberse perdido después del commit. El objeto
+      // nuevo puede estar en uso y la fila provisional puede ser la final.
+      throw Object.assign(new Error(
+        `No se pudo confirmar el adjunto de la tarea ${task.id}. Conserva los cambios visibles, actualiza la Biblioteca y comprueba la ficha antes de reintentar.`,
+        { cause: error },
+      ), { code: 'TASK_FILE_SAVE_UNCERTAIN' });
+    }
     let cleanupError = null;
     if (uploaded?.path) {
       try { await removeTrainingTaskFiles(client, [uploaded.path]); } catch (failure) { cleanupError = failure; }
     }
     if (!existing) {
-      try { await deleteTrainingTask(client, task.id); } catch (failure) { cleanupError ||= failure; }
+      try {
+        if (!task.updated_at) throw new Error('No se pudo acreditar la versión de la tarea provisional.');
+        await deleteTrainingTask(client, task.id, task.updated_at);
+      } catch (failure) { cleanupError ||= failure; }
     }
     throw withCleanupDetail(error, cleanupError, uploaded?.path || 'tarea sin adjunto');
   }
@@ -99,7 +113,7 @@ export const deleteTrainingTaskWithFiles = async (client, task) => {
     task.attachmentPath,
     ...(mediaRows || []).map((row) => row.storage_path),
   ].filter(Boolean);
-  await deleteTrainingTask(client, task.id);
+  await deleteTrainingTask(client, task.id, task.updated_at);
   try {
     await removeTrainingTaskFiles(client, paths);
     return { cleanupPending: [] };

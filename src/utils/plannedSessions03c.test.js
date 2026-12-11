@@ -3,7 +3,7 @@ import {
   assertPlanned03cReload, buildPlannedSavePayload, canWritePlannedContext,
   createPlannedLibraryItem, getPlannedDuration,
   getPlannedEditorIssues, getPlannedLibraryValue, hasPlannedLibraryItems,
-  hydratePlannedEditor,
+  hydratePlannedEditor, reconcilePlannedDoseSave,
 } from './plannedSessions.js';
 
 const season = { starts_on: '2026-07-01', ends_on: '2027-06-30' };
@@ -90,6 +90,24 @@ const hydrated = hydratePlannedEditor({ ...session, revision: 5 }, [slot], [
 assert.equal(hydrated.slots[0].items[1].snapshot.source.description, 'Biblioteca original');
 assert.equal(getPlannedLibraryValue(hydrated.slots[0].items[1], 'exercise_rules'), 'Dos toques');
 assert.doesNotThrow(() => assertPlanned03cReload(mixed, hydrated, 5));
+const pendingDose = { ...mixed, slots: [{ ...mixed.slots[0], duration: '25', items: [
+  mixed.slots[0].items[0], { ...selected, minutes: '24',
+    working: { series_count: 2, minutes_per_series: 12, duration_minutes: 24 } },
+] }] };
+const reconciled = reconcilePlannedDoseSave(pendingDose, hydrated, 5);
+assert.equal(reconciled.revision, 5);
+assert.equal(reconciled.slots[0].duration, '25');
+assert.equal(reconciled.slots[0].items[1].snapshot, serverSnapshot);
+assert.equal(pendingDose.slots[0].items[1].snapshot, null);
+const retry = buildPlannedSavePayload(reconciled, hydrated);
+assert.equal(retry.p_expected_revision, 5);
+assert.equal(retry.p_slots[0].items[1].activity_minutes, 24);
+assert.equal(retry.p_slots[0].items[1].source_task_id, undefined);
+assert.equal(reconcilePlannedDoseSave(pendingDose, { ...hydrated, revision: 6 }, 5), null);
+assert.equal(reconcilePlannedDoseSave(pendingDose, { ...hydrated, id: 'other-session' }, 5), null);
+assert.equal(reconcilePlannedDoseSave(pendingDose, { ...hydrated, slots: [{
+  ...hydrated.slots[0], items: hydrated.slots[0].items.toReversed(),
+}] }, 5), null);
 const confirmedExpected = { ...hydrated, planning_state: 'confirmed', session_number: 4 };
 const chronologicallyRenumbered = { ...confirmedExpected, revision: 7, session_number: 1 };
 assert.doesNotThrow(() =>

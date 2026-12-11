@@ -8,6 +8,7 @@ import GroupTrainingContext from './components/GroupTrainingContext.jsx';
 import { groupRosterPlayers } from './utils/rosterGroups';
 import { SportsContextCoordinator, loadAuthorizedSportsContexts, loadOperationalPreferredContextId, verifySelectableSportsContext, verifySportsContext } from './sports/authorizedContext';
 import { authorizeMatchCreation, chooseMatchCreateCtsId } from './sports/matchCreationContext.js';
+import { savePreMatchLineup } from './utils/preMatchLineupStore.js';
 import {
   assertCtsCreate, assertCtsMatchWrite, canWriteOperationalCts,
   createAndConfirmCtsPlayer, resolveRosterContext,
@@ -5438,6 +5439,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
   const [matchFieldErrors, setMatchFieldErrors] = useState({});
   const [isSavingMatch, setIsSavingMatch] = useState(false);
   const matchSaveLockRef = useRef(false);
+  const matchCreationIdRef = useRef(null);
   const [calendarCtsId, setCalendarCtsId] = useState('');
   const [matchCreateContexts, setMatchCreateContexts] = useState([]);
   const [matchCreateCtsId, setMatchCreateCtsId] = useState('');
@@ -7202,14 +7204,14 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
     }
   };
 
-  const saveMatchLineupSlot = async ({ matchId, scope, slotIndex, playerName, jugadorRivalId = null }) => {
-    const rivalPlayersForSlot = selectedMatch
-      ? getRivalAvailablePlayers()
-      : dedupeRivalPlayers(getMatchRivalTeam(matchFormState)?.squad || []);
-    const player = scope === 'pre_caudal'
+  const makeMatchLineupSlot = ({ matchId, scope, slotIndex, playerName, jugadorRivalId = null }) => {
+    const rivalPlayersForSlot = scope !== 'pre_rival' || !playerName ? []
+      : selectedMatch?.id === matchId ? getRivalAvailablePlayers()
+        : dedupeRivalPlayers(getMatchRivalTeam(matchFormState)?.squad || []);
+    const player = !playerName ? null : scope === 'pre_caudal'
       ? players.find((item) => item.name === playerName)
       : rivalPlayersForSlot.find((item) => normalizePlayerIdentityName(item.name) === normalizePlayerIdentityName(playerName));
-    const payload = {
+    return {
       partido_id: matchId,
       scope,
       slot: slotIndex,
@@ -7221,9 +7223,11 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
         membership_id: scope === 'pre_rival' && isUuid(player?.membershipId) ? player.membershipId : null,
       } : {}),
     };
+  };
+  const saveMatchLineupSlot = async (slot) => {
     const { error: slotError } = await supabase
       .from("partido_alineacion_slots")
-      .upsert(payload, { onConflict: "partido_id,scope,slot" });
+      .upsert(makeMatchLineupSlot(slot), { onConflict: "partido_id,scope,slot" });
     if (slotError) throw slotError;
   };
 
@@ -8646,9 +8650,8 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
   const clearPreCaudalLineup = async () => {
     if (!selectedMatch) return;
     const nextLineup = Array.from({ length: 11 }, () => '');
-    setMatches((current) => current.map((match) => (match.id === selectedMatch.id ? { ...match, preCaudalLineup: nextLineup } : match)));
     try {
-      await supabase.from("partido_alineacion_slots").delete().eq("partido_id", selectedMatch.id).eq("scope", "pre_caudal");
+      await savePreMatchLineup(supabase, selectedMatch.id, 'pre_caudal', nextLineup, makeMatchLineupSlot);
       await loadMatchPreData(selectedMatch.id);
     } catch (slotError) {
       console.error('Error limpiando once PRE Caudal en Supabase:', slotError);
@@ -10555,7 +10558,11 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
         .map(([field, value]) => [partidoWritableFieldMap[field], value])
     );
     if (!Object.keys(payload).length) return { ok: false, error: new Error('No hay campos persistibles para guardar.') };
-    const { error: updateError } = await supabase.from("partidos").update(payload).eq("id", selectedMatch.id);
+    const { data: savedMatch, error: requestError } = await supabase.from("partidos").update(payload)
+      .eq("id", selectedMatch.id).select("id").maybeSingle();
+    const updateError = requestError || (savedMatch?.id !== selectedMatch.id
+      ? new Error('El servidor no confirmó los cambios del partido. Recarga y comprueba su estado.')
+      : null);
     if (updateError) {
       const isPostUpdate = Object.keys(fields).some((field) => partidoPostFieldMap[field]);
       console.error(`Error guardando campos ${isPostUpdate ? 'POST' : 'PRE'} en Supabase:`, {
@@ -25261,6 +25268,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
   };
 
   const openMatchForm = (match = null, section = 'PRE') => {
+    matchCreationIdRef.current = null;
     setMatchSubmitError('');
     setMatchSubmitSuccess('');
     setMatchFieldErrors({});
@@ -25602,7 +25610,6 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
   const handleMatchSubmit = async (event) => {
     event.preventDefault();
     if (isSavingMatch || matchSaveLockRef.current) return;
-    matchSaveLockRef.current = true;
     setMatchSubmitError('');
     setMatchSubmitSuccess('');
     setSaveStatus('');
@@ -25613,6 +25620,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
       return;
     }
 
+    matchSaveLockRef.current = true;
     try {
       setIsSavingMatch(true);
       const snapshot = sportsSnapshotRef.current;
@@ -25634,7 +25642,9 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
       }
       const request = editingMatchId
         ? supabase.from("partidos").update(payload).eq("id", editingMatchId).select("id").single()
-        : supabase.from("partidos").insert(payload).select("id,club_team_season_id").single();
+        : supabase.from("partidos").insert({
+          ...payload, id: (matchCreationIdRef.current ||= crypto.randomUUID()),
+        }).select("id,club_team_season_id").single();
       const { data: savedMatch, error: saveError } = await request;
       if (saveError) {
         console.error("[CREATE_MATCH_ERROR]", saveError);
@@ -25642,35 +25652,25 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
           .filter((value) => String(value || '').trim())
           .map((value) => String(value).trim())
           .join(' ');
-        setMatchSubmitError(detail || 'No se ha podido crear el encuentro.');
+        setMatchSubmitError(!editingMatchId && saveError.code === '23505'
+          ? 'El alta entra en conflicto con un registro existente. Actualiza Partidos y comprueba si el encuentro ya se guardó antes de abrir otro formulario.'
+          : detail || 'No se ha podido crear el encuentro.');
         return;
       }
-      const savedMatchId = editingMatchId || savedMatch?.id;
-      if (!editingMatchId && savedMatch?.club_team_season_id !== matchCreateCtsId) {
+      const savedMatchId = savedMatch?.id;
+      if (savedMatchId !== (editingMatchId || matchCreationIdRef.current) ||
+          (!editingMatchId && savedMatch?.club_team_season_id !== matchCreateCtsId)) {
         setMatchSubmitError('El servidor no confirmó la vinculación al equipo y temporada. Revisa el partido antes de continuar.');
         return;
       }
       const rivalLineup = safeArray(matchFormState.preRivalLineup);
       if (savedMatchId && rivalLineup.some(Boolean)) {
         try {
-          await supabase.from("partido_alineacion_slots").delete().eq("partido_id", savedMatchId).eq("scope", "pre_rival");
-          for (const [slotIndex, playerName] of rivalLineup.entries()) {
-            if (playerName) await saveMatchLineupSlot({ matchId: savedMatchId, scope: 'pre_rival', slotIndex, playerName });
-          }
+          await savePreMatchLineup(supabase, savedMatchId, 'pre_rival', rivalLineup, makeMatchLineupSlot);
         } catch (lineupError) {
           console.error('[CREATE_MATCH_LINEUP_ERROR]', lineupError);
-          if (!editingMatchId) {
-            const { error: rollbackError } = await supabase.from("partidos").delete().eq("id", savedMatchId);
-            if (rollbackError) console.error('[CREATE_MATCH_ROLLBACK_ERROR]', rollbackError);
-            const detail = [lineupError?.message, lineupError?.details, lineupError?.hint]
-              .filter((value) => String(value || '').trim())
-              .map((value) => String(value).trim())
-              .join(' ');
-            setMatchSubmitError(detail || 'No se ha podido crear el encuentro.');
-            return;
-          }
-          await loadPartidos();
-          setMatchSubmitError('El encuentro se ha guardado, pero no se pudo generar la alineación inicial.');
+          setEditingMatchId(savedMatchId);
+          setMatchSubmitError('El encuentro se guardó, pero la alineación está pendiente de verificar. Reintenta desde este formulario para completar el mismo partido.');
           return;
         }
       }
@@ -25689,7 +25689,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
         });
       } catch (minutesError) {
         console.error('[COMPLETE_MATCH_MINUTES_ERROR]', minutesError);
-        await loadPartidos();
+        setEditingMatchId(savedMatchId);
         setMatchSubmitError('El encuentro se guardó, pero no se pudieron completar sus minutos. Reintenta el guardado.');
         return;
       }
@@ -25737,9 +25737,10 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
         return;
       }
     }
-    const { error: deleteError } = await supabase.from("partidos").delete().eq("id", match.id);
-    if (deleteError) {
+    const { data: removedMatch, error: deleteError } = await supabase.from("partidos").delete().eq("id", match.id).select("id").maybeSingle();
+    if (deleteError || removedMatch?.id !== match.id) {
       console.error('Error eliminando partido en Supabase:', deleteError);
+      setSaveStatus(deleteError?.message || 'El servidor no confirmó la eliminación del partido.');
       return;
     }
     await loadPartidos();
@@ -26578,15 +26579,8 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
   const loadSuggestedCaudalLineup = async () => {
     if (!selectedMatch) return;
     const nextLineup = Array.from({ length: 11 }, (_, index) => players[index]?.name || '');
-    setMatches((current) => current.map((match) => (match.id === selectedMatch.id ? { ...match, preCaudalLineup: nextLineup } : match)));
     try {
-      await supabase.from("partido_alineacion_slots").delete().eq("partido_id", selectedMatch.id).eq("scope", "pre_caudal");
-      const rows = nextLineup
-        .map((playerName, slot) => ({ playerName, slot }))
-        .filter((row) => row.playerName);
-      for (const row of rows) {
-        await saveMatchLineupSlot({ matchId: selectedMatch.id, scope: 'pre_caudal', slotIndex: row.slot, playerName: row.playerName });
-      }
+      await savePreMatchLineup(supabase, selectedMatch.id, 'pre_caudal', nextLineup, makeMatchLineupSlot);
       await loadMatchPreData(selectedMatch.id);
     } catch (lineupError) {
       console.error('Error cargando once sugerido Caudal en Supabase:', lineupError);
@@ -26601,20 +26595,17 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
     const nextSystem = rivalTeam?.system || getCurrentRivalSystem();
     const sourceLineup = liveRivalStarters.length ? liveRivalStarters : getRivalAvailablePlayers();
     const nextLineup = Array.from({ length: 11 }, (_, index) => sourceLineup[index]?.name || '');
-    setMatches((current) => current.map((match) => (match.id === selectedMatch.id ? { ...match, preRivalSystem: nextSystem, preRivalLineup: nextLineup } : match)));
+    let lineupSaved = false;
     try {
-      await updateSelectedMatchFields({ preRivalSystem: nextSystem });
-      await supabase.from("partido_alineacion_slots").delete().eq("partido_id", selectedMatch.id).eq("scope", "pre_rival");
-      const rows = nextLineup
-        .map((playerName, slot) => ({ playerName, slot }))
-        .filter((row) => row.playerName);
-      for (const row of rows) {
-        await saveMatchLineupSlot({ matchId: selectedMatch.id, scope: 'pre_rival', slotIndex: row.slot, playerName: row.playerName });
-      }
-      await loadMatchPreData(selectedMatch.id);
+      await savePreMatchLineup(supabase, selectedMatch.id, 'pre_rival', nextLineup, makeMatchLineupSlot);
+      lineupSaved = true;
+      const result = await updateSelectedMatchFields({ preRivalSystem: nextSystem }, { optimistic: false });
+      if (!result.ok) throw result.error;
     } catch (lineupError) {
       console.error('Error cargando once sugerido rival en Supabase:', lineupError);
-      setPreError(lineupError.message || 'No se pudo guardar el once rival.');
+      setPreError(lineupSaved
+        ? `El once rival se guardó. No se pudo confirmar el sistema: ${lineupError.message || 'recarga el partido'}.`
+        : lineupError.message || 'No se pudo guardar el once rival.');
     }
     setSelectedRivalTacticalPlayerIndex(0);
   };

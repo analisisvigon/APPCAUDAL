@@ -24,6 +24,7 @@ import {
   upsertSetPieceLaboratoryItem,
   validateSetPieceLaboratoryMeta,
 } from '../../utils/setPieceLaboratory';
+import { updateTrainingLibraryItem } from '../../utils/trainingLibraryStore';
 import {
   SET_PIECE_DELIVERY_TYPES,
   getSetPieceDefenseTypeLabel,
@@ -270,8 +271,7 @@ export default function SetPieceLaboratory() {
     const now = new Date().toISOString();
     const meta = { ...getSetPieceLaboratoryMeta(item), ...patch, libraryUpdatedAt: now, libraryVersion: now, linkStatus: 'master' };
     const elements = setSetPieceTacticalMeta(item.elements, meta);
-    const { data, error: updateError } = await supabase.from('training_library').update({ elements }).eq('id', item.id).select('*').single();
-    if (updateError) throw updateError;
+    const data = await updateTrainingLibraryItem(supabase, item.id, { elements }, item.updated_at);
     const saved = prepareSetPieceLaboratoryItem(data);
     setItems((current) => current.map((entry) => entry.id === saved.id ? saved : entry));
     setStatus(message);

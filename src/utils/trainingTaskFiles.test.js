@@ -10,6 +10,7 @@ import {
 const context = { clubId: 'club-id', clubTeamSeasonId: 'cts-id', authorUserId: 'my-user' };
 const original = {
   id: 'task-id', club_id: 'club-id', author_user_id: 'other-user',
+  updated_at: '2026-12-10T12:00:00.123456Z',
   name: 'Rondo', taskCode: 'Vigón', objective: 'Control', taskType: 'rondos', gamePhase: 'offensive', gameMoment: 'creation',
   stageKeys: ['juvenil', 'senior'], variants: 'Limitar a dos contactos.',
   previewPath: 'old-preview', attachmentPath: 'old-attachment', attachmentName: 'old.png',
@@ -63,7 +64,22 @@ assert.equal(inserted.created_at, undefined);
 const file = { name: 'Mi imagen.PNG', type: 'image/png', size: 128 };
 assert.equal(trainingTaskFilePath(original, file, 'file-id'), 'club-id/task-id/other-user/attachment-file-id-mi-imagen.png');
 
+const versionedMutation = (receipt, id, timestamp) => ({
+  eq(column, value) {
+    assert.equal(column, 'id');
+    if (id) assert.equal(value, id);
+    return { eq(versionColumn, version) {
+      assert.equal(versionColumn, 'updated_at');
+      assert.equal(version, timestamp);
+      return receipt;
+    } };
+  },
+});
+const updateReceipt = (data, error = null, id = original.id, timestamp = original.updated_at) =>
+  versionedMutation({ select: () => ({ maybeSingle: async () => ({ data, error }) }) }, id, timestamp);
+
 const calls = [];
+let referenceError = Object.assign(new Error('DB update failed'), { code: '23514' });
 const client = {
   async rpc(name, params) {
     assert.equal(name, 'create_shared_training_task_v1');
@@ -74,6 +90,7 @@ const client = {
         id: params.p_task_id,
         club_id: 'club-id',
         author_user_id: 'my-user',
+        updated_at: original.updated_at,
         is_personal: true,
         is_shared_with_team: true,
       },
@@ -85,13 +102,12 @@ const client = {
     return {
       update(payload) {
         calls.push(['update', payload]);
-        return { eq() { return { select() { return { async single() {
-          return { data: null, error: new Error('DB update failed') };
-        } }; } }; } };
+        return updateReceipt(null, referenceError, null);
       },
       delete() {
         calls.push(['delete']);
-        return { eq() { return { async select() { return { data: [{ id: 'new-task' }], error: null }; } }; } };
+        return versionedMutation({ select: async () => ({ data: [{ id: 'new-task' }], error: null }) },
+          null, original.updated_at);
       },
     };
   },
@@ -112,6 +128,13 @@ assert.deepEqual(calls.map(([operation]) => operation), ['insert', 'upload', 'up
 assert.deepEqual(calls[3][1], [calls[1][1]], 'el upload confirmado se limpia tras fallo DB');
 
 calls.length = 0;
+referenceError = new TypeError('Failed to fetch');
+await assert.rejects(saveTrainingTaskWithFile(client, { name: 'Nueva', objective: 'Control', file }, context),
+  (error) => error.code === 'TASK_FILE_SAVE_UNCERTAIN' && error.cause === referenceError);
+assert.deepEqual(calls.map(([operation]) => operation), ['insert', 'upload', 'update'],
+  'una respuesta perdida puede ocultar un commit: se conservan la tarea y su archivo');
+
+calls.length = 0;
 await assert.rejects(saveTrainingTaskWithFile({
   ...client,
   storage: { from: () => ({
@@ -126,9 +149,7 @@ const replacementCalls = [];
 const replacementClient = {
   from: () => ({ update(payload) {
     replacementCalls.push('db-update');
-    return { eq() { return { select() { return { async single() {
-      return { data: { ...payload, id: ownTask.id, club_id: ownTask.club_id, author_user_id: ownTask.author_user_id }, error: null };
-    } }; } }; } };
+    return updateReceipt({ ...payload, id: ownTask.id, club_id: ownTask.club_id, author_user_id: ownTask.author_user_id });
   } }),
   storage: { from: () => ({
     async upload() { replacementCalls.push('upload'); return { error: null }; },
@@ -140,13 +161,36 @@ assert.deepEqual(replacementCalls, ['upload', 'db-update', 'remove-old'], 'el ar
 assert.deepEqual(replacement.cleanupPending, ['old-preview', 'old-attachment']);
 assert.match(replacement.cleanupError.message, /Cleanup denied/);
 
+const staleRemovals = [];
+await assert.rejects(saveTrainingTaskWithFile({
+  from: () => ({ update: () => updateReceipt(null) }),
+  storage: { from: () => ({
+    upload: async () => ({ error: null }),
+    remove: async (paths) => { staleRemovals.push(...paths); return { error: null }; },
+  }) },
+}, { name: 'Rondo', objective: 'Control', file }, context, ownTask), (error) => error.code === 'PT409');
+assert.equal(staleRemovals.length, 1);
+assert.match(staleRemovals[0], /^club-id\/task-id\/my-user\/attachment-/,
+  'el conflicto limpia exclusivamente el objeto nuevo');
+
+const attemptedDraftIds = [];
+const uncertainCreation = { rpc: async (_name, params) => {
+  attemptedDraftIds.push(params.p_task_id);
+  return attemptedDraftIds.length === 1
+    ? { error: new TypeError('Failed to fetch') }
+    : { error: { code: '23505', message: 'Identificador de tarea ya utilizado' } };
+} };
+for (let attempt = 0; attempt < 2; attempt += 1) {
+  await assert.rejects(saveTrainingTaskWithFile(uncertainCreation, { name: 'Nueva', objective: 'Control' },
+    { ...context, draftTaskId: 'original-draft-id' }));
+}
+assert.deepEqual(attemptedDraftIds, ['original-draft-id', 'original-draft-id']);
+
 const pdfUpdates = [];
 await saveTrainingTaskWithFile({
   from: () => ({ update(payload) {
     pdfUpdates.push(payload);
-    return { eq: () => ({ select: () => ({ single: async () => ({
-      data: { ...payload, id: ownTask.id, club_id: ownTask.club_id, author_user_id: ownTask.author_user_id }, error: null,
-    }) }) }) };
+    return updateReceipt({ ...payload, id: ownTask.id, club_id: ownTask.club_id, author_user_id: ownTask.author_user_id });
   } }),
   storage: { from: () => ({
     upload: async () => ({ error: null }),

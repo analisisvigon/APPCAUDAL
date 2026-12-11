@@ -217,6 +217,28 @@ const stableJson = (value) => Array.isArray(value) ? value.map(stableJson)
     ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, stableJson(value[key])]))
     : value;
 
+export const reconcilePlannedDoseSave = (pending, saved, revision) => {
+  const serverSlots = new Map(saved.slots.map((slot) => [slot.id, slot]));
+  if (saved.id !== pending.id || saved.revision !== revision ||
+      saved.slots.length !== pending.slots.length || pending.slots.some((slot) => {
+        const remote = serverSlots.get(slot.id);
+        return !remote || remote.phase !== slot.phase || remote.items.length !== slot.items.length ||
+          slot.items.some((item, index) => {
+            const received = remote.items[index];
+            return received.id !== item.id || received.kind !== item.kind ||
+              (item.kind === 'library_task' && (!received.snapshot || received.sourceTaskId !== item.sourceTaskId));
+          });
+      })) return null;
+  return {
+    ...pending, revision, session_number: saved.session_number,
+    slots: pending.slots.map((slot) => ({
+      ...slot, items: slot.items.map((item, index) => item.kind === 'library_task'
+        ? { ...item, snapshot: serverSlots.get(slot.id).items[index].snapshot }
+        : item),
+    })),
+  };
+};
+
 export const assertPlanned03cReload = (expected, actual, revision, allowOperationalRenumber = false) => {
   const expectedItems = expected.slots.flatMap((slot) => slot.items);
   const actualItems = actual.slots.flatMap((slot) => slot.items);
