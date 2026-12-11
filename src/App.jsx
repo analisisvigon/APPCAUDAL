@@ -7900,10 +7900,9 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
       loadHomePhrase({ shouldApply: isCurrent }),
     ]));
     const refreshHomeOnFocus = () => {
-      homeDataCoordinatorRef.current.invalidate();
-      homeDataCoordinatorRef.current.start(`${homeLoadKey}:focus:${Date.now()}`, ({ isCurrent }) => (
+      homeDataCoordinatorRef.current.refresh(homeLoadKey, ({ isCurrent }) => (
         loadHomeDashboardData({ shouldApply: isCurrent })
-      ));
+      ), 30000);
     };
     window.addEventListener('focus', refreshHomeOnFocus);
     return () => window.removeEventListener('focus', refreshHomeOnFocus);

@@ -9,7 +9,7 @@ const client = {
   from(table) {
     if (table === 'training_task_media') return {
       select() { return this; }, in() { return this; }, eq() { return this; },
-      order() { return this; },
+      order() { return this; }, range() { calls.push(['media-page']); return this; },
       then(resolve) { resolve({ data: [], error: null }); },
     };
     assert.equal(table, 'training_tasks');
@@ -28,6 +28,7 @@ const client = {
 };
 assert.deepEqual(await listPlannedLibraryTasks(client, null), []);
 const visible = await listPlannedLibraryTasks(client, 'current');
+assert.equal(calls.filter(([kind]) => kind === 'media-page').length, 1, 'el selector reutiliza la lectura multimedia');
 assert.deepEqual(visible.map((row) => row.id), ['allowed'], 'defensa en profundidad del club');
 assert.ok(calls.some((call) => call[0] === 'eq' && call[1] === 'club_id' && call[2] === 'current'));
 assert.ok(calls.some((call) => call[0] === 'select' && call[1].includes('editor_payload')));
@@ -37,6 +38,22 @@ await listPlannedLibraryTasks(client, 'current', true);
 assert.ok(calls.filter((call) => call[0] === 'select').at(-1)[1].includes('series_count'));
 await listPlannedLibraryTasks(client, 'current', true, true);
 assert.ok(calls.filter((call) => call[0] === 'select').at(-1)[1].includes('exercise_rules'));
+const mediaPages = [];
+const mediaRows = Array.from({ length: 501 }, (_, index) => ({
+  id: `media-${index}`, task_id: 'allowed', kind: index < 500 ? 'image' : 'video',
+  source: 'url', original_url: `https://example.test/${index}`, title: `Recurso ${index}`,
+}));
+const paginated = await listPlannedLibraryTasks({ ...client, from(table) {
+  if (table !== 'training_task_media') return client.from(table);
+  return { select() { return this; }, in() { return this; }, order() { return this; },
+    async range(start, end) {
+      mediaPages.push([start, end]);
+      return { data: mediaRows.slice(start, end + 1), error: null };
+    } };
+} }, 'current');
+assert.deepEqual(mediaPages, [[0, 499], [500, 999]]);
+assert.equal(paginated[0].representationImage.length, 4);
+assert.equal(paginated[0].media[0].original_url, 'https://example.test/500');
 assert.equal(await checkPlannedTaskContent({ rpc: async () => ({ data: true, error: null }) }), true);
 assert.equal(await checkPlannedTaskContent({ rpc: async () => ({ error: { code: 'PGRST202' } }) }), false);
 assert.equal(await checkPlannedTaskSeries({ rpc: async () => ({ data: true, error: null }) }), true);

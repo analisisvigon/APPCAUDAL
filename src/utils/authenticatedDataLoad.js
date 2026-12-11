@@ -1,7 +1,9 @@
-export const createAuthenticatedDataLoadCoordinator = () => {
+export const createAuthenticatedDataLoadCoordinator = (now = Date.now) => {
   let generation = 0;
   let activeKey = '';
   let activePromise = null;
+  let inProgress = false;
+  let completedAt = 0;
 
   return {
     start(key, load) {
@@ -16,13 +18,27 @@ export const createAuthenticatedDataLoadCoordinator = () => {
       const context = {
         isCurrent: () => generation === loadGeneration && activeKey === normalizedKey,
       };
-      activePromise = Promise.resolve().then(() => load(context));
+      inProgress = true;
+      activePromise = Promise.resolve().then(() => load(context)).finally(() => {
+        if (context.isCurrent()) {
+          inProgress = false;
+          completedAt = now();
+        }
+      });
       return { started: true, promise: activePromise };
+    },
+    refresh(key, load, minAgeMs) {
+      if (activeKey === key && activePromise && (inProgress || now() - completedAt < minAgeMs)) {
+        return { started: false, promise: activePromise };
+      }
+      this.invalidate();
+      return this.start(key, load);
     },
     invalidate() {
       generation += 1;
       activeKey = '';
       activePromise = null;
+      inProgress = false;
     },
   };
 };

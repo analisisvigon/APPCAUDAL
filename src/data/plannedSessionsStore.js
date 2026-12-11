@@ -363,11 +363,23 @@ export const loadPlannedSession = async (client, sessionId, clubTeamSeasonId) =>
 
 // La consulta del cliente respeta RLS de training_tasks; el filtro de club
 // impide ofrecer tareas ajenas al contexto aunque sean legibles por otra vía.
-const hydratePlannedLibraryImages = async (client, tasks) => {
+const loadPlannedLibraryMedia = async (client, taskIds, onlyImages = false) => {
+  const rows = [];
+  const pageSize = 500;
+  if (!taskIds.length) return rows;
+  for (let offset = 0; ; offset += pageSize) {
+    let query = client.from('training_task_media').select('*').in('task_id', taskIds);
+    if (onlyImages) query = query.eq('kind', 'image');
+    const page = unwrap(await query.order('sort_order', { ascending: true })
+      .order('created_at', { ascending: true }).order('id', { ascending: true })
+      .range(offset, offset + pageSize - 1)) || [];
+    rows.push(...page);
+    if (page.length < pageSize) return rows;
+  }
+};
+
+const hydratePlannedLibraryImages = async (client, tasks, media) => {
   if (!tasks.length) return {};
-  const ids = tasks.map((task) => task.id);
-  const media = unwrap(await client.from('training_task_media').select('*')
-    .in('task_id', ids).eq('kind', 'image')) || [];
   const byTask = media.reduce((groups, row) => {
     groups[row.task_id] = [...(groups[row.task_id] || []), normalizeTrainingTaskMedia(row)];
     return groups;
@@ -410,16 +422,19 @@ const hydratePlannedLibraryImages = async (client, tasks) => {
 export const loadPlannedLibraryTaskImages = async (client, taskIds, snapshotMediaByTask = {}) => {
   const ids = [...new Set((taskIds || []).filter(Boolean))];
   if (!ids.length) return {};
-  const tasks = unwrap(await client.from('training_tasks')
+  const historical = new Map(ids.map((id) => [id, (snapshotMediaByTask[id] || [])
+    .filter((row) => row?.kind === 'image' &&
+      ((row.source === 'upload' && (row.storage_path || row.storagePath)) ||
+       (row.source === 'url' && (row.original_url || row.originalUrl))))]));
+  const fallbackIds = ids.filter((id) => !historical.get(id).length);
+  const tasks = fallbackIds.length ? unwrap(await client.from('training_tasks')
     .select('id,name,preview_path,attachment_path,attachment_name,attachment_mime')
-    .in('id', ids)) || [];
-  const current = await hydratePlannedLibraryImages(client, tasks);
+    .in('id', fallbackIds)) || [] : [];
+  const media = await loadPlannedLibraryMedia(client, tasks.map((task) => task.id), true);
+  const current = await hydratePlannedLibraryImages(client, tasks, media);
   const entries = {};
   await Promise.all(ids.map(async (taskId) => {
-    const snapshotImages = (snapshotMediaByTask[taskId] || [])
-      .filter((row) => row?.kind === 'image' &&
-        ((row.source === 'upload' && (row.storage_path || row.storagePath)) ||
-          (row.source === 'url' && (row.original_url || row.originalUrl))));
+    const snapshotImages = historical.get(taskId);
     if (!snapshotImages.length) return;
     entries[taskId] = await Promise.all(snapshotImages.slice(0, 4).map(async (image) => {
       const storagePath = image.storage_path || image.storagePath;
@@ -450,12 +465,8 @@ export const listPlannedLibraryTasks = async (client, clubId, seriesEnabled = fa
   const tasks = unwrap(await client.from('training_tasks')
     .select(`id,club_id,name,description,objective,material,technical_content,tactical_content,observations,editor_payload,duration_minutes,space_width_m,space_length_m,task_type,game_phase,game_moment,preview_path,attachment_path,attachment_name,attachment_mime${seriesEnabled ? ',series_count,minutes_per_series' : ''}${contentEnabled ? ',exercise_rules,tactical_content_offensive,tactical_content_defensive' : ''}`)
     .eq('club_id', clubId).order('name', { ascending: true }))?.filter((row) => row.club_id === clubId) || [];
-  const [images, mediaRows] = await Promise.all([
-    hydratePlannedLibraryImages(client, tasks),
-    tasks.length ? Promise.resolve(client.from('training_task_media').select('*')
-      .in('task_id', tasks.map((task) => task.id))
-      .order('sort_order', { ascending: true }).order('created_at', { ascending: true })).then(unwrap) : [],
-  ]);
+  const mediaRows = await loadPlannedLibraryMedia(client, tasks.map((task) => task.id));
+  const images = await hydratePlannedLibraryImages(client, tasks, mediaRows.filter((row) => row.kind === 'image'));
   const mediaByTask = (mediaRows || []).reduce((groups, row) => {
     if (row.source === 'url' && ['video', 'link'].includes(row.kind))
       groups[row.task_id] = [...(groups[row.task_id] || []), row];

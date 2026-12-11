@@ -63,7 +63,8 @@ export default function SeasonMemoryPanel({ client, identity, sessionUserId, lea
       const freshRoster = await loadSeasonMemoryPlayers(client, freshContext);
       reportExportProgress({ phase: 'resources', label: 'Cargando recursos', current: 0, total: null });
       const [freshSnapshot, freshTraining] = await Promise.all([
-        loadRealSeasonMemorySnapshot(client, freshContext, { includeIndividual: true }),
+        loadRealSeasonMemorySnapshot(client, freshContext, { includeIndividual: true,
+          individualOptions: { seasonRange: true, allowedPlayerIds: freshRoster.historical.map((player) => player.globalPlayerId) } }),
         loadRealTrainingSummary(client, freshContext),
       ]);
       const freshModel = buildRealSeasonMemory({ context: freshContext, ...freshSnapshot, includeAllIndividualPlayers: true, now: new Date() });
@@ -128,7 +129,8 @@ export default function SeasonMemoryPanel({ client, identity, sessionUserId, lea
       const freshRoster = needsRoster ? await loadSeasonMemoryPlayers(client, freshContext) : { active: [], historical: [], trainingRows: [] };
       reportExportProgress({ phase: 'resources', label: 'Cargando recursos', current: 0, total: null });
       const [freshSnapshot, freshTraining] = await Promise.all([
-        loadRealSeasonMemorySnapshot(client, freshContext, { includeIndividual: selectedChapters.includes('players') }),
+        loadRealSeasonMemorySnapshot(client, freshContext, { includeIndividual: selectedChapters.includes('players'),
+          individualOptions: { seasonRange: true, allowedPlayerIds: freshRoster.historical.map((player) => player.globalPlayerId) } }),
         needsTraining ? loadRealTrainingSummary(client, freshContext) : Promise.resolve(null),
       ]);
       const freshModel = buildRealSeasonMemory({ context: freshContext, ...freshSnapshot, includeAllIndividualPlayers: selectedChapters.includes('players'), now: new Date() });

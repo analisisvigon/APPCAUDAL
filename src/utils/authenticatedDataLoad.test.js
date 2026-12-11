@@ -47,6 +47,31 @@ assert.equal(staleContext.isCurrent(), true);
 coordinator.invalidate();
 assert.equal(staleContext.isCurrent(), false, 'SIGNED_OUT invalida resultados en curso');
 
+let now = 0;
+let focusReads = 0;
+let release;
+const focusCoordinator = createAuthenticatedDataLoadCoordinator(() => now);
+const focusLoad = () => { focusReads += 1; return new Promise((resolve) => { release = resolve; }); };
+const initialFocus = focusCoordinator.start('owner:cts1', focusLoad);
+await Promise.resolve();
+for (let index = 0; index < 10; index += 1) {
+  assert.equal(focusCoordinator.refresh('owner:cts1', focusLoad, 30000).promise, initialFocus.promise);
+}
+assert.equal(focusReads, 1);
+release();
+await initialFocus.promise;
+now = 29999;
+assert.equal(focusCoordinator.refresh('owner:cts1', focusLoad, 30000).started, false);
+now = 30000;
+const freshFocus = focusCoordinator.refresh('owner:cts1', focusLoad, 30000);
+assert.equal(freshFocus.started, true);
+await Promise.resolve();
+assert.equal(focusReads, 2);
+const nextScope = focusCoordinator.start('owner:cts2', () => 'new scope');
+assert.equal(await nextScope.promise, 'new scope', 'el cambio de CTS carga sin esperar el plazo de foco');
+release();
+await freshFocus.promise;
+
 const calls = [];
 const independent = await runIndependentAuthenticatedLoaders({
   jugadores: async () => calls.push('jugadores'),

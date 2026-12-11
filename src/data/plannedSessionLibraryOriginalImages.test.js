@@ -10,8 +10,10 @@ const makeQuery = (table, rows) => ({
 });
 
 const signedCalls = [];
+const tableCalls = [];
 const client = {
   from(table) {
+    tableCalls.push(table);
     return makeQuery(table, {
       training_tasks: [], // El origen puede haberse eliminado después del snapshot.
       training_task_media: [],
@@ -36,6 +38,20 @@ assert.equal(images['task-1'][0].signedUrl, 'signed:club/task/author/media-image
   'firma la referencia original solo al leer la sesión');
 assert.equal(images['task-1'].length, 2, 'conserva todas las fotografÃ­as del snapshot hasta el lÃ­mite permitido');
 assert.deepEqual(signedCalls, ['club/task/author/media-image.webp', 'club/task/author/media-image-2.webp']);
+assert.deepEqual(tableCalls, [], 'las referencias históricas evitan consultar la Biblioteca actual');
+
+const fallbackIds = [];
+const mixed = await loadPlannedLibraryTaskImages({ ...client, from(table) {
+  return { select() { return this; }, in(_column, ids) { fallbackIds.push([table, ids]); return this; },
+    eq() { return this; }, order() { return this; }, range() { return this; },
+    then(resolve) { resolve({ data: table === 'training_tasks' ? [{ id: 'legacy', preview_path: 'legacy.webp' }] : [], error: null }); },
+  };
+} }, ['task-1', 'legacy'], {
+  'task-1': [{ id: 'snapshot', kind: 'image', source: 'url', original_url: 'https://example.test/photo.webp' }],
+});
+assert.equal(mixed['task-1'][0].signedUrl, 'https://example.test/photo.webp');
+assert.equal(mixed.legacy[0].signedUrl, 'signed:legacy.webp');
+assert.deepEqual(fallbackIds, [['training_tasks', ['legacy']], ['training_task_media', ['legacy']]]);
 
 const unavailableClient = {
   ...client,
