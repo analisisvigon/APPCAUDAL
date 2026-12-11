@@ -1,0 +1,422 @@
+-- Cierre 2A. Ejecutar íntegro después del diagnóstico previo.
+begin;
+set local lock_timeout = '5s';
+set local statement_timeout = '60s';
+set local search_path = pg_catalog;
+
+do $preflight$
+declare
+  helper oid := to_regprocedure('public.has_authorized_staff_scope()');
+  target text;
+begin
+  if current_user <> 'postgres' or auth.uid() is not null then
+    raise exception '2A cierre: ejecutar como postgres sin identidad de aplicación';
+  end if;
+  -- La definición instalada se conserva. El diagnóstico exporta su DDL exacto.
+  if helper is null or not exists (
+    select 1 from pg_proc p where p.oid = helper and p.prosecdef
+      and p.prorettype = 'boolean'::regtype and not p.proretset
+      and p.proconfig = array['search_path=pg_catalog']
+      and position('current_membership' in p.prosrc) > 0
+      and has_function_privilege('authenticated', p.oid, 'execute')
+      and not has_function_privilege('anon', p.oid, 'execute')
+      and not has_function_privilege('service_role', p.oid, 'execute')
+      and not exists (select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
+        where a.privilege_type = 'EXECUTE' and a.grantee not in (p.proowner, 'authenticated'::regrole))
+  ) then raise exception '2A cierre: la firma, ACL o configuración del helper instalado difiere'; end if;
+
+  if to_regprocedure('public.get_my_team_load_evolution(date,date)') is null
+    or has_function_privilege('authenticated', to_regprocedure('public.get_my_team_load_evolution(date,date)'), 'execute')
+    or has_function_privilege('anon', to_regprocedure('public.get_my_team_load_evolution(date,date)'), 'execute')
+  then raise exception '2A cierre: verificar antes el bloqueo PLAYER-02/04'; end if;
+
+  foreach target in array array['jugadores','players_database','wellness_entries','rpe_entries',
+    'training_sessions','training_session_load_metrics','equipos_rivales','training_library',
+    'partidos','partido_eventos_sustitucion','physio_treatments','microcycle_physical_session_links']
+  loop
+    if not exists (select 1 from pg_class c where c.oid = to_regclass('public.' || target) and c.relrowsecurity) then
+      raise exception '2A cierre: falta tabla con RLS: %', target;
+    end if;
+  end loop;
+  if to_regprocedure('public.is_player()') is null or to_regprocedure('public.current_jugador_id()') is null
+     or to_regprocedure('public.can_read_legacy_jugador_v1(uuid,uuid,uuid)') is null
+     or to_regprocedure('public.can_write_legacy_jugador_v1(uuid,uuid,uuid)') is null
+     or to_regprocedure('public.can_write_match(uuid)') is null
+     or to_regprocedure('public.can_read_match(uuid)') is null
+     or to_regprocedure('public.get_match_substitution_events(uuid)') is null
+     or to_regprocedure('public.lock_availability_cts_2a4(uuid)') is null
+     or to_regprocedure('public.mutate_match_substitution_atomic(text,uuid,uuid,jsonb,integer)') is null
+     or to_regprocedure('public.get_physio_player_summary()') is null
+  then raise exception '2A cierre: faltan contratos CTS o RPC'; end if;
+  if not exists (select 1 from pg_proc p
+    where p.oid = 'public.mutate_match_substitution_atomic(text,uuid,uuid,jsonb,integer)'::regprocedure
+      and p.prosecdef and p.prorettype = 'jsonb'::regtype
+      and p.proconfig = array['search_path=pg_catalog'] and pg_get_userbyid(p.proowner) = 'postgres')
+  then raise exception '2A cierre: revisar la implementación de sustituciones'; end if;
+end
+$preflight$;
+
+-- Las vistas legacy no deben leer con privilegios del propietario.
+alter view public.global_player_coverage_by_team set (security_invoker = true);
+alter view public.own_player_migration_audit set (security_invoker = true);
+alter view public.player_possible_duplicates set (security_invoker = true);
+
+-- Las filas legacy sin club solo pertenecen al archivo consultable del
+-- OWNER cuando existe exactamente un club en la instalación.
+create function public.security_2a_legacy_archive()
+returns boolean language sql stable security definer set search_path = pg_catalog
+as $fn$
+  select exists (select 1 from public.current_membership() m
+    where m.is_active and m.role = 'owner' and exists (
+      select 1 from public.clubs c where c.id = m.club_id
+        and not exists (select 1 from public.clubs other where other.id <> c.id)));
+$fn$;
+
+-- Biblioteca ABP y catálogos legacy comparten la instalación de un club.
+-- En multiclub se requiere una atribución explícita antes de abrirlos.
+create function public.security_2a_shared_catalog()
+returns boolean language sql stable security definer set search_path = pg_catalog
+as $fn$
+  select public.has_authorized_staff_scope() is true and exists (
+    select 1 from public.current_membership() m join public.clubs c on c.id = m.club_id
+    where not exists (select 1 from public.clubs other where other.id <> c.id));
+$fn$;
+
+create function public.security_2a_unlinked_player(p_jugador_id uuid)
+returns boolean language sql stable security definer set search_path = pg_catalog
+as $fn$
+  select public.security_2a_legacy_archive() and not exists (
+    select 1 from public.legacy_jugador_cts_links_v1 link where link.jugador_id = p_jugador_id);
+$fn$;
+
+-- Ámbito de una ficha legacy y un día de servicio. La relación inequívoca
+-- del jugador acredita el equipo. Las fechas nunca crean un vínculo.
+create function public.security_2a_player_cts(p_jugador_id uuid, p_date date, p_write boolean)
+returns uuid language sql stable security definer set search_path = pg_catalog
+as $fn$
+  select c.id from public.jugadores j
+  join public.legacy_jugador_cts_links_v1 l on l.jugador_id = j.id
+  join public.club_team_season_players r on r.id = l.club_team_season_player_id
+    and r.player_id = j.global_player_id
+  join public.club_team_seasons c on c.id = r.club_team_season_id
+  join public.club_seasons s on s.id = c.season_id and s.club_id = c.club_id
+  join public.player_team_memberships stage on stage.id = j.membership_id
+    and stage.player_id = r.player_id and stage.team_id = c.team_id
+  where j.id = p_jugador_id and r.voided_at is null
+    and p_date between s.starts_on and s.ends_on
+    and (r.joined_on is null or r.joined_on <= p_date)
+    and (p_write is false or r.left_on is not null or r.has_departed is false)
+    and (r.left_on is null or p_date < r.left_on)
+    and not exists (select 1 from public.legacy_jugador_cts_links_v1 other
+      where other.club_team_season_player_id = r.id and other.jugador_id <> j.id)
+    and public.has_authorized_staff_scope() is true
+    and case when p_write then public.can_write_club_team_season(c.id)
+             else public.can_read_club_team_season(c.id) end;
+$fn$;
+
+create function public.security_2a_physical_access(p_session_id uuid, p_write boolean)
+returns boolean language sql stable security definer set search_path = pg_catalog
+as $fn$
+  select public.has_authorized_staff_scope() is true
+    and case when p_write then exists (
+      select 1 from public.microcycle_physical_session_links l
+      where l.training_session_id = p_session_id and public.can_write_club_team_season(l.club_team_season_id))
+    else coalesce((select public.can_read_club_team_season(l.club_team_season_id)
+      from public.microcycle_physical_session_links l where l.training_session_id = p_session_id),
+      public.security_2a_legacy_archive()) end;
+$fn$;
+
+create function public.security_2a_rpe_access(p_jugador_id uuid, p_date date, p_session_id uuid, p_write boolean)
+returns boolean language sql stable security definer set search_path = pg_catalog
+as $fn$
+  select case when p_write is false and public.security_2a_legacy_archive()
+    and not exists (select 1 from public.microcycle_physical_session_links l
+      where l.training_session_id = p_session_id) then true
+    else exists (select 1 from public.microcycle_physical_session_links l
+      where l.training_session_id = p_session_id
+        and l.club_team_season_id = public.security_2a_player_cts(p_jugador_id, p_date, p_write)) end;
+$fn$;
+
+create function public.security_2a_metric_access(p_session_id uuid, p_jugador_id uuid, p_write boolean)
+returns boolean language sql stable security definer set search_path = pg_catalog
+as $fn$
+  select public.security_2a_physical_access(p_session_id, p_write)
+    and (p_jugador_id is null or exists (
+      select 1 from public.microcycle_physical_session_links l
+      join public.training_sessions s on s.id = l.training_session_id
+      where s.id = p_session_id
+        and l.club_team_season_id = public.security_2a_player_cts(p_jugador_id, s.session_date, p_write)
+    ));
+$fn$;
+
+create function public.security_2a_physio_access(p_club_id uuid, p_jugador_id uuid, p_date date, p_write boolean)
+returns boolean language sql stable security definer set search_path = pg_catalog
+as $fn$
+  select exists (select 1 from public.current_membership() m
+    where m.is_active and m.club_id = p_club_id and (
+      exists (select 1 from public.club_team_seasons c where c.club_id = p_club_id
+        and c.id = public.security_2a_player_cts(p_jugador_id, p_date, p_write))
+      or (p_write is false and m.role = 'owner' and public.security_2a_unlinked_player(p_jugador_id))
+    ));
+$fn$;
+
+-- Actores autorizados conservan las policies existentes. Las barreras
+-- restrictivas también acotan cualquier otra policy permisiva vigente.
+do $policies$
+declare
+  spec record;
+  target regclass;
+  insert_rule text;
+  player_column text;
+begin
+  for spec in select * from (values
+    ('jugadores', 'public.has_authorized_staff_scope() and (public.can_read_legacy_jugador_v1(id,global_player_id,membership_id) or public.security_2a_unlinked_player(id))',
+      'public.has_authorized_staff_scope() and public.can_write_legacy_jugador_v1(id,global_player_id,membership_id)', 'false'),
+    ('partidos', 'public.has_authorized_staff_scope() and (public.can_read_club_team_season(club_team_season_id) or (club_team_season_id is null and public.security_2a_legacy_archive()))',
+      'public.has_authorized_staff_scope() and public.can_write_club_team_season(club_team_season_id)', null),
+    ('wellness_entries', 'public.security_2a_legacy_archive() or (public.is_player() and jugador_id = public.current_jugador_id())', 'false', null),
+    ('rpe_entries', 'public.security_2a_rpe_access(jugador_id,entry_date,session_id,false) or (public.is_player() and jugador_id = public.current_jugador_id())',
+      'public.security_2a_rpe_access(jugador_id,entry_date,session_id,true)', null),
+    ('rpe_sync_pending', 'public.security_2a_legacy_archive()', 'false', null),
+    ('training_sessions', 'public.security_2a_physical_access(id,false)', 'public.security_2a_physical_access(id,true)', 'false'),
+    ('training_session_load_metrics', 'public.security_2a_metric_access(session_id,jugador_id,false)', 'public.security_2a_metric_access(session_id,jugador_id,true)', null),
+    ('physio_treatments', 'public.security_2a_physio_access(club_id,player_id,treatment_date,false)', 'public.security_2a_physio_access(club_id,player_id,treatment_date,true)', null),
+    ('competitions', 'public.has_authorized_staff_scope() and (club_id is null or exists (select 1 from public.current_membership() m where m.club_id = competitions.club_id))',
+      'public.has_authorized_staff_scope() and (case when club_id is null then public.security_2a_shared_catalog() else exists (select 1 from public.current_membership() m where m.club_id = competitions.club_id) end)', null)
+  ) as scope(table_name, read_check, write_check, insert_check)
+  loop
+    target := to_regclass('public.' || spec.table_name);
+    if target is null then raise exception '2A cierre: falta %', spec.table_name; end if;
+    if not (select relrowsecurity from pg_class where oid = target) then
+      raise exception '2A cierre: revisar RLS en %', target;
+    end if;
+    insert_rule := coalesce(spec.insert_check, spec.write_check);
+    if spec.table_name = 'partidos' then
+      foreach player_column in array array['captain_player_id','goalkeeper_protocol_primary_player_id',
+        'goalkeeper_protocol_secondary_player_id']
+      loop
+        if exists (select 1 from pg_attribute where attrelid = target and attname = player_column
+            and atttypid = 'uuid'::regtype and not attisdropped) then
+          insert_rule := insert_rule || format(' and (%1$I is null or public.legacy_jugador_in_cts_v1(%1$I,club_team_season_id))', player_column);
+        end if;
+      end loop;
+    end if;
+    execute format('create policy security_2a_read on %s as restrictive for select to authenticated using (%s)', target, spec.read_check);
+    execute format('create policy security_2a_insert on %s as restrictive for insert to authenticated with check (%s)', target, insert_rule);
+    execute format('create policy security_2a_update on %s as restrictive for update to authenticated using (%s) with check (%s)',
+      target, spec.write_check, case when spec.table_name = 'partidos' then insert_rule else spec.write_check end);
+    execute format('create policy security_2a_delete on %s as restrictive for delete to authenticated using (%s)', target, spec.write_check);
+  end loop;
+end
+$policies$;
+
+create policy security_2a_owner_legacy on public.jugadores for select to authenticated
+  using (public.security_2a_unlinked_player(id));
+create policy security_2a_owner_legacy on public.partidos for select to authenticated
+  using (club_team_season_id is null and public.security_2a_legacy_archive());
+
+do $shared$
+declare
+  name text;
+  target regclass;
+begin
+  foreach name in array array['players_database','player_team_memberships','player_positions','player_sources',
+    'player_scouting_traits','legacy_own_player_migration','legacy_rival_player_migration','player_merge_history',
+    'equipos_rivales','jugadores_rivales','equipo_rival_alineacion','equipo_rival_banquillo',
+    'rival_scouting_legacy_imports','rival_scouting_player_profiles','rival_scouting_profiles',
+    'rival_sync_history','training_library']
+  loop
+    target := to_regclass('public.' || name);
+    if target is null then continue; end if;
+    if not (select relrowsecurity from pg_class where oid = target) then
+      raise exception '2A cierre: revisar RLS en %', target;
+    end if;
+    execute format('create policy security_2a_catalog on %s as restrictive for all to authenticated
+      using ((select public.security_2a_shared_catalog())) with check ((select public.security_2a_shared_catalog()))', target);
+  end loop;
+end
+$shared$;
+
+-- Verifica que las dependencias directas descubiertas están en el manifiesto.
+-- Las referencias nullable de scouting conservan sus documentos sin partido.
+do $matches$
+declare
+  names text[] := array['partido_estadisticas_jugador','partido_eventos_gol','match_quick_events',
+    'partido_alineacion_slots','partido_eventos_sistema','partido_snapshots_tacticos',
+    'partido_snapshot_tactico_slots','partido_eventos_post','partido_convocados',
+    'partido_notas_individuales_pre','partido_eventos_sustitucion','match_set_piece_diagrams',
+    'match_set_piece_notes','match_set_piece_takers','season_memory_match_videos',
+    'season_memory_match_video_revisions','jugador_suspension_consumptions',
+    'rival_scouting_evidence','rival_scouting_connections'];
+  target regclass;
+  name text;
+  edge text;
+  reads text;
+  writes text;
+begin
+  if exists (
+    select 1 from pg_constraint k join pg_class c on c.oid = k.conrelid
+    join pg_namespace n on n.oid = c.relnamespace
+    where k.contype = 'f' and k.confrelid in ('public.partidos'::regclass,
+      to_regclass('public.partido_snapshots_tacticos'))
+      and n.nspname = 'public' and c.relname <> all (names)
+      and (has_table_privilege('authenticated', c.oid, 'select,insert,update,delete')
+        or has_any_column_privilege('authenticated', c.oid, 'select,insert,update'))
+  ) then raise exception '2A cierre: dependencia de partido no inventariada. Ejecutar el diagnóstico'; end if;
+  foreach name in array names loop
+    target := to_regclass('public.' || name);
+    if target is null then continue; end if;
+    edge := case when name = 'partido_snapshot_tactico_slots' then 'snapshot_id' else 'partido_id' end;
+    if not exists (select 1 from pg_attribute where attrelid = target and attname = edge
+        and atttypid = 'uuid'::regtype and not attisdropped)
+      or not (select relrowsecurity from pg_class where oid = target)
+    then raise exception '2A cierre: revisar la relación de partido o RLS en %', target; end if;
+    reads := case when edge = 'snapshot_id' then 'public.can_read_match_snapshot_v1(snapshot_id)'
+                  else 'public.can_read_match(partido_id)' end;
+    writes := case when edge = 'snapshot_id' then 'public.can_write_match_snapshot_v1(snapshot_id)'
+                   else 'public.can_write_match(partido_id)' end;
+    if name in ('rival_scouting_evidence','rival_scouting_connections') then
+      reads := '(' || reads || ' or (partido_id is null and public.security_2a_shared_catalog()))';
+      writes := '(' || writes || ' or (partido_id is null and public.security_2a_shared_catalog()))';
+    end if;
+    if name <> 'jugador_suspension_consumptions' and exists (
+      select 1 from pg_attribute where attrelid = target and attname = 'jugador_id'
+        and atttypid = 'uuid'::regtype and not attisdropped
+    ) then
+      writes := writes || case when edge = 'snapshot_id'
+        then ' and (jugador_id is null or public.legacy_jugador_in_snapshot_cts_v1(jugador_id,snapshot_id))'
+        else ' and (jugador_id is null or public.legacy_jugador_in_match_cts_v1(jugador_id,partido_id))' end;
+    end if;
+    execute format('create policy security_2a_read on %s as restrictive for select to authenticated
+      using ((select public.has_authorized_staff_scope()) and (%s))', target, reads);
+    execute format('create policy security_2a_insert on %s as restrictive for insert to authenticated
+      with check ((select public.has_authorized_staff_scope()) and (%s))', target, writes);
+    execute format('create policy security_2a_update on %s as restrictive for update to authenticated
+      using ((select public.has_authorized_staff_scope()) and (%s))
+      with check ((select public.has_authorized_staff_scope()) and (%s))', target, writes, writes);
+    execute format('create policy security_2a_delete on %s as restrictive for delete to authenticated
+      using ((select public.has_authorized_staff_scope()) and (%s))', target, writes);
+  end loop;
+end
+$matches$;
+
+-- Impide cambiar la pertenencia de un partido para acceder a sus hijos.
+create function public.security_2a_match_cts_immutable()
+returns trigger language plpgsql set search_path = pg_catalog
+as $fn$
+begin
+  if old.club_team_season_id is distinct from new.club_team_season_id then
+    raise exception 'El CTS del partido es inmutable' using errcode = '23514';
+  end if;
+  return new;
+end
+$fn$;
+create trigger security_2a_match_cts_immutable before update on public.partidos
+  for each row execute function public.security_2a_match_cts_immutable();
+
+-- Los logos se administran como hasta ahora. La clasificación disciplinaria
+-- y su ámbito solo los puede mantener el propietario/administrador del club.
+create function public.security_2a_competition_identity()
+returns trigger language plpgsql set search_path = pg_catalog
+as $fn$
+declare
+  classification_changed boolean;
+begin
+  if auth.uid() is null and current_user = 'postgres' then
+    if tg_op = 'DELETE' then return old; end if;
+    return new;
+  end if;
+  classification_changed := case tg_op
+    when 'INSERT' then new.competition_type is not null or new.club_id is not null
+    when 'UPDATE' then (new.id,new.key,new.club_id,new.competition_type)
+      is distinct from (old.id,old.key,old.club_id,old.competition_type)
+    else true end;
+  if classification_changed and not exists (select 1 from public.current_membership() m
+      where m.is_active and m.role in ('owner','admin')) then
+    raise exception 'Sin permiso para modificar la clasificación de competición' using errcode = '42501';
+  end if;
+  if tg_op = 'DELETE' then return old; end if;
+  return new;
+end
+$fn$;
+create trigger security_2a_competition_identity before insert or update or delete on public.competitions
+  for each row execute function public.security_2a_competition_identity();
+
+-- La consulta existente conserva su JSON y queda sometida a RLS.
+alter function public.get_match_substitution_events(uuid) security invoker;
+revoke all on function public.get_match_substitution_events(uuid) from public, anon, authenticated;
+grant execute on function public.get_match_substitution_events(uuid) to authenticated;
+
+-- Conserva el cuerpo instalado y encapsula la mutación tras el control CTS.
+alter function public.mutate_match_substitution_atomic(text,uuid,uuid,jsonb,integer)
+  rename to mutate_match_substitution_atomic_internal_2a;
+revoke all on function public.mutate_match_substitution_atomic_internal_2a(text,uuid,uuid,jsonb,integer)
+  from public, anon, authenticated, service_role;
+create function public.mutate_match_substitution_atomic(
+  p_operation text, p_partido_id uuid, p_event_id uuid, p_event jsonb, p_match_duration integer default null
+) returns jsonb language plpgsql security definer set search_path = pg_catalog
+as $fn$
+declare
+  scope_id uuid;
+begin
+  if public.has_authorized_staff_scope() is not true or public.can_write_match(p_partido_id) is not true then
+    raise exception 'Partido sin permiso de escritura' using errcode = '42501';
+  end if;
+  select p.club_team_season_id into scope_id from public.partidos p where p.id = p_partido_id;
+  -- El helper instalado en 2A.4 bloquea temporada, membresía y asignación.
+  perform public.lock_availability_cts_2a4(scope_id);
+  perform 1 from public.partidos p where p.id = p_partido_id and p.club_team_season_id = scope_id for update of p;
+  if not found or public.can_write_match(p_partido_id) is not true then
+    raise exception 'Partido sin permiso de escritura' using errcode = '42501';
+  end if;
+  return public.mutate_match_substitution_atomic_internal_2a(
+    p_operation,p_partido_id,p_event_id,p_event,p_match_duration);
+end
+$fn$;
+
+-- Mantiene el contrato JSON del frontend. RLS filtra tanto los totales como
+-- el desglose por zona, sin repetir comprobaciones de autorización aparte.
+create or replace function public.get_physio_player_summary()
+returns table (player_id uuid, player_name text, player_shirt_name text, player_number text,
+  total_treatments bigint, total_treatment_days bigint, last_treatment_date date,
+  body_area_counts jsonb, new_count bigint, follow_up_count bigint)
+language sql stable security invoker set search_path = pg_catalog
+as $fn$
+  with visible as (
+    select t.player_id, t.treatment_date, t.body_area, t.case_type
+    from public.physio_treatments t
+  ), areas as (
+    select v.player_id, v.body_area, count(*) as n from visible v group by v.player_id, v.body_area
+  )
+  select v.player_id, j.name::text, j.shirt_name::text, j.number::text,
+    count(*), count(distinct v.treatment_date), max(v.treatment_date),
+    (select jsonb_agg(jsonb_build_object('body_area', a.body_area, 'treatment_count', a.n)
+      order by a.n desc, a.body_area) from areas a where a.player_id = v.player_id),
+    count(*) filter (where v.case_type = 'new'), count(*) filter (where v.case_type = 'follow_up')
+  from visible v join public.jugadores j on j.id = v.player_id
+  group by v.player_id, j.name, j.shirt_name, j.number
+  order by count(*) desc, j.name, v.player_id;
+$fn$;
+
+create policy security_2a_legacy_assets on storage.objects as restrictive for all to authenticated
+  using (bucket_id not in ('escudos','rival-player-assets','competition-assets','jugadores')
+    or (select public.security_2a_shared_catalog()))
+  with check (bucket_id not in ('escudos','rival-player-assets','competition-assets','jugadores')
+    or (select public.security_2a_shared_catalog()));
+
+revoke all on function public.security_2a_legacy_archive(), public.security_2a_shared_catalog(),
+  public.security_2a_unlinked_player(uuid), public.security_2a_player_cts(uuid,date,boolean),
+  public.security_2a_physical_access(uuid,boolean), public.security_2a_rpe_access(uuid,date,uuid,boolean),
+  public.security_2a_metric_access(uuid,uuid,boolean),
+  public.security_2a_physio_access(uuid,uuid,date,boolean), public.security_2a_match_cts_immutable(),
+  public.security_2a_competition_identity(),
+  public.mutate_match_substitution_atomic(text,uuid,uuid,jsonb,integer),
+  public.get_physio_player_summary() from public, anon, authenticated, service_role;
+grant execute on function public.security_2a_legacy_archive(), public.security_2a_shared_catalog(),
+  public.security_2a_unlinked_player(uuid), public.security_2a_physical_access(uuid,boolean),
+  public.security_2a_rpe_access(uuid,date,uuid,boolean), public.security_2a_physio_access(uuid,uuid,date,boolean),
+  public.security_2a_metric_access(uuid,uuid,boolean),
+  public.mutate_match_substitution_atomic(text,uuid,uuid,jsonb,integer),
+  public.get_physio_player_summary() to authenticated;
+
+commit;

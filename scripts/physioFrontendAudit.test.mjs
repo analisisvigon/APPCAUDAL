@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
 const read = (path) => fs.readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+const { STAFF_NAV_TABS } = await import('../src/components/navigation/appNavigation.js');
 const app = read('src/App.jsx');
+const sidebar = read('src/components/navigation/AppSidebar.jsx');
 const page = read('src/components/physio/PhysioPage.jsx');
 const store = read('src/data/physioStore.js');
 const presentation = read('src/utils/physioPresentation.js');
@@ -16,8 +18,10 @@ const treatmentCatalog = presentation.slice(
 );
 
 assert.match(app, /import PhysioPage from '\.\/components\/physio\/PhysioPage';/);
-assert.match(app, /desktopTabs = \[[^\]]*'Rendimiento', 'Fisio', 'Multas'/);
-assert.match(app, /mobileMoreTabs = \[[^\]]*'Rendimiento', 'Fisio', 'Multas'/);
+assert.ok(STAFF_NAV_TABS.includes('Fisio'));
+assert.match(app, /<AppSidebar/);
+assert.match(sidebar, /STAFF_NAV_GROUPS\.map/);
+assert.match(sidebar, /<SidebarBody[^>]*\bmobile\b/s);
 assert.match(app, /activeTab === 'Fisio' \? \([\s\S]*?<PhysioPage[\s\S]*?players=\{players\}/);
 assert.doesNotMatch(read('src/PlayerApp.jsx'), /PhysioPage|activeTab === 'Fisio'/);
 

@@ -1,0 +1,82 @@
+-- Cierre 2A · catálogo previo. Solo lectura, sin filas privadas ni JWT.
+begin read only;
+set local search_path = pg_catalog;
+
+-- Guardar esta salida literal para incorporar la definición exacta al repo.
+select p.oid::regprocedure as firma, pg_get_functiondef(p.oid) as ddl_instalado,
+  md5(pg_get_functiondef(p.oid)) as huella_ddl,
+  pg_get_userbyid(p.proowner) as propietario, p.proconfig as configuracion, p.proacl as acl
+from pg_proc p where p.oid = to_regprocedure('public.has_authorized_staff_scope()');
+
+select count(*) as clubes, count(*) = 1 as catalogos_legacy_compatibles from public.clubs;
+
+select c.oid::regclass as relacion, c.relrowsecurity as rls, c.reloptions as opciones,
+  has_table_privilege('anon', c.oid, 'select,insert,update,delete') as anon_tabla,
+  has_any_column_privilege('anon', c.oid, 'select,insert,update') as anon_columnas,
+  has_table_privilege('service_role', c.oid, 'select') as servicio_lee,
+  has_table_privilege('service_role', c.oid, 'insert,update') as servicio_escribe,
+  (select array_agg(a.attname order by a.attname) from pg_attribute a
+    where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
+      and a.attname in ('club_id','club_team_season_id','partido_id','snapshot_id','session_id','jugador_id','player_id')) as columnas_ambito
+from pg_class c join pg_namespace n on n.oid = c.relnamespace
+where n.nspname = 'public' and (c.relkind in ('v','m') or c.relname in (
+  'jugadores','players_database','wellness_entries','rpe_entries','rpe_sync_pending',
+  'training_sessions','training_session_load_metrics','microcycle_physical_session_links',
+  'training_library','equipos_rivales','competitions','physio_treatments','partidos',
+  'partido_eventos_sustitucion','suspension_cycle_context_2a4','jugador_suspension_consumptions'))
+order by c.relname;
+
+select k.conrelid::regclass as hija, k.confrelid::regclass as padre, pg_get_constraintdef(k.oid) as fk,
+  has_table_privilege('authenticated', k.conrelid, 'select,insert,update,delete')
+    or has_any_column_privilege('authenticated', k.conrelid, 'select,insert,update') as accesible_cliente
+from pg_constraint k
+where k.contype = 'f' and k.confrelid in (
+  'public.partidos'::regclass, 'public.partido_snapshots_tacticos'::regclass,
+  'public.jugadores'::regclass, 'public.training_sessions'::regclass)
+order by padre, hija, k.conname;
+
+select schemaname, tablename, policyname, permissive, roles, cmd, qual, with_check
+from pg_policies
+where (schemaname = 'public' and (tablename in (
+  'jugadores','players_database','wellness_entries','rpe_entries','rpe_sync_pending',
+  'training_sessions','training_session_load_metrics','microcycle_physical_session_links',
+  'training_library','equipos_rivales','competitions','physio_treatments','partidos','training_tasks')
+  or tablename like 'partido%' or tablename like 'match_%'))
+  or (schemaname = 'storage' and tablename = 'objects')
+order by schemaname, tablename, policyname;
+
+-- Inventario de RPC efectivamente ejecutables. Las marcas son pistas para
+-- inspección, no una prueba de seguridad ni un análisis de dependencias transitivas.
+select p.oid::regprocedure as firma, pg_get_userbyid(p.proowner) as propietario,
+  p.proconfig as configuracion, md5(p.prosrc) as huella_cuerpo,
+  has_function_privilege('anon',p.oid,'execute') as anon_execute,
+  has_function_privilege('authenticated',p.oid,'execute') as authenticated_execute,
+  p.prosrc ~ '\m(is_app_staff|current_membership)\M' as comprueba_rol,
+  p.prosrc ~ '\m(can_read_match|can_write_match|can_read_club_team_season|can_write_club_team_season|has_authorized_staff_scope)\M' as invoca_ambito
+from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+where n.nspname = 'public' and p.prokind = 'f' and p.prosecdef
+  and (has_function_privilege('authenticated',p.oid,'execute') or has_function_privilege('anon',p.oid,'execute'))
+order by anon_execute desc, firma;
+
+select t.tgrelid::regclass as relacion, t.tgname, t.tgenabled,
+  pg_get_triggerdef(t.oid) as definicion, md5(p.prosrc) as huella_cuerpo
+from pg_trigger t join pg_proc p on p.oid = t.tgfoid
+where not t.tgisinternal and t.tgrelid in (
+  'public.jugadores'::regclass, 'public.partidos'::regclass, 'public.physio_treatments'::regclass,
+  'public.training_sessions'::regclass, 'public.training_session_load_metrics'::regclass,
+  'public.legacy_jugador_cts_links_v1'::regclass)
+order by relacion, t.tgname;
+
+select id as bucket, public as lectura_publica from storage.buckets order by id;
+select
+  (select count(*) from public.wellness_entries) as wellness_sin_atribucion_demostrada,
+  (select count(*) from public.rpe_entries r where not exists (
+    select 1 from public.microcycle_physical_session_links l where l.training_session_id = r.session_id
+  )) as rpe_sin_vinculo_de_sesion,
+  (select count(*) from public.training_sessions s where not exists (
+    select 1 from public.microcycle_physical_session_links l where l.training_session_id = s.id
+  )) as sesiones_fisicas_sin_vinculo,
+  (select count(*) from public.training_session_load_metrics where scope = 'player') as metricas_individuales,
+  (select count(*) from public.partidos where club_team_season_id is null) as partidos_sin_cts;
+
+rollback;
