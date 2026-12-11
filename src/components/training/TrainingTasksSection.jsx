@@ -157,7 +157,7 @@ function TaskCard({ task, canManage, canDelete, userId, playerLookup, onOpen, on
   </article>;
 }
 
-export default function TrainingTasksSection({ membership = null, userId = '', players = [], clubTeamSeasonId = '', canWrite = true }) {
+export default function TrainingTasksSection({ membership = null, userId = '', players = [], clubTeamSeasonId = '', canWrite = true, onDirtyChange }) {
   const clubId = membership?.club_id || '';
   const [tasks, setTasks] = useState([]);
   const [selected, setSelected] = useState(null);
@@ -299,6 +299,8 @@ export default function TrainingTasksSection({ membership = null, userId = '', p
   const feedbackDraftDirty = Boolean(feedbackEditingId)
     || JSON.stringify(feedbackDraft) !== JSON.stringify(feedbackDraftBaseline.current);
   useEffect(() => registerUnsavedChangesSource('training-tasks', () => draftDirty || feedbackDraftDirty), [draftDirty, feedbackDraftDirty]);
+  useEffect(() => { onDirtyChange?.(draftDirty || feedbackDraftDirty); }, [onDirtyChange, draftDirty, feedbackDraftDirty]);
+  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
   const clearFilters = () => { setFilters(createTrainingTaskFilters()); setShowAdvancedFilters(false); };
   const clearFilter = (key) => setFilters((current) => ({ ...current, [key]: '' }));
   const openExportDialog = () => {

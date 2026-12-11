@@ -5364,6 +5364,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
   const [seasonMemoryDemoError, setSeasonMemoryDemoError] = useState('');
   const [plannedSessionsDirty, setPlannedSessionsDirty] = useState(false);
   const [microcyclesDirty, setMicrocyclesDirty] = useState(false);
+  const [trainingTasksDirty, setTrainingTasksDirty] = useState(false);
   const [players, setPlayers] = useState([]);
   const sportsContextCoordinatorRef = useRef(new SportsContextCoordinator());
   const sportsSnapshotRef = useRef(null);
@@ -30481,7 +30482,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
   };
 
   const authUser = session?.user ?? null;
-  const goToTab = (tab) => {
+  const goToTab = (tab, onNavigate) => {
     if (tab === activeTab) {
       setIsMobileSidebarOpen(false);
       return;
@@ -30490,12 +30491,15 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
         !window.confirm('Hay cambios de sesión sin guardar. ¿Salir y descartarlos?')) return;
     if (activeTab === 'Microciclos' && microcyclesDirty &&
         !window.confirm('Hay cambios de microciclo sin guardar. ¿Salir y descartarlos?')) return;
+    if (activeTab === 'Tareas' && trainingTasksDirty &&
+        !window.confirm('Hay cambios de la tarea o de su experiencia POST sin guardar. ¿Salir y descartarlos?')) return;
     requestMatchPlanNavigation({
       type: 'change-module',
       execute: () => {
         if (tab !== 'Sesiones') setCalendarSessionTarget(null);
         setActiveTab(tab);
         setIsMobileSidebarOpen(false);
+        onNavigate?.();
       },
     });
   };
@@ -30924,7 +30928,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
                 <button
                   key={item.tab}
                   type="button"
-                  onClick={() => setActiveTab(item.tab)}
+                  onClick={() => goToTab(item.tab)}
                   className={`group rounded-[1.35rem] border p-4 text-left transition duration-200 hover:-translate-y-0.5 active:translate-y-0 ${
                     item.tab === 'Partidos'
                       ? 'min-h-32 border-caudal-electric/28 bg-caudal-electric/[0.09] shadow-[0_18px_46px_rgba(79,140,255,0.14)] hover:border-caudal-electric/55 hover:bg-caudal-electric/[0.13] hover:shadow-[0_24px_58px_rgba(79,140,255,0.18)]'
@@ -33866,7 +33870,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
         {activeTab === 'Tareas' ? (
           <TrainingTasksSection membership={identity?.membership} userId={session?.user?.id || ''}
             players={players} clubTeamSeasonId={rosterAccess.context?.id || ''}
-            canWrite={rosterAccess.canWrite === true} />
+            canWrite={rosterAccess.canWrite === true} onDirtyChange={setTrainingTasksDirty} />
         ) : null}
         {activeTab === 'Calendario' ? (
           <TeamCalendarSection mode="calendar" client={supabase} clubId={identity?.membership?.club_id || ''}
@@ -33890,9 +33894,9 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
             membership={identity?.membership} preferredContextId={microcycleRequest?.contextId || selectedCtsId}
             onContextChange={setCalendarCtsId}
             matches={matches} teams={teams} competitions={competitions} onRefreshMatches={loadPartidos}
-            onOpenSession={(target) => { setCalendarSessionTarget(target); setActiveTab('Sesiones'); }}
-            onOpenMatch={(match) => { setActiveTab('Partidos'); openMatchPage(match, 'PRE'); }}
-            onOpenPerformance={() => setActiveTab('Rendimiento')} />
+            onOpenSession={(target) => goToTab('Sesiones', () => setCalendarSessionTarget(target))}
+            onOpenMatch={(match) => goToTab('Partidos', () => openMatchPage(match, 'PRE'))}
+            onOpenPerformance={() => goToTab('Rendimiento')} />
         ) : null}
         {activeTab === 'Sesiones' ? (
           <PlannedSessionsErrorBoundary resetKey={`${session?.user?.id || ''}:${identity?.membership?.club_id || ''}`}>
@@ -38536,6 +38540,7 @@ function CtsMatchForm({ match, busy, error, onCancel, onSave }) {
 function CtsWorkspace({ controlledSession, identity, selectedCtsId, availableContexts = [],
   onSelectContext, onChangeTeam, onControlledSignOut }) {
   const [activeTab, setActiveTab] = useState('Inicio');
+  const [trainingTasksDirty, setTrainingTasksDirty] = useState(false);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [revision, setRevision] = useState(0);
   const [snapshot, setSnapshot] = useState({ status: 'loading', context: null, players: [], matches: [], canWrite: false });
@@ -38580,7 +38585,12 @@ function CtsWorkspace({ controlledSession, identity, selectedCtsId, availableCon
   }, [selectedCtsId, revision]);
 
   const { context, players, matches } = snapshot;
-  const selectTab = (name) => { setActiveTab(name); setMobileMoreOpen(false); setEditing(null); setMutationError(''); };
+  const confirmTaskDeparture = () => !trainingTasksDirty ||
+    window.confirm('Hay cambios de la tarea o de su experiencia POST sin guardar. ¿Salir y descartarlos?');
+  const selectTab = (name) => {
+    if (name !== activeTab && !confirmTaskDeparture()) return;
+    setActiveTab(name); setMobileMoreOpen(false); setEditing(null); setMutationError('');
+  };
   const openEditor = (type, row = null) => {
     if (mutationBusy || playerCreateAttemptRef.current?.busy) return;
     playerCreateAttemptRef.current = type === 'player' && !row
@@ -38650,7 +38660,7 @@ function CtsWorkspace({ controlledSession, identity, selectedCtsId, availableCon
         <div className="flex w-full flex-col gap-3 xl:w-auto xl:items-end">
           <div className="flex w-full flex-wrap items-center justify-end gap-3 rounded-2xl border border-white/10 bg-caudal-950/40 p-3">
             <span className="min-w-0 truncate text-sm font-semibold text-white">{controlledSession?.user?.email || ''}</span>
-            {onChangeTeam && <button type="button" onClick={onChangeTeam} className="min-h-11 rounded-2xl border border-white/15 px-4 py-2 text-sm font-semibold">Cambiar espacio</button>}
+            {onChangeTeam && <button type="button" onClick={() => { if (confirmTaskDeparture()) onChangeTeam(); }} className="min-h-11 rounded-2xl border border-white/15 px-4 py-2 text-sm font-semibold">Cambiar espacio</button>}
             <button type="button" onClick={onControlledSignOut} className="min-h-11 rounded-2xl bg-caudal-electric px-4 py-2 text-sm font-semibold text-slate-950">Cerrar sesión</button>
           </div>
           <DesktopSportsTabs tabs={CTS_NAV_TABS} activeTab={activeTab} onSelect={selectTab} />
@@ -38725,6 +38735,7 @@ function CtsWorkspace({ controlledSession, identity, selectedCtsId, availableCon
             players={players}
             clubTeamSeasonId={context.id}
             canWrite={snapshot.canWrite === true}
+            onDirtyChange={setTrainingTasksDirty}
           />}
           {LOCAL_VIDEO_LAB_ENABLED && activeTab === 'Videoanálisis' && LocalVideoAnalysisLab &&
             <React.Suspense fallback={<p role="status">Cargando Videoanálisis local…</p>}>

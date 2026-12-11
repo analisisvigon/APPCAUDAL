@@ -260,7 +260,7 @@ assert.match(appSource, /Cambios sin guardar[\s\S]*Tienes cambios sin guardar en
 assert.match(appSource, /const openMatchPage = \(match, section\) => requestMatchPlanNavigation/, 'cambiar de partido o sección pasa por el guard central');
 assert.match(appSource, /const closeMatchPage = \(\) => requestMatchPlanNavigation/, 'cerrar la ficha pasa por el guard central');
 assert.match(appSource, /const requestPreSubTab = \(nextTab\)[\s\S]*requestMatchPlanNavigation/, 'cambiar de subpestaña pasa por el guard central');
-assert.match(appSource, /const goToTab = \(tab\)[\s\S]*requestMatchPlanNavigation/, 'cambiar de módulo pasa por el guard central');
+assert.match(appSource, /const goToTab = \(tab, onNavigate\)[\s\S]*requestMatchPlanNavigation/, 'cambiar de módulo pasa por el guard central');
 assert.match(appSource, /type: 'change-rival-player'[\s\S]*requestMatchPlanNavigation|requestMatchPlanNavigation\(\{[\s\S]*type: 'change-rival-player'/, 'abrir el contexto de otro rival pasa por el guard central');
 assert.match(componentSource, /onOpenPlay\(phase, linkedPlay\.id\)/, 'cada consigna puede abrir su jugada vinculada');
 assert.doesNotMatch(componentSource, /supabase|localStorage|fetch\(/i, 'el workspace no crea persistencia paralela');
