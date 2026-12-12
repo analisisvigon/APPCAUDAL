@@ -4,6 +4,7 @@ import SetPieceDiagramCanvas from '../print/SetPieceDiagramCanvas';
 import SetPieceDiagramEditor from '../print/SetPieceDiagramEditor';
 import LibraryPrintSheet from './LibraryPrintSheet';
 import SetPieceLaboratory from './SetPieceLaboratory';
+import TrainingObjectivesCatalog from './TrainingObjectivesCatalog.jsx';
 import { TRAINING_LIBRARY_SECTIONS, partitionTrainingLibraryItems } from '../../utils/setPieceLaboratory';
 import { createSetPieceThumbnailLayers } from '../../utils/setPieceRenderLayout';
 import { updateTrainingLibraryItem } from '../../utils/trainingLibraryStore';
@@ -265,15 +266,18 @@ function ExerciseLibrarySection({ players = [] }) {
   );
 }
 
-export default function LibrarySection({ players = [] }) {
+export default function LibrarySection({ players = [], clubId, contextId, objectivesOnly = false }) {
   const [section, setSection] = useState('abp');
+  if (objectivesOnly) return <TrainingObjectivesCatalog client={supabase} clubId={clubId} contextId={contextId} locked />;
   return (
     <div className="space-y-5">
       <nav className="print-hidden flex flex-wrap gap-2 rounded-2xl border border-white/10 bg-[#071327] p-2" aria-label="Categorías de Biblioteca">
         <button type="button" aria-current={section === 'exercises' ? 'page' : undefined} onClick={() => setSection('exercises')} className={`min-h-11 rounded-xl px-5 text-sm font-black outline-none focus-visible:ring-2 focus-visible:ring-caudal-electric ${section === 'exercises' ? 'bg-white text-slate-950' : 'bg-white/[0.06] text-slate-300'}`}>Ejercicios</button>
         <button type="button" aria-current={section === 'abp' ? 'page' : undefined} onClick={() => setSection('abp')} className={`min-h-11 rounded-xl px-5 text-sm font-black outline-none focus-visible:ring-2 focus-visible:ring-caudal-electric ${section === 'abp' ? 'bg-caudal-electric text-slate-950' : 'bg-white/[0.06] text-slate-300'}`}>ABP</button>
+        <button type="button" aria-current={section === 'objectives' ? 'page' : undefined} onClick={() => setSection('objectives')} className={`min-h-11 rounded-xl px-5 text-sm font-black outline-none focus-visible:ring-2 focus-visible:ring-caudal-electric ${section === 'objectives' ? 'bg-caudal-electric text-slate-950' : 'bg-white/[0.06] text-slate-300'}`}>Objetivos de entrenamiento</button>
       </nav>
-      {section === 'abp' ? <SetPieceLaboratory /> : <ExerciseLibrarySection players={players} />}
+      {section === 'abp' ? <SetPieceLaboratory /> : section === 'exercises' ? <ExerciseLibrarySection players={players} />
+        : <TrainingObjectivesCatalog client={supabase} clubId={clubId} contextId={contextId} />}
     </div>
   );
 }

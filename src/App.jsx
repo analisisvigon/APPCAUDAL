@@ -33564,7 +33564,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
         ) : null}
 
         {activeTab === 'Biblioteca' ? (
-          <LibrarySection players={players} />
+          <LibrarySection key={session?.user?.id} players={players} clubId={identity?.membership?.club_id} contextId={rosterAccess.context?.id} />
         ) : null}
         {activeTab === 'Tareas' ? (
           <TrainingTasksSection membership={identity?.membership} userId={session?.user?.id || ''}
@@ -38159,7 +38159,7 @@ const CTS_NAV_TABS = [
   'Registro Delegado', 'Análisis Grupal', 'Mi historial',
   ...(LOCAL_VIDEO_LAB_ENABLED ? ['Videoanálisis'] : []),
 ];
-const CTS_READ_TABS = new Set(['Inicio', 'Plantilla', 'Partidos', 'Tareas', 'Sesiones',
+const CTS_READ_TABS = new Set(['Inicio', 'Plantilla', 'Partidos', 'Tareas', 'Sesiones', 'Biblioteca',
   ...(LOCAL_VIDEO_LAB_ENABLED ? ['Videoanálisis'] : [])]);
 
 function CtsPlayerForm({ player, busy, error, onCancel, onSave }) {
@@ -38464,6 +38464,7 @@ function CtsWorkspace({ controlledSession, identity, selectedCtsId, availableCon
             </article>)}</div>
             {!matches.length && <p className="mt-4 rounded-2xl bg-white/5 p-5 text-slate-400">No hay partidos vinculados a este CTS.</p>}
           </section>}
+          {activeTab === 'Biblioteca' && <LibrarySection clubId={context.clubId} contextId={context.id} objectivesOnly />}
           {activeTab === 'Tareas' && <TrainingTasksSection
             membership={identity?.membership}
             userId={controlledSession?.user?.id || ''}
