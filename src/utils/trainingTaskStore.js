@@ -2,6 +2,7 @@ import { buildTrainingTaskPayload, normalizeTrainingTask } from './trainingTasks
 import { summarizeTrainingTaskRatings } from './trainingTaskFeedback.js';
 import { duplicateUrlMedia, sortTrainingTaskMedia } from './trainingTaskMedia.js';
 import { chunkTrainingTaskIds, loadTrainingTaskLibraryScope } from './trainingTaskLibraryScope.js';
+import { EMPTY_OBJECTIVES } from '../data/trainingObjectiveAssignments.js';
 
 export const checkTrainingTaskPlayerDistribution = async (client) => {
   const { error } = await client.from('training_tasks').select('player_distribution').limit(0);
@@ -64,8 +65,31 @@ const createSharedTrainingTask = async (client, payload, context, taskId = crypt
   return normalizeTrainingTask(data);
 };
 
+async function saveTaskWithObjectives(client, payload, context, taskId, updatedAt, selection, duplicateFrom = null) {
+  const { club_id, author_user_id, ...taskPayload } = payload;
+  const { data, error } = await client.rpc('save_training_task_objectives_v1', {
+    p_cts_id: context.clubTeamSeasonId,
+    p_task_id: taskId,
+    p_expected_updated_at: updatedAt,
+    p_task_payload: taskPayload,
+    p_objective_ids: selection.objectiveIds,
+    p_primary: selection.primaryObjectiveId,
+    p_duplicate_from: duplicateFrom,
+  });
+  if (error) throw error;
+  if (data?.id !== taskId || !Array.isArray(data.objective_entries)) {
+    throw new Error('No se pudo confirmar el guardado de la tarea y sus objetivos.');
+  }
+  return normalizeTrainingTask(data);
+}
+
 export const saveTrainingTask = async (client, draft, context, existing = null) => {
   const payload = buildTrainingTaskPayload(draft, { ...context, existing });
+  if (draft.objectiveSelection) {
+    if (existing && !existing.updated_at) throw new Error('Recarga la tarea antes de guardar sus objetivos.');
+    return saveTaskWithObjectives(client, payload, context, existing?.id || context.draftTaskId || crypto.randomUUID(),
+      existing?.updated_at ?? null, draft.objectiveSelection);
+  }
   if (existing) {
     delete payload.club_id;
     delete payload.author_user_id;
@@ -96,7 +120,9 @@ export const duplicateTrainingTask = async (client, task, context) => {
   payload.attachment_name = null;
   payload.attachment_mime = null;
   payload.attachment_size = null;
-  const copy = await createSharedTrainingTask(client, payload, context);
+  const copy = context.copyObjectives
+    ? await saveTaskWithObjectives(client, payload, context, crypto.randomUUID(), null, EMPTY_OBJECTIVES, task.id)
+    : await createSharedTrainingTask(client, payload, context);
   try {
     const media = await duplicateUrlMedia(client, task.id, copy, context.authorUserId);
     return { ...copy, media };

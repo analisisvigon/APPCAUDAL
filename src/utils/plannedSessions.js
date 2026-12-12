@@ -272,6 +272,7 @@ export const assertPlanned03cReload = (expected, actual, revision, allowOperatio
 
 export const createPlannedLibraryItem = (id, task) => ({
   id, kind: 'library_task', sourceTaskId: task.id, snapshot: null,
+  ...(task.objectiveEntries ? { objectiveEntries: task.objectiveEntries } : {}),
   previewMedia: task.media || [],
   hasUploadedImages: Boolean(task.hasUploadedImages ||
     (String(task.attachment_mime || '').startsWith('image/') && task.attachment_path) ||
@@ -331,6 +332,7 @@ export const hydratePlannedEditor = (session, slots = [], items = []) => {
       minutes: text(item.activity_minutes), sort_order: item.sort_order,
     });
     else list.push({ id: item.id, kind: item.kind, sort_order: item.sort_order });
+    if (item.objectiveEntries) list[list.length - 1].objectiveEntries = item.objectiveEntries;
     bySlot.set(item.slot_id, list);
   }
   const header = Object.fromEntries(PLANNED_HEADER_FIELDS.map((field) => [

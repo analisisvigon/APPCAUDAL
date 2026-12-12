@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import FreeActivityClassification from '../FreeActivityClassification.jsx';
+import TrainingObjectiveSelector from './TrainingObjectiveSelector.jsx';
+import { objectiveSelection } from '../../data/trainingObjectiveAssignments.js';
 import {
   getPlannedDuration, getPlannedLibrarySource, getPlannedLibraryValue, PLANNED_PHASES,
   getPlannedLibraryVideoUrls, getPlannedFreeVideoUrls, normalizePlannedVideoUrls,
@@ -149,7 +151,7 @@ function ExerciseBlock({ slot, number, phase, canEdit, busy, issue, updateSlot, 
   libraryError, selectLibraryTask, switchToFreeTask, openBoard,
   exerciseDimensionsSupported, exerciseDimensions, onExerciseDimensionChange, exerciseDimensionIssue,
   seriesSupported, contentSupported, libraryVideoLinksSupported, activityImages, persistedItemIds,
-  libraryTaskImages,
+  libraryTaskImages, objectiveCatalog, canEditObjectives,
   onAddActivityImages, onRemoveActivityImage, onReplaceActivityImage, onMoveActivityImage }) {
   if (!slot) return <div className="planned-sheet-exercise planned-sheet-exercise-empty">
     <h3><PhaseName phase={phase} /></h3><p className="planned-sheet-reserved-hint">Sin ejercicio planificado en esta fase.</p>
@@ -187,10 +189,19 @@ function ExerciseBlock({ slot, number, phase, canEdit, busy, issue, updateSlot, 
         const perSeries = getPlannedLibraryValue(task, 'minutes_per_series');
         const hasSeries = count !== null && count !== undefined && count !== '' ||
           perSeries !== null && perSeries !== undefined && perSeries !== '';
+        const objectiveEntries = task.objectiveEntries ?? (task.kind === 'library_task' && !task.snapshot
+          ? libraryTasks.find(entry => entry.id === task.sourceTaskId)?.objectiveEntries : []);
         return <div className={`planned-sheet-task ${task.kind === 'library_task' ? 'planned-sheet-library-task' : ''}`} key={task.id}>
         <div className="planned-sheet-task-head">Tarea {String.fromCharCode(65 + index)}{index === 0 ? ' · principal' : ' · simultánea'}</div>
         <LibraryTaskPicker task={task} slotId={slot.id} tasks={libraryTasks} loading={libraryLoading}
           error={libraryError} disabled={!canEdit || busy || hasFreeImages} onSelect={selectLibraryTask} onFree={switchToFreeTask} />
+        {objectiveCatalog?.teamId && objectiveEntries && <details className="planned-sheet-task-tools planned-sheet-secondary-print-hidden">
+          <summary>Objetivos de entrenamiento</summary>
+          <TrainingObjectiveSelector {...objectiveCatalog} entries={objectiveEntries} light
+            selection={task.objectiveSelection ?? objectiveSelection(objectiveEntries)}
+            disabled={!canEditObjectives || !objectiveCatalog.canWrite || busy}
+            onChange={value => updateTask(slot.id, task.id, 'objectiveSelection', value)} />
+        </details>}
         {hasFreeImages ? <small className="planned-activity-image-lock-note">Quita las imágenes antes de sustituir o retirar esta actividad.</small> : null}
         {task.kind === 'library_task' ? <>
           {!task.snapshot ? <p className="planned-sheet-copy-note">Vista previa. La dosificación se personaliza solo para esta sesión al guardar la copia.</p> : null}
@@ -353,6 +364,7 @@ function ExerciseBlock({ slot, number, phase, canEdit, busy, issue, updateSlot, 
 }
 
 export default function PlannedSessionDocument({ editor, selected, canEdit, busy, fieldIssue,
+  objectiveCatalog, canEditObjectives,
   pitchAppearance = 'green', onPitchAppearanceChange,
   updateEditor, updateSlot, updateTask, moveSlot, moveItem, moveItemToSlot,
   addExercise, addTask, removeTask, removeSlot, changePhase, libraryTasks, libraryLoading,
@@ -441,6 +453,7 @@ export default function PlannedSessionDocument({ editor, selected, canEdit, busy
         .map((entry) => ({ id: entry.id, number: numberOf(entry.id) })) : []}
       fieldIssue={fieldIssue} libraryTasks={libraryTasks} libraryLoading={libraryLoading}
       libraryError={libraryError} selectLibraryTask={selectLibraryTask}
+      objectiveCatalog={objectiveCatalog} canEditObjectives={canEditObjectives}
       switchToFreeTask={switchToFreeTask} openBoard={setBoardTaskId}
       exerciseDimensionsSupported={exerciseDimensionsSupported}
       seriesSupported={seriesSupported}

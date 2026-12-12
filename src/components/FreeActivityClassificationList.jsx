@@ -3,7 +3,7 @@ import FreeActivityClassification from './FreeActivityClassification.jsx';
 import { saveFreeActivityClassification } from '../data/groupTrainingStore.js';
 import { classificationIsReviewed, setClassificationReviewed } from '../utils/freeActivityClassification.js';
 
-function Activity({ item, client, ctsId, onSaved, canWrite }) {
+export function Activity({ item, client, ctsId, onSaved, canWrite, children }) {
   const [value, setValue] = useState(item.statistical_classification || null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -26,14 +26,14 @@ function Activity({ item, client, ctsId, onSaved, canWrite }) {
     : `${item.minutes} min · ${item.minuteSource}`;
   return <details className="rounded-xl border border-white/10">
     <summary className="cursor-pointer list-none p-4">
-      <span className="block font-semibold text-slate-100">{item.date} · {sessionLabel} · {item.free_title || 'Actividad'}</span>
+      <span className="block font-semibold text-slate-100">{item.date} · {sessionLabel} · {item.displayName || item.free_title || 'Actividad'}</span>
       <span className="mt-1 block text-xs text-slate-400">Clasificación actual: {item.typeLabel} · {item.phaseLabel} · {item.momentLabel}</span>
     </summary>
     <div className="space-y-3 border-t border-white/10 p-4">
       <p className="text-xs text-slate-300"><strong>Duración:</strong> {durationLabel}</p>
       <p className="text-xs text-slate-400">La corrección se guarda como metadato de clasificación mediante el servicio autorizado; no cambia la sesión ni su realización.</p>
-      <FreeActivityClassification value={value} onChange={setValue} disabled={busy || !canWrite || reviewed} />
-      {canWrite && <div className="flex flex-wrap gap-2">{reviewed ?
+      {item.kind === 'free' && <FreeActivityClassification value={value} onChange={setValue} disabled={busy || !canWrite || reviewed} />}
+      {item.kind === 'free' && canWrite && <div className="flex flex-wrap gap-2">{reviewed ?
         <button type="button" className="rounded border border-white/20 px-3 py-2 disabled:opacity-50" disabled={busy} onClick={() => {
           const next = setClassificationReviewed(value, false); save(next, 'Clasificación reabierta.');
         }}>{busy ? 'Guardando…' : 'Reabrir clasificación'}</button> : <>
@@ -45,6 +45,7 @@ function Activity({ item, client, ctsId, onSaved, canWrite }) {
           }}>Dar por clasificada</button>
         </>}</div>}
       {message && <p role="status">{message}</p>}
+      {children}
     </div>
   </details>;
 }

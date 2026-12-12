@@ -532,10 +532,14 @@ export const hasPlannedLibraryUploadedImages = (items = []) => items.some((item)
   return media.some((row) => row?.source === 'upload' && ['image', 'photo'].includes(row?.kind));
 });
 
-export const savePlannedSession = async (client, payload, use03c = false, libraryItems = []) => {
-  const rpc = (nextPayload) => client.rpc('save_planned_session_classification_v2', {
-    p_payload: nextPayload, p_use_03c: use03c,
-  });
+export const savePlannedSession = async (client, payload, use03c = false, libraryItems = [], objectives = null) => {
+  const rpc = (nextPayload, saveObjectives = true) => objectives && saveObjectives
+    ? client.rpc('save_planned_session_objectives_v1', {
+      p_payload: nextPayload, p_use_03c: use03c, p_changes: objectives,
+    })
+    : client.rpc('save_planned_session_classification_v2', {
+      p_payload: nextPayload, p_use_03c: use03c,
+    });
   // El contrato crea el snapshot cuando recibe source_task_id y admite
   // working únicamente en una copia ya existente. Aplicamos la dosificación
   // preinicial al crear la copia y, con el CAS devuelto, en un segundo paso.
@@ -604,7 +608,7 @@ export const savePlannedSession = async (client, payload, use03c = false, librar
       })),
     };
     try {
-      return unwrap(await rpc(dosagePayload));
+      return unwrap(await rpc(dosagePayload, false));
     } catch (error) {
       // The immutable snapshot may already have been created by the first
       // phase. Expose that revision so the caller can reconcile the local

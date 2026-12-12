@@ -34,7 +34,7 @@ export function aggregateGroupTraining(data, ctsId, filters = {}) {
     invalidDuration: 0, invalidSlots: slots.filter(s => !positive(s.duration_minutes)).length,
   };
   const types = new Map(), phases = new Map(), moments = new Map(), microcycles = new Map(), microcycleBreakdown = new Map();
-  const freeActivities = [], unclassifiedActivities = [];
+  const freeActivities = [], unclassifiedActivities = [], activities = [];
   let phaseActivityCount = 0, momentActivityCount = 0;
   for (const s of sessions) {
     const group = bucket(microcycles, s.mc_number == null ? 'none' : String(s.mc_number), s.mc_number == null ? 'Sin MC' : `MC ${s.mc_number}`);
@@ -87,6 +87,7 @@ export function aggregateGroupTraining(data, ctsId, filters = {}) {
       slotMinutes: positive(sl.duration_minutes) ? sl.duration_minutes : null,
       minuteSource: own ? 'propios' : derived ? 'derivados' : 'indeterminados',
       hasValidType,
+      typeKey: typeDefinition?.key || '',
       typeLabel,
       phaseLabel: phase?.label || 'Sin fase',
       momentLabel: moment?.label || 'Sin momento',
@@ -94,6 +95,7 @@ export function aggregateGroupTraining(data, ctsId, filters = {}) {
       displayName: i.free_title || source.name || source.title || 'Actividad sin nombre',
       readOnly: i.kind !== 'free',
     };
+    activities.push(activity);
     if (!hasValidType) {
       quality.missingType++;
       quality.unclassifiedMinutes += minutes || 0;
@@ -124,7 +126,7 @@ export function aggregateGroupTraining(data, ctsId, filters = {}) {
     activityCount: items.length, phaseActivityCount, momentActivityCount,
     libraryCount: items.filter(i => i.kind === 'library_task').length,
     freeCount: items.filter(i => i.kind === 'free').length, quality,
-    freeActivities, unclassifiedActivities, types: [...types.values()], phases: [...phases.values()], moments: [...moments.values()],
+    freeActivities, unclassifiedActivities, activities, types: [...types.values()], phases: [...phases.values()], moments: [...moments.values()],
     microcycles: [...microcycles.values()].sort((a, b) => a.key === 'none' ? 1 : b.key === 'none' ? -1 : Number(a.key) - Number(b.key)),
     microcycleBreakdown: [...microcycleBreakdown.values()].map((row) => ({ ...row, types: [...row.types.values()], phases: [...row.phases.values()], moments: [...row.moments.values()] })) };
 }

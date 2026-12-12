@@ -38,10 +38,31 @@ La referencia de acceso es el mismo equipo que en la Biblioteca compartida de Ta
 
 ## Fase 2 · Clasificación estadística por actividad
 
-1. **Tarea original.** Añadir una relación aparte entre tarea, catálogo del equipo y UUID de objetivo. La selección vacía es válida. Una restricción de unicidad parcial puede impedir más de un principal por selección. La edición de tareas conserva sus reglas de autoría. Seleccionar un objetivo requiere acceso a su catálogo y pertenencia al equipo de destino. La fase debe decidir cómo exponer el catálogo pertinente al editar una tarea personal con varios enlaces de equipo.
-2. **Actividades libres y de Biblioteca.** Acreditar el CTS y copiar un conjunto de objetivos al snapshot de la actividad en el momento compatible con la planificación. Conservar UUID, título, familia y condición principal cuando se congele. Una reclasificación de Biblioteca o archivo posterior conserva la evidencia anterior. No clasificar retroactivamente ni inferir a partir de texto libre.
-3. **Correcciones de actividades realizadas.** Mantener separado de `task_snapshot` y de la realización un registro de corrección por `session_id` y `item_id`, ligado por FK compuesta si el contrato instalado lo admite. La presencia del registro representa una selección completa corregida. Una selección `[]` borrada explícitamente prevalece sobre la original. La ausencia del registro conserva el snapshot. Guardar revisión esperada, actor, fecha y motivo o evidencia. Registrar los cambios de forma trazable en la misma transacción. Para retirar una corrección y volver al original, registrar la operación, sin confundirla con guardar `[]`.
-4. **Ver y corregir actividades.** Mostrar la selección efectiva, la original y el origen de la corrección. La nueva RPC debe comprobar permisos CTS y temporada abierta, bloquear en orden temporada, membresía, permiso, sesión y corrección según el contrato vigente, y devolver `PT409` ante revisión obsoleta. Permitir correcciones en actividades libres y de Biblioteca realizadas dentro de una temporada abierta. Mantener el contrato de clasificación de actividades libres y el snapshot de Biblioteca intactos. Revisar el contrato de eliminación antes de añadir dependencias de sesión.
+En **Tareas → 3. Contenido → Qué se entrena**, el selector usa el catálogo del equipo escogido. Acepta cero o varios objetivos y un principal opcional. Se puede crear un objetivo en el propio formulario. OWNER puede cargar el catálogo de partida desde el selector si está vacío. El objetivo descriptivo sigue siendo un campo independiente.
+
+| Dato | Persistencia |
+| --- | --- |
+| Selección de la tarea de Biblioteca | `training_task_objective_selections`, una selección por tarea y equipo. Si una tarea se comparte con varios equipos, cada equipo usa su propio catálogo. El guardado con objetivos y el CAS de la tarea se ejecutan juntos. |
+| Selección original de la actividad | `planned_session_item_objectives.original_selection`. Al incorporar una tarea se copia su selección acreditada. La planificación permite cambiarla antes de la realización. Una actividad libre puede empezar vacía. La copia guarda UUID, nombre, familia y principal y permanece independiente de la edición posterior de Biblioteca. |
+| Corrección de una actividad realizada | `planned_session_item_objectives.correction`. La revisión propia, el actor, la fecha y las selecciones anterior y nueva se guardan juntos. Un conflicto devuelve `PT409`. El resto de la actividad y la realización mantienen su estado. |
+| Selección efectiva | `effective_selection` devuelve la corrección cuando existe, incluso si es `[]`, o la selección original. La ausencia de fila se lee como selección vacía. Consultar por UUID de actividad desde las sesiones realizadas del CTS autorizado. |
+
+**Ver y corregir actividades** incluye tareas de Biblioteca y actividades libres realizadas del intervalo de Análisis Grupal. Permite buscar por nombre y filtrar por fechas, microciclo, tipología y objetivo. Las correcciones previas de tipología, fase y momento siguen usando su RPC existente. La ausencia de objetivos no afecta a los indicadores de calidad ni a los minutos.
+
+La escritura reutiliza los permisos CTS de Fase 1 para OWNER y STAFF con asignación vigente y temporada abierta. Los objetivos archivados que ya constan en la selección siguen visibles. El snapshot de objetivos se vincula al UUID de la actividad mediante una FK incluida en el contrato de eliminación de sesiones.
+
+### Instalación y verificación
+
+1. Ejecutar el [diagnóstico de solo lectura](../supabase_training_objectives_phase2_preflight.sql). Comprobar los indicadores y el contrato de eliminación. Confirmar que la definición de `create_shared_training_task_v1` admite `player_distribution` si esa ampliación de Biblioteca está habilitada.
+2. Ejecutar [la migración transaccional](../supabase_training_objectives_phase2.sql) una sola vez. Si el contrato de eliminación falla antes o después del cambio, la transacción revierte todo.
+3. Ejecutar [el verificador de solo lectura](../supabase_training_objectives_phase2_verify.sql). Todos los indicadores deben ser `true` y el número de inconsistencias debe ser cero.
+4. Publicar el frontend por el proceso habitual. Comprobar que el navegador está usando la versión nueva antes de incorporar tareas con objetivos a Sesiones.
+5. Con un ejercicio de prueba, guardar una tarea con dos objetivos y un principal. Reabrirla, incorporarla a una sesión, cambiar los objetivos de esa copia y verificar que la tarea original conserva su selección. Repetir con una actividad libre. Tras realizar la sesión, corregir la selección y guardar también una corrección vacía. Reabrir para comprobar que permanece vacía. Repetir las operaciones autorizadas con STAFF. Comprobar la denegación con STAFF revocado, PLAYER y un CTS de temporada cerrada. Dos ventanas con la misma revisión de corrección deben producir un único guardado y un conflicto en la otra.
+6. Para revertir, retirar primero el frontend de Fase 2. Usar [la reversión transaccional](../supabase_training_objectives_phase2_rollback.sql) solo si las tablas de Fase 2 están vacías. Si contienen selecciones o correcciones, el script aborta y las conserva. Fase 1 puede seguir en uso.
+
+### Alcance de las pruebas locales
+
+`node src/data/trainingObjectiveAssignments.test.js` prueba formularios y recorridos de persistencia mediante dobles del cliente, incorporación en dos pasos, recarga, corrección vacía, filtros y condiciones estáticas del SQL. La aplicación de la migración, la comprobación de RLS con cuentas reales y la concurrencia efectiva de PostgreSQL quedan pendientes de la verificación de instalación.
 
 ## Fase 3 · Análisis de objetivos y Memoria
 

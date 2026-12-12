@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { loadGroupTraining } from '../data/groupTrainingStore.js';
 import { aggregateGroupTraining } from '../utils/groupTrainingAnalysis.js';
 import FreeActivityClassificationList from './FreeActivityClassificationList.jsx';
+import RealizedActivityObjectives from './training/RealizedActivityObjectives.jsx';
 
 const panel = 'rounded-2xl border border-white/10 bg-white/[0.04] p-4 sm:p-5';
 const input = 'min-h-11 w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white';
@@ -114,7 +115,7 @@ function DistributionDonut({ title, rows, total, colorFor, emptyMessage }) {
 }
 
 function TaskTypesPanel({
-  rows, total, quality, freeActivities, unclassifiedActivities, client, ctsId,
+  rows, total, quality, activities, freeActivities, unclassifiedActivities, client, ctsId,
   canWrite, permissionError, onSaved, classifying, onToggleClassification, onShowUnclassified,
 }) {
   const [metric, setMetric] = useState('count');
@@ -140,7 +141,7 @@ function TaskTypesPanel({
         </div>
         <button type="button" aria-expanded={classifying} onClick={onToggleClassification}
           className="min-h-10 rounded-xl border border-white/15 px-3 py-2 text-xs font-bold text-slate-200 hover:bg-white/10">
-          {classifying ? 'Cerrar clasificación' : 'Clasificar actividades'}
+          {classifying ? 'Cerrar clasificación' : 'Ver y corregir actividades'}
         </button>
       </div>
     </div>
@@ -185,7 +186,10 @@ function TaskTypesPanel({
 
     {classifying && <div className="mt-4 border-t border-white/10 pt-4">
       {permissionError && <p role="alert" className="mb-3 text-sm text-red-200">{permissionError}</p>}
-      {freeActivities.length > 0 && <FreeActivityClassificationList activities={freeActivities} client={client} ctsId={ctsId} canWrite={canWrite} onSaved={onSaved} />}
+      <RealizedActivityObjectives key={ctsId} client={client} ctsId={ctsId} activities={activities}
+        canClassify={canWrite} onClassified={onSaved}
+        fallback={freeActivities.length > 0 && <FreeActivityClassificationList activities={freeActivities}
+          client={client} ctsId={ctsId} canWrite={canWrite} onSaved={onSaved} />} />
       {!canWrite && <p className="mb-3 rounded-lg border border-amber-300/20 bg-amber-300/[0.06] p-3 text-xs text-amber-100">Consulta de solo lectura: la clasificación requiere permiso vigente y una temporada abierta.</p>}
       {readOnlyUnclassified.length > 0 && <div className="mt-3 rounded-xl border border-white/10 bg-slate-950/20 p-3">
         <h4 className="text-sm font-bold">Actividades históricas sin tipología válida</h4>
@@ -277,13 +281,13 @@ export default function GroupTrainingAnalysis({
   const filtersGridColumns = canChangeContext
     ? 'lg:grid-cols-[minmax(170px,1.4fr)_repeat(3,minmax(110px,1fr))_auto_auto] xl:grid-cols-[minmax(220px,1.8fr)_repeat(3,minmax(130px,1fr))_auto_auto]'
     : 'lg:grid-cols-[repeat(3,minmax(110px,1fr))_auto_auto] xl:grid-cols-[repeat(3,minmax(130px,1fr))_auto_auto]';
-  const onSaved = (id, value) => setState(current => ({
+  const onSaved = (id, value) => setState(current => current.ctsId === context.id ? ({
     ...current,
     data: {
       ...current.data,
       items: current.data.items.map(item => item.id === id ? { ...item, statistical_classification: value } : item),
     },
-  }));
+  }) : current);
   const showUnclassified = () => {
     setClassifying(true);
     document.getElementById('unclassified-activities')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -366,7 +370,7 @@ export default function GroupTrainingAnalysis({
       </section>
 
       <TaskTypesPanel rows={stats.types} total={stats.activityCount} quality={stats.quality}
-        freeActivities={stats.freeActivities}
+        activities={stats.activities} freeActivities={stats.freeActivities}
         unclassifiedActivities={stats.unclassifiedActivities} client={client} ctsId={context.id}
         canWrite={state.data.canClassify} permissionError={state.data.classificationPermissionError} onSaved={onSaved}
         classifying={classifying} onToggleClassification={() => setClassifying(value => !value)}

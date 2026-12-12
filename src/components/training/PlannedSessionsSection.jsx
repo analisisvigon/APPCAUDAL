@@ -41,7 +41,7 @@ import {
   listPlannedLocations,
   listPlannedOpponents,
   loadPlannedContexts,
-  loadPlannedSession,
+  loadPlannedSession as loadPlannedSessionBase,
   listPlannedLibraryTasks,
   loadPlannedLibraryTaskImages,
   savePlannedSession,
@@ -88,6 +88,8 @@ import { BOARD_V11_ENABLED, applySessionBoardSeed, initialBoardFromDefaults,
   validMetres, zoneFromMetres, metresFromZone, normalizeExerciseDimensions,
   exerciseDimensionsKey, exerciseDimensionsPayload } from '../../utils/plannedSessionFieldScale';
 import PlannedSessionDocument from './PlannedSessionDocument';
+import { attachSessionObjectives, loadTaskObjectives, plannedObjectiveChanges, readObjectiveScope, verifyPlannedObjectiveChanges } from '../../data/trainingObjectiveAssignments.js';
+import { useObjectiveCatalog } from './useObjectiveCatalog.js';
 import { checkPlannedSessionDeletion, canDeletePlannedSessionContext, deletePlannedSession } from '../../data/plannedSessionDeletionStore';
 import PlannedSessionBatchPrint from './PlannedSessionBatchPrint';
 import { printPlannedSessionDocument } from '../../utils/plannedSessionPrintOrientation';
@@ -131,6 +133,10 @@ const guestSnapshotKey = (guests) => guestCollectionKey(guests.map((guest) => ({
   id: guest.guest_id, name: guest.player_name, origin_team: guest.origin_team,
   position_group: guest.position_group, status: guest.status,
 })));
+
+async function loadPlannedSession(client, sessionId, ctsId) {
+  return attachSessionObjectives(client, await loadPlannedSessionBase(client, sessionId, ctsId));
+}
 
 export default function PlannedSessionsSection({ client, membership, userId, onDirtyChange, leagueLogoUrl = '', openSessionRequest = null, fixedContextId = '', readOnly = false }) {
   const [contexts, setContexts] = useState([]);
@@ -235,6 +241,7 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
   const [baselineSessionValue, setBaselineSessionValue] = useState('');
   const [valueSupported, setValueSupported] = useState(false);
   const selected = contexts.find((row) => row.id === contextId) || null;
+  const objectiveCatalog = useObjectiveCatalog(client, selected?.id);
   const libraryTaskImages = { ...Object.fromEntries(libraryTasks
     .filter((task) => task.representationImage)
     .map((task) => [task.id, task.representationImage])), ...sessionLibraryTaskImages };
@@ -710,13 +717,17 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
     setLibraryTasks([]); setLibraryError('');
     if (!selected?.club_id || !editor) return undefined;
     setLibraryLoading(true);
-    listPlannedLibraryTasks(client, selected.club_id, seriesSupported, contentSupported).then((rows) => {
-      if (!cancelled) setLibraryTasks(rows.filter((row) => row.club_id === selected.club_id));
+    listPlannedLibraryTasks(client, selected.club_id, seriesSupported, contentSupported).then(async (rows) => {
+      const tasks = rows.filter((row) => row.club_id === selected.club_id);
+      const objectives = objectiveCatalog.teamId &&
+        await loadTaskObjectives(client, tasks.map(task => task.id), objectiveCatalog.teamId);
+      if (!cancelled) setLibraryTasks(objectives
+        ? tasks.map(task => ({ ...task, objectiveEntries: objectives.get(task.id)?.selection || [] })) : tasks);
     }).catch((cause) => {
       if (!cancelled) setLibraryError(`${errorKind(cause)}: ${readError(cause)}`);
     }).finally(() => { if (!cancelled) setLibraryLoading(false); });
     return () => { cancelled = true; };
-  }, [client, selected?.club_id, Boolean(editor), userId, seriesSupported, contentSupported]);
+  }, [client, selected?.club_id, Boolean(editor), userId, seriesSupported, contentSupported, objectiveCatalog.teamId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1063,6 +1074,7 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
     }
     const libraryVideoChanges = plannedLibraryVideoLinkChanges(editor, baseline);
     const freeVideoChanges = plannedFreeVideoLinkChanges(editor, baseline);
+    const objectiveChanges = plannedObjectiveChanges(editor, baseline);
     if (libraryVideoChanges.length && !libraryVideoLinksSupported) {
       setError('La ampliación segura de enlaces para copias de Biblioteca no está instalada.'); return;
     }
@@ -1072,7 +1084,7 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
     let original = baseline;
     let creating = false;
     const wasNew = !working.id;
-    const onlyLibraryLinks = !wasNew && libraryVideoChanges.length > 0 &&
+    const onlyLibraryLinks = !wasNew && !objectiveChanges.length && libraryVideoChanges.length > 0 &&
       JSON.stringify(buildPlannedSavePayload(working, original)) === JSON.stringify(buildPlannedSavePayload(original, original)) &&
       working.session_date === original.session_date;
     const materialNeedsSync = materialSupported && materialState &&
@@ -1116,9 +1128,13 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
       if (editorDirty || wasNew) {
         stage = 'guardar datos generales y ejercicios';
         const use03c = hasPlannedLibraryItems(working) || hasPlannedLibraryItems(original);
+        const hasNewLibraryTask = working.slots.some(slot => slot.items.some(item => item.kind === 'library_task' && !item.snapshot));
+        const objectiveScope = objectiveCatalog.teamId || (hasNewLibraryTask && (await readObjectiveScope(client, selected.id))?.teamId);
+        if (objectiveChanges.length && !objectiveScope) throw new Error('No se pudo verificar el acceso para guardar los objetivos.');
         const nextRevision = onlyLibraryLinks ? revision :
           await savePlannedSession(client, buildPlannedSavePayload(working, original), use03c,
-            working.slots.flatMap((slot) => slot.items));
+            working.slots.flatMap((slot) => slot.items),
+            objectiveChanges.length || (hasNewLibraryTask && objectiveScope) ? objectiveChanges : null);
         if (!onlyLibraryLinks) {
           advance(nextRevision);
           completed.push('datos generales y ejercicios');
@@ -1153,6 +1169,7 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
           throw new Error('La revisión devuelta no coincide con la sesión recargada.');
         }
         assertPlanned03cReload(working, fresh, revision, orderChanged);
+        verifyPlannedObjectiveChanges(objectiveChanges, fresh);
         revision = fresh.revision;
         setEditor(fresh); setBaseline(fresh);
         working = fresh; original = fresh;
@@ -1593,6 +1610,10 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
   const updateTask = (slotId, itemId, key, value) => updateSlot(slotId, (slot) => {
     const items = slot.items.map((item) => {
       if (item.id !== itemId) return item;
+      if (key === 'objectiveSelection') {
+        const objectiveEntries = item.objectiveEntries ?? libraryTasks.find(task => task.id === item.sourceTaskId)?.objectiveEntries;
+        return { ...item, objectiveEntries, objectiveSelection: value };
+      }
       if (item.kind !== 'library_task') return { ...item, [key]: value };
       if (key === 'series_count' || key === 'minutes_per_series') {
         const working = { ...item.working, [key]: value === '' ? null : Number(value) };
@@ -2292,7 +2313,8 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
           {guestsDirty ? <p>Los cambios de invitados se guardarán con «Guardar cambios».</p> : null}
           {currentRealization && guests.length ? <p>Invitados conservados en el historial: {guests.length}.</p> : null}
         </div> : null}
-        <PlannedSessionDocument pitchAppearance={pitchAppearance} onPitchAppearanceChange={setPitchAppearance} editor={editor} selected={selected} canEdit={canEdit} busy={busy}
+        <PlannedSessionDocument objectiveCatalog={objectiveCatalog} canEditObjectives={canEdit && !currentRealization}
+          pitchAppearance={pitchAppearance} onPitchAppearanceChange={setPitchAppearance} editor={editor} selected={selected} canEdit={canEdit} busy={busy}
           activityImages={activityImages}
           libraryTaskImages={libraryTaskImages}
           persistedItemIds={new Set((baseline?.slots || []).flatMap((slot) => slot.items.filter((item) => item.kind === 'free').map((item) => item.id)))}
