@@ -132,7 +132,7 @@ const guestSnapshotKey = (guests) => guestCollectionKey(guests.map((guest) => ({
   position_group: guest.position_group, status: guest.status,
 })));
 
-export default function PlannedSessionsSection({ client, membership, userId, onDirtyChange, leagueLogoUrl = '', openSessionRequest = null }) {
+export default function PlannedSessionsSection({ client, membership, userId, onDirtyChange, leagueLogoUrl = '', openSessionRequest = null, fixedContextId = '', readOnly = false }) {
   const [contexts, setContexts] = useState([]);
   const [contextId, setContextId] = useState('');
   const [contextsLoading, setContextsLoading] = useState(true);
@@ -259,8 +259,8 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
     }
     return () => { active = false; };
   }, [client, contextId, staffScope]);
-  const canWriteContext = canWritePlannedContext(membership, selected) ||
-    Boolean(staffScope && authorizedStaffScope === staffScope);
+  const canWriteContext = !readOnly && (canWritePlannedContext(membership, selected) ||
+    Boolean(staffScope && authorizedStaffScope === staffScope));
   const canEdit = canWriteContext && !unsupportedItems && !playersError &&
     !(editor?.id && editor.planning_state === 'confirmed' && editor.session_number == null);
   const editorDirty = Boolean(editor && (!baseline || JSON.stringify(editor) !== JSON.stringify(baseline)));
@@ -479,6 +479,7 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
   useEffect(() => {
     let cancelled = false;
     setDeletionReady(false); setDeletionAllowed(false); setDeletionProbeError('');
+    if (readOnly) return undefined;
     Promise.all([checkPlannedSessionDeletion(client), canDeletePlannedSessionContext(client, contextId)])
       .then(([ready, allowed]) => {
       if (!cancelled) { setDeletionReady(ready); setDeletionAllowed(allowed); }
@@ -486,7 +487,7 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
       if (!cancelled) setDeletionProbeError(readError(cause));
     });
     return () => { cancelled = true; };
-  }, [client, userId, membership?.club_id, contextId, selected?.status]);
+  }, [client, userId, membership?.club_id, contextId, selected?.status, readOnly]);
 
   const performDeletion = async () => {
     if (!deleteTarget || !deletionReady || !deletionAllowed || busy || operationRef.current) return;
@@ -591,17 +592,18 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
     setContexts([]);
     loadPlannedContexts(client, membership?.club_id).then((rows) => {
       if (cancelled) return;
-      setContexts(rows);
+      const available = fixedContextId ? rows.filter((row) => row.id === fixedContextId) : rows;
+      setContexts(available);
       let stored = '';
       try { stored = storageKey ? window.localStorage.getItem(storageKey) || '' : ''; } catch { /* almacenamiento opcional */ }
-      const next = rows.find((row) => row.id === stored) ||
-        rows.find((row) => row.is_active) || rows[0];
+      const next = available.find((row) => row.id === stored) ||
+        available.find((row) => row.is_active) || available[0];
       setContextId(next?.id || '');
     }).catch((cause) => {
       if (!cancelled) setError(`${errorKind(cause)}: no se pudo cargar el contexto canónico. ${readError(cause)}`);
     }).finally(() => { if (!cancelled) setContextsLoading(false); });
     return () => { cancelled = true; };
-  }, [client, membership?.club_id, storageKey]);
+  }, [client, membership?.club_id, storageKey, fixedContextId]);
 
   const refreshList = useCallback(async (targetId = contextId) => {
     if (!targetId) { setSessions([]); setSessionsLoadError(false); return; }
@@ -873,8 +875,8 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
     } finally { operationRef.current = false; setBusy(false); }
   };
   useEffect(() => {
-    if (!openSessionRequest?.id || !openSessionRequest?.contextId || contextsLoading) return;
-    const requestKey = `${openSessionRequest.contextId}:${openSessionRequest.id}`;
+    if (!openSessionRequest?.contextId || openSessionRequest.create || contextsLoading) return;
+    const requestKey = `${openSessionRequest.contextId}:${openSessionRequest.id || 'list'}`;
     if (openedCalendarRequestRef.current === requestKey) return;
     if (!contexts.some((row) => row.id === openSessionRequest.contextId)) {
       openedCalendarRequestRef.current = requestKey;
@@ -886,10 +888,11 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
       return;
     }
     openedCalendarRequestRef.current = requestKey;
+    if (!openSessionRequest.id) return;
     openSession(openSessionRequest.id).then(() => {
       requestAnimationFrame(() => document.querySelector('[aria-label="Ficha de sesión"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
     });
-  }, [openSessionRequest?.id, openSessionRequest?.contextId, contextsLoading, contexts, contextId]);
+  }, [openSessionRequest?.id, openSessionRequest?.contextId, openSessionRequest?.create, contextsLoading, contexts, contextId]);
   const startNew = async () => {
     if (!canWriteContext || busy || operationRef.current || boardDefaultsLoading ||
         (BOARD_V11_ENABLED && boardDefaultsContextId !== contextId) || !requestDiscard()) return;
@@ -919,6 +922,16 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
       setError(`${errorKind(cause)}: no se pudo comprobar la última configuración habitual. No se creó una sesión. ${readError(cause)}`);
     } finally { operationRef.current = false; setBusy(false); }
   };
+  useEffect(() => {
+    if (!openSessionRequest?.create || !openSessionRequest.contextId || contextsLoading) return;
+    const target = openSessionRequest.contextId;
+    const key = `${target}:new`;
+    if (openedCalendarRequestRef.current === key || !contexts.some((row) => row.id === target)) return;
+    if (contextId !== target) { changeContext(target); return; }
+    if (!canWriteContext || busy || boardDefaultsLoading || (BOARD_V11_ENABLED && boardDefaultsContextId !== target)) return;
+    openedCalendarRequestRef.current = key;
+    void startNew();
+  }, [openSessionRequest, contextId, contexts, contextsLoading, canWriteContext, busy, boardDefaultsLoading, boardDefaultsContextId]);
   const updateEditor = (update) => {
     setValidationIssues([]);
     setEditor((current) => {
@@ -2002,7 +2015,7 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
             <label className="block w-full max-w-md text-xs font-semibold text-slate-300">
               Equipo y temporada
               <select className={`${input} mt-1`} value={contextId}
-                onChange={(event) => changeContext(event.target.value)} disabled={busy || exportBusy}>
+                onChange={(event) => changeContext(event.target.value)} disabled={busy || exportBusy || Boolean(fixedContextId)}>
                 {contexts.map((row) => <option key={row.id} value={row.id}>
                   {row.team_name} · {row.label}{row.status === 'closed' ? ' · Cerrada' : ''}
                 </option>)}

@@ -169,7 +169,7 @@ import {
   getMatchCalendarEventPriority,
   getMatchCalendarGoalVideoUrl,
 } from './utils/matchCalendarCard';
-import { buildRecentActivity, formatRecentActivityTime } from './utils/recentActivity';
+import HomeOperations from './components/home/HomeOperations.jsx';
 import {
   buildOfficialPlayerTotals,
   compareHabitualPlayerEvidence,
@@ -5453,7 +5453,6 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
   const [isUploadingTeamCrest, setIsUploadingTeamCrest] = useState(false);
   const [homeLoading, setHomeLoading] = useState(false);
   const [homeError, setHomeError] = useState('');
-  const [homeRecentActivity, setHomeRecentActivity] = useState([]);
   const [homeActivityRefreshVersion, setHomeActivityRefreshVersion] = useState(0);
   const [homePhrase, setHomePhrase] = useState(defaultHomePhrase);
   const [homePhraseDraft, setHomePhraseDraft] = useState(defaultHomePhrase);
@@ -6721,7 +6720,6 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
     if (!shouldApply()) return null;
     setHomeLoading(true);
     setHomeError('');
-    const recentActivitySince = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
 
     try {
       const [
@@ -6733,12 +6731,6 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
         quickEventsResponse,
         systemEventsResponse,
         postEventsResponse,
-        trainingSessionsResponse,
-        wellnessResponse,
-        rpeResponse,
-        rivalPlayersResponse,
-        globalPlayersResponse,
-        rivalMembershipsResponse,
       ] = await Promise.all([
         reusePrincipalData
           ? Promise.resolve({ data: matches, error: null })
@@ -6754,12 +6746,6 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
         supabase.from("match_quick_events").select("*"),
         supabase.from("partido_eventos_sistema").select("*"),
         supabase.from("partido_eventos_post").select("*"),
-        supabase.from("training_sessions").select("*").gte("created_at", recentActivitySince).order("created_at", { ascending: false }),
-        supabase.from("wellness_entries").select("*").gte("created_at", recentActivitySince).order("created_at", { ascending: false }),
-        supabase.from("rpe_entries").select("*").gte("created_at", recentActivitySince).order("created_at", { ascending: false }),
-        supabase.from("jugadores_rivales").select("*").order("created_at", { ascending: false }),
-        supabase.from("players_database").select("*").order("name", { ascending: true }),
-        supabase.from("player_team_memberships").select("*").order("created_at", { ascending: false }),
       ]);
       if (!shouldApply()) return null;
       const failed = [partidosResponse, jugadoresResponse, equiposResponse, statsResponse, goalsResponse].find((response) => response.error);
@@ -6767,17 +6753,6 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
       if (quickEventsResponse.error) {
         console.warn('No se pudieron cargar eventos rápidos para Inicio; se continúa sin avisos:', quickEventsResponse.error);
       }
-      [
-        ['training_sessions', trainingSessionsResponse],
-        ['wellness_entries', wellnessResponse],
-        ['rpe_entries', rpeResponse],
-        ['jugadores_rivales', rivalPlayersResponse],
-        ['players_database', globalPlayersResponse],
-        ['player_team_memberships', rivalMembershipsResponse],
-      ].forEach(([source, response]) => {
-        if (response.error) console.warn(`[HOME_RECENT_ACTIVITY] No se pudo consultar ${source}:`, response.error);
-      });
-
       const nextPlayers = jugadoresResponse.data || [];
       const statsByMatch = (statsResponse.data || []).reduce((acc, row) => {
         const current = acc[row.partido_id] || {};
@@ -6828,22 +6803,9 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
       const baseTeams = reusePrincipalData
         ? equiposResponse.data || []
         : (equiposResponse.data || []).map((team) => rivalDbToTeam(team));
-      const nextRecentActivity = buildRecentActivity({
-        matches: partidosResponse.data || [],
-        players: jugadoresResponse.data || [],
-        teams: equiposResponse.data || [],
-        trainingSessions: trainingSessionsResponse.error ? [] : trainingSessionsResponse.data || [],
-        wellnessEntries: wellnessResponse.error ? [] : wellnessResponse.data || [],
-        rpeEntries: rpeResponse.error ? [] : rpeResponse.data || [],
-        rivalPlayers: rivalPlayersResponse.error ? [] : rivalPlayersResponse.data || [],
-        globalPlayers: globalPlayersResponse.error ? [] : globalPlayersResponse.data || [],
-        rivalMemberships: rivalMembershipsResponse.error ? [] : rivalMembershipsResponse.data || [],
-      });
-
       // Plantilla owns roster state. A delayed Home refresh must not overwrite
       // a more recent CTS read or a just-confirmed player creation.
       setMatches(nextMatches);
-      setHomeRecentActivity(nextRecentActivity);
       setTeams((currentTeams) =>
         baseTeams.map((team) => {
           const currentTeam = currentTeams.find((item) => item.id === team.id);
@@ -6862,7 +6824,6 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
       if (!shouldApply()) return null;
       console.error('Error cargando Inicio desde Supabase:', dashboardError);
       setHomeError(dashboardError.message || 'No se pudo cargar el dashboard de Inicio.');
-      setHomeRecentActivity([]);
       return null;
     } finally {
       if (shouldApply()) setHomeLoading(false);
@@ -7560,7 +7521,6 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
     setGlobalPlayers([]);
     setGlobalPlayersAvailable(true);
     setCompetitions(buildDefaultCompetitionCatalog());
-    setHomeRecentActivity([]);
     setHomePhrase(defaultHomePhrase);
     setHomePhraseDraft(defaultHomePhrase);
     setOwnClubStadium('');
@@ -23884,70 +23844,25 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
     return { total: scopedMatches.length, finished: finished.length, wins, goalsFor, goalsAgainst, cleanSheets, recent };
   }, [matches, matchFilter]);
 
+  const homeContext = rosterAccess.context;
+  const homeCanWrite = rosterAccess.canWrite && homeContext?.seasonStatus === 'open';
+  const homeClubName = homeContext?.clubName || OWN_CLUB_IDENTITY.name;
+  const homeClubCrest = homeClubName.toLowerCase() === OWN_CLUB_IDENTITY.name.toLowerCase() ? clubCrest : '';
   const homeDashboard = useMemo(() => {
-    const scopedMatches = filterMatchesByCompetitionCatalog(matches, getCompetitionFilterKey(matchFilter));
-    const sortedMatches = [...scopedMatches].sort((a, b) => {
-      const dateCompare = String(a.date || '').localeCompare(String(b.date || ''));
-      if (dateCompare !== 0) return dateCompare;
-      return String(a.time || '').localeCompare(String(b.time || ''));
-    });
-    const hasPlayedData = (match) => getMatchStatus(match) === 'played';
-    const finished = sortedMatches.filter(hasPlayedData);
-    const nextMatch =
-      sortedMatches.find((match) => getMatchStatus(match) === 'scheduled') ||
-      null;
-    const lastMatch = finished[finished.length - 1] || null;
-    const balance = summarizeGroupMatches(finished);
-    const recent = finished.map((match) => {
-      const score = getMatchScoreData(match);
-      const outcome = getMatchOutcome(match);
-      if (!score.hasScore || !outcome) return null;
-      return {
-        id: match.id,
-        label: outcome === 'win' ? 'V' : outcome === 'loss' ? 'D' : 'E',
-        match,
-        score,
-      };
-    }).filter(Boolean).slice(-5);
-    const weeklyMatches = finished.slice(-5);
-    const weeklyStats = weeklyMatches.reduce(
-      (acc, match) => {
-        Object.values(match.statsPlayerData || {}).forEach((stats) => {
-          acc.injured += stats.injured ? 1 : 0;
-          acc.yellow += Number(stats.yellowCount ?? (stats.yellow ? 1 : 0)) || 0;
-          acc.red += stats.red ? 1 : 0;
-        });
-        return acc;
-      },
-      { injured: 0, yellow: 0, red: 0 }
-    );
-    const recentPoints = recent.reduce((sum, result) => sum + (result.label === 'V' ? 3 : result.label === 'E' ? 1 : 0), 0);
-    const tendency =
-      recent.length < 2
-        ? 'Sin muestra'
-        : recentPoints >= recent.length * 2
-          ? 'Positiva'
-          : recentPoints >= recent.length
-            ? 'Estable'
-            : 'A corregir';
-    const nextOpponentTeam = nextMatch ? findTeamByDisplayName(teams, nextMatch.opponent) : null;
-
+    const scopedMatches = homeContext?.id ? matches.filter((match) => match.clubTeamSeasonId === homeContext.id) : [];
+    const nextMatch = homeContext?.seasonStatus === 'open' && [...scopedMatches].sort((a, b) =>
+      a.date.localeCompare(b.date) || String(a.time || '').localeCompare(String(b.time || '')))
+      .find((match) => getMatchStatus(match) === 'scheduled') || null;
+    const finished = scopedMatches.filter((match) => getMatchStatus(match) === 'played' && getMatchScoreData(match).hasScore);
     return {
-      scopedMatches,
-      nextMatch,
-      nextOpponentTeam,
-      lastMatch,
-      activity: homeRecentActivity,
-      balance,
-      leagueResults: calculateLeagueResults(matches),
-      recent,
-      weeklyStats,
-      tendency,
+      scopedMatches, nextMatch,
+      nextOpponentTeam: nextMatch && findTeamByDisplayName(teams, nextMatch.opponent),
+      balance: summarizeGroupMatches(finished),
+      leagueResults: calculateLeagueResults(scopedMatches),
       playerCount: players.length,
-      sub23Count: players.filter((player) => calculateAge(player.dob) < 23).length,
       rivalCount: teams.filter((team) => !team.isOwnClub).length,
     };
-  }, [homeRecentActivity, matches, players, teams, matchFilter]);
+  }, [homeContext?.id, homeContext?.seasonStatus, matches, players, teams]);
 
   const openForm = (player = null) => {
     const rosterSnapshot = rosterSnapshotRef.current;
@@ -25267,13 +25182,13 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
     return errors;
   };
 
-  const openMatchForm = (match = null, section = 'PRE') => {
+  const openMatchForm = (match = null, section = 'PRE', requestedContextId = '') => {
     matchCreationIdRef.current = null;
     setMatchSubmitError('');
     setMatchSubmitSuccess('');
     setMatchFieldErrors({});
     setMatchStadiumManuallyEdited(Boolean(match?.stadium));
-    setMatchCreateCtsId(match ? '' : (selectedCtsId || calendarCtsId));
+    setMatchCreateCtsId(match ? '' : (requestedContextId || selectedCtsId || calendarCtsId));
     if (match) {
       setEditingMatchId(match.id);
       setMatchFormState({ ...normalizeMatch(match), time: calendarTime(match.time) });
@@ -30637,44 +30552,21 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
 
         {activeTab === 'Inicio' ? (
           <main className="space-y-3 pb-8 sm:space-y-4">
-            <SeasonMemoryPanel key={`${session?.user?.id || ''}:${identity?.membership?.club_id || ''}`}
-              client={supabase} identity={identity} sessionUserId={session?.user?.id || ''}
-              leagueLogoUrl={competitions.find((competition) => competition.key === 'league')?.logoUrl || ''} />
-            {import.meta.env.DEV ? (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-[#0b1220] px-4 py-3">
-                <div>
-                  <p className="text-xs font-black uppercase tracking-[0.14em] text-slate-300">Memoria de Temporada · Prototipo</p>
-                  <p className="text-xs text-slate-400">Tres páginas con datos ficticios, generadas en tu navegador.</p>
-                </div>
-                <button type="button" className="rounded-xl border border-caudal-electric/40 bg-caudal-electric/10 px-4 py-2 text-xs font-bold text-caudal-electric transition hover:bg-caudal-electric/20"
-                  onClick={async () => {
-                    setSeasonMemoryDemoError('');
-                    try {
-                      const { downloadSeasonMemoryDemo } = await import('./seasonMemory/downloadDemo.js');
-                      await downloadSeasonMemoryDemo();
-                    } catch (error) {
-                      setSeasonMemoryDemoError(error?.message || 'No se pudo generar la vista previa.');
-                    }
-                  }}
-                >Vista previa PDF · Demo</button>
-                {seasonMemoryDemoError ? <p role="alert" className="w-full text-xs text-red-200">{seasonMemoryDemoError}</p> : null}
-              </div>
-            ) : null}
             <section className="relative overflow-hidden rounded-[1.35rem] border border-white/10 bg-[#0b1220] shadow-[0_16px_48px_rgba(0,0,0,0.24)]">
               <div className="absolute inset-0 bg-[radial-gradient(circle_at_18%_16%,rgba(212,0,0,0.10),transparent_32%),linear-gradient(135deg,rgba(255,255,255,0.045),transparent_46%)]" />
               <div className="home-identity-grid relative grid gap-4 p-3.5 sm:p-4">
-                <TeamLogo className="mx-auto sm:mx-0" src={clubCrest} alt={`Escudo de ${OWN_CLUB_IDENTITY.shortName}`} teamName={OWN_CLUB_IDENTITY.shortName} size="lg" />
+                <TeamLogo className="mx-auto sm:mx-0" src={homeClubCrest} alt={`Escudo de ${homeClubName}`} teamName={homeClubName} size="lg" />
                 <div className="text-center sm:text-left">
                   <div className="flex items-center justify-center gap-1.5 sm:justify-start">
                     <img src="/branding/nexo-symbol-dark.png" alt="" className="h-6 w-6 object-contain" />
                     <p className="text-[10px] font-black uppercase tracking-[0.22em] text-red-200/80">NEXO CLUB · Cuerpo técnico</p>
                   </div>
                   <div className="mt-1 flex flex-wrap items-baseline justify-center gap-x-2 gap-y-0.5 sm:justify-start">
-                    <h2 className="text-xl font-black text-white sm:text-3xl">{OWN_CLUB_IDENTITY.name}</h2>
-                    {ownClubCategory ? <span className="text-xs font-black uppercase tracking-[0.16em] text-red-200 sm:text-sm">{ownClubCategory}</span> : null}
+                    <h2 className="text-xl font-black text-white sm:text-3xl">{homeClubName}</h2>
+                    {(homeContext?.teamName || ownClubCategory) ? <span className="text-xs font-black uppercase tracking-[0.16em] text-red-200 sm:text-sm">{homeContext?.teamName || ownClubCategory}</span> : null}
                   </div>
                   <div className="mt-2 max-w-3xl">
-                    {isEditingHomePhrase ? (
+                    {isEditingHomePhrase && homeCanWrite ? (
                       <div className="space-y-2">
                         <textarea
                           value={homePhraseDraft}
@@ -30708,7 +30600,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
                     ) : (
                       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
                         <p className="text-sm font-medium leading-relaxed text-slate-300">{homePhrase}</p>
-                        <button
+                        {homeCanWrite && <button
                           type="button"
                           onClick={() => {
                             setHomePhraseDraft(homePhrase);
@@ -30718,13 +30610,13 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
                           className="mx-auto inline-flex shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.06] px-3 py-1.5 text-xs font-semibold text-slate-100 transition hover:bg-white/10 sm:mx-0"
                         >
                           Editar
-                        </button>
+                        </button>}
                       </div>
                     )}
                     {homePhraseStatus ? <p className="mt-2 text-xs text-slate-300">{homePhraseStatus}</p> : null}
                   </div>
                 </div>
-                <div className="grid grid-cols-3 gap-2 rounded-[1.15rem] border border-white/10 bg-black/20 p-2 text-center">
+                <div className={`grid ${homeDashboard.balance.played ? 'grid-cols-3' : 'grid-cols-2'} gap-2 rounded-[1.15rem] border border-white/10 bg-black/20 p-2 text-center`}>
                   <div>
                     <p className="text-lg font-black text-white">{homeDashboard.playerCount}</p>
                     <p className="text-[9px] uppercase tracking-[0.14em] text-slate-500">Plantilla</p>
@@ -30733,10 +30625,10 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
                     <p className="text-lg font-black text-white">{homeDashboard.rivalCount}</p>
                     <p className="text-[9px] uppercase tracking-[0.14em] text-slate-500">Rivales</p>
                   </div>
-                  <div>
+                  {homeDashboard.balance.played > 0 && <div>
                     <p className="text-lg font-black text-white">{homeDashboard.balance.pointsPerGame}</p>
                     <p className="text-[9px] uppercase tracking-[0.14em] text-slate-500">Pts/part</p>
-                  </div>
+                  </div>}
                 </div>
               </div>
             </section>
@@ -30751,95 +30643,33 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
                 {homeError}
               </div>
             ) : null}
-            <section className="home-primary-grid grid gap-4">
-              <div className="relative overflow-hidden rounded-[1.55rem] border border-caudal-electric/20 bg-[#091428]/95 p-5 shadow-[0_20px_58px_rgba(0,0,0,0.24)] transition duration-200 hover:-translate-y-0.5 hover:border-caudal-electric/35 hover:shadow-[0_26px_70px_rgba(0,0,0,0.30)] sm:p-6">
-                <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_18%_12%,rgba(79,140,255,0.18),transparent_32%),linear-gradient(135deg,rgba(255,255,255,0.05),transparent_48%)]" />
-                <div className="home-next-match-grid relative grid gap-6">
-                  <TeamLogo src={homeDashboard.nextMatch?.opponentCrest || homeDashboard.nextOpponentTeam?.crest} alt={homeDashboard.nextMatch?.opponent || 'Escudo rival'} teamName={homeDashboard.nextMatch?.opponent || homeDashboard.nextOpponentTeam?.name || 'Rival'} size="2xl" />
-                  <div className="min-w-0">
-                    <p className="text-[10px] font-black uppercase tracking-[0.22em] text-caudal-electric/85">Partido en preparación</p>
-                    <h3 className="mt-2 truncate text-3xl font-black text-white sm:text-5xl">{homeDashboard.nextMatch?.opponent || 'No hay ningún partido próximo programado.'}</h3>
-                    {homeDashboard.nextMatch ? (
-                      <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm font-bold text-slate-200">
-                        <span>{matchDisplayDate(homeDashboard.nextMatch.date)}</span>
-                        <span>{homeDashboard.nextMatch.time || 'Hora pendiente'}</span>
-                        <span>{homeDashboard.nextMatch.isHome ? 'Local' : 'Visitante'}</span>
-                        <span>{homeDashboard.nextMatch.stadium || homeDashboard.nextOpponentTeam?.stadium || 'Estadio pendiente'}</span>
-                        {homeDashboard.nextMatch ? <span>{getCompetitionFromCatalog(homeDashboard.nextMatch).label}{homeDashboard.nextMatch.round ? ` · ${homeDashboard.nextMatch.round}` : ''}</span> : null}
-                      </div>
-                    ) : (
-                      <p className="mt-4 max-w-2xl text-sm font-semibold leading-6 text-slate-400">Crea o programa el siguiente partido desde la pestaña Partidos.</p>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (homeDashboard.nextMatch) openMatchPage(homeDashboard.nextMatch, 'PRE');
-                      setActiveTab('Partidos');
-                    }}
-                    className="w-full rounded-2xl bg-caudal-electric px-6 py-4 text-sm font-black uppercase tracking-[0.14em] text-slate-950 transition duration-200 hover:-translate-y-0.5 hover:bg-white hover:shadow-[0_18px_40px_rgba(79,140,255,0.20)] active:translate-y-0 lg:w-auto"
-                  >
-                    {homeDashboard.nextMatch ? 'Abrir PRE' : 'Ir a Partidos'}
-                  </button>
+            <HomeOperations client={supabase} context={homeContext} userId={session?.user?.id}
+              matches={homeDashboard.scopedMatches}
+              onSessions={() => goToTab('Sesiones', () => setCalendarSessionTarget(homeContext ? { contextId: homeContext.id } : null))}
+              onSession={homeContext ? (id) => goToTab('Sesiones', () => setCalendarSessionTarget({ id, contextId: homeContext.id })) : null}
+              onCalendar={() => goToTab('Calendario')} onMicrocycles={() => goToTab('Microciclos')}
+              onCreateSession={homeCanWrite ? () => goToTab('Sesiones', () => setCalendarSessionTarget({ create: true, contextId: homeContext.id })) : null}
+              onCreateMatch={homeCanWrite ? () => goToTab('Partidos', () => openMatchForm(null, 'PRE', homeContext.id)) : null}
+              onMatch={(match) => goToTab('Partidos', () => openMatchPage(match, getMatchStatus(match) === 'played' ? 'POST' : 'PRE'))}
+              onTasks={() => goToTab('Tareas')}
+              matchCard={homeDashboard.nextMatch && <section className="flex flex-wrap items-center gap-4 rounded-[1.35rem] border border-caudal-electric/25 bg-[#091428] p-4 sm:p-5">
+                <TeamLogo src={homeDashboard.nextMatch.opponentCrest || homeDashboard.nextOpponentTeam?.crest} alt="Escudo rival" teamName={homeDashboard.nextMatch.opponent} size="lg" />
+                <div className="min-w-0 flex-1 basis-40">
+                  <p className="text-xs font-bold uppercase tracking-wider text-caudal-electric">Partido en preparación</p>
+                  <h3 className="mt-1 break-words text-2xl font-black text-white">{homeDashboard.nextMatch.opponent || 'Rival pendiente'}</h3>
+                  <p className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-sm text-slate-300">
+                    <span>{matchDisplayDate(homeDashboard.nextMatch.date)}</span>
+                    {homeDashboard.nextMatch.time && <span>{homeDashboard.nextMatch.time}</span>}
+                    {homeDashboard.nextMatch.isHome != null && <span>{homeDashboard.nextMatch.isHome ? 'Local' : 'Visitante'}</span>}
+                    <span>{getCompetitionFromCatalog(homeDashboard.nextMatch).label}</span>
+                  </p>
                 </div>
-              </div>
-
-              <LeagueResultsDistribution
-                compact
-                results={homeDashboard.leagueResults}
-                onViewStats={() => setActiveTab('Análisis Grupal')}
-              />
-            </section>
-
-            <section className="rounded-[1.35rem] border border-white/10 bg-[#0b1424]/92 p-4 shadow-[0_16px_42px_rgba(0,0,0,0.18)]">
-              <h3 className="text-sm font-black uppercase tracking-[0.18em] text-white">Actividad reciente</h3>
-              <div className="mt-3 grid gap-2 md:grid-cols-2 xl:grid-cols-4">
-                {safeArray(homeDashboard.activity).length ? safeArray(homeDashboard.activity).map((item) => {
-                  const tooltipId = `recent-activity-summary-${item.moduleKey}`;
-                  const relativeTime = formatRecentActivityTime(item.latestTimestamp);
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => goToTab(item.tab)}
-                      aria-describedby={tooltipId}
-                      aria-label={`Abrir ${item.moduleLabel}. ${item.latestEventType}: ${item.latestEntityLabel}. ${relativeTime}. ${item.summaryPeriodLabel}: ${item.summary}`}
-                      className="group relative flex h-full min-h-[10.5rem] min-w-0 flex-col rounded-2xl border border-white/10 bg-white/[0.04] px-3 py-3 text-left text-sm transition hover:border-caudal-electric/25 hover:bg-white/[0.07] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-caudal-electric focus-visible:ring-offset-2 focus-visible:ring-offset-[#0b1424]"
-                    >
-                      <p className="text-[9px] font-black uppercase tracking-[0.18em] text-caudal-electric/80">
-                        {item.moduleLabel}
-                      </p>
-                      <p className="mt-2 truncate text-sm font-black text-white transition group-hover:text-caudal-electric">
-                        {item.latestEventType}
-                      </p>
-                      <p className="mt-1 truncate text-xs font-bold text-slate-200">
-                        {item.latestEntityLabel}
-                      </p>
-                      <p className="mt-1 truncate text-[10px] font-semibold text-slate-500">
-                        {item.latestContextLabel ? `${item.latestContextLabel} · ` : ''}{relativeTime}
-                      </p>
-                      <div className="mt-auto border-t border-white/[0.07] pt-2.5">
-                        <p className="text-[8px] font-black uppercase tracking-[0.14em] text-slate-600">
-                          {item.summaryPeriodLabel}
-                        </p>
-                        <p className="mt-0.5 break-words text-[10px] font-semibold leading-4 text-slate-400 sm:line-clamp-1">
-                          {item.summary}
-                        </p>
-                      </div>
-                      <span
-                        id={tooltipId}
-                        role="tooltip"
-                        className="pointer-events-none absolute bottom-3 left-3 right-3 z-20 hidden translate-y-2 rounded-xl border border-white/10 bg-slate-950/98 px-3 py-2 text-[10px] font-semibold leading-4 text-slate-200 opacity-0 shadow-2xl transition sm:block group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100"
-                      >
-                        {item.summaryPeriodLabel}: {item.summary}
-                      </span>
-                    </button>
-                  );
-                }) : <p className="rounded-2xl border border-white/10 bg-white/[0.035] px-3 py-3 text-sm text-slate-400 md:col-span-2 xl:col-span-4">Todavía no hay actividad reciente.</p>}
-              </div>
-            </section>
-
-            <section className="home-quick-links grid gap-3">
+                <button type="button" className="rounded-xl bg-caudal-electric px-4 py-2.5 text-sm font-black text-slate-950 hover:bg-white"
+                  onClick={() => goToTab('Partidos', () => openMatchPage(homeDashboard.nextMatch, 'PRE'))}>{homeCanWrite ? 'Abrir PRE' : 'Consultar PRE'}</button>
+              </section>}
+              leagueCard={homeDashboard.leagueResults.played > 0 && <LeagueResultsDistribution compact results={homeDashboard.leagueResults}
+                onViewStats={() => goToTab('Análisis Grupal')} />}
+              quickLinks={<section className="home-quick-links grid gap-2">
               {[
                 {
                   tab: 'Plantilla',
@@ -30848,7 +30678,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
                   accent: 'bg-white/[0.045]',
                   iconColor: 'text-red-100',
                   icon: (
-                    <svg viewBox="0 0 24 24" aria-hidden="true" className="h-8 w-8">
+                    <svg viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5">
                       <path d="M8 10.5a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z" fill="none" stroke="currentColor" strokeWidth="1.8" />
                       <path d="M16.5 11a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z" fill="none" stroke="currentColor" strokeWidth="1.8" />
                       <path d="M3.5 19.5c.55-3.35 2.05-5.25 4.5-5.25s3.95 1.9 4.5 5.25" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="1.8" />
@@ -30863,7 +30693,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
                   accent: 'bg-white/[0.045]',
                   iconColor: 'text-slate-100',
                   icon: (
-                    <svg viewBox="0 0 24 24" aria-hidden="true" className="h-8 w-8">
+                    <svg viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5">
                       <path d="M12 3.5 19 6v5.2c0 4.15-2.55 7.35-7 9.3-4.45-1.95-7-5.15-7-9.3V6l7-2.5Z" fill="none" stroke="currentColor" strokeLinejoin="round" strokeWidth="1.8" />
                       <path d="M8.5 12h7M12 8.5v7" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="1.8" />
                     </svg>
@@ -30872,11 +30702,11 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
                 {
                   tab: 'Partidos',
                   title: 'Partidos',
-                  copy: homeDashboard.nextMatch ? 'Preparar siguiente' : 'Crear calendario',
+                  copy: homeDashboard.nextMatch ? 'Preparar siguiente' : 'Calendario de partidos',
                   accent: 'bg-white/[0.045]',
                   iconColor: 'text-slate-100',
                   icon: (
-                    <svg viewBox="0 0 24 24" aria-hidden="true" className="h-8 w-8">
+                    <svg viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5">
                       <path d="M7 4v3M17 4v3M5 8h14" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="1.8" />
                       <path d="M6.5 5.5h11A2.5 2.5 0 0 1 20 8v9.5a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5V8a2.5 2.5 0 0 1 2.5-2.5Z" fill="none" stroke="currentColor" strokeWidth="1.8" />
                       <path d="M8 13h3M8 16h7" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="1.8" />
@@ -30890,7 +30720,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
                   accent: 'bg-white/[0.045]',
                   iconColor: 'text-slate-100',
                   icon: (
-                    <svg viewBox="0 0 24 24" aria-hidden="true" className="h-8 w-8">
+                    <svg viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5">
                       <path d="M5.5 5.5h13v13h-13z" fill="none" stroke="currentColor" strokeWidth="1.8" />
                       <path d="M8.5 8.5h7M8.5 12h7M8.5 15.5h4" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="1.8" />
                       <path d="m17.5 4.5 2 2M4.5 17.5l2 2" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="1.8" />
@@ -30904,7 +30734,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
                   accent: 'bg-white/[0.045]',
                   iconColor: 'text-slate-100',
                   icon: (
-                    <svg viewBox="0 0 24 24" aria-hidden="true" className="h-8 w-8">
+                    <svg viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5">
                       <path d="M4 13h4l2-6 4 12 2-6h4" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" />
                       <path d="M5 20h14" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="1.8" />
                     </svg>
@@ -30917,7 +30747,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
                   accent: 'bg-white/[0.045]',
                   iconColor: 'text-slate-100',
                   icon: (
-                    <svg viewBox="0 0 24 24" aria-hidden="true" className="h-8 w-8">
+                    <svg viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5">
                       <path d="M5 19V5M5 19h15" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="1.8" />
                       <path d="M8.5 15.5v-4M12.5 15.5v-7M16.5 15.5v-10" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="1.8" />
                       <path d="m8 8.5 3.5 2 5-5" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" />
@@ -30929,75 +30759,44 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
                   key={item.tab}
                   type="button"
                   onClick={() => goToTab(item.tab)}
-                  className={`group rounded-[1.35rem] border p-4 text-left transition duration-200 hover:-translate-y-0.5 active:translate-y-0 ${
+                  className={`group rounded-[1.35rem] border px-3 py-2.5 text-left transition duration-200 hover:-translate-y-0.5 active:translate-y-0 ${
                     item.tab === 'Partidos'
-                      ? 'min-h-32 border-caudal-electric/28 bg-caudal-electric/[0.09] shadow-[0_18px_46px_rgba(79,140,255,0.14)] hover:border-caudal-electric/55 hover:bg-caudal-electric/[0.13] hover:shadow-[0_24px_58px_rgba(79,140,255,0.18)]'
-                      : `min-h-28 border-white/10 ${item.accent} shadow-[0_12px_35px_rgba(0,0,0,0.16)] hover:border-white/20 hover:bg-white/[0.07]`
+                      ? 'border-caudal-electric/28 bg-caudal-electric/[0.09] shadow-[0_18px_46px_rgba(79,140,255,0.14)] hover:border-caudal-electric/55 hover:bg-caudal-electric/[0.13] hover:shadow-[0_24px_58px_rgba(79,140,255,0.18)]'
+                      : `border-white/10 ${item.accent} shadow-[0_12px_35px_rgba(0,0,0,0.16)] hover:border-white/20 hover:bg-white/[0.07]`
                   }`}
                 >
                   <span className={`inline-flex ${item.tab === 'Partidos' ? 'text-caudal-electric' : item.iconColor} opacity-90 transition duration-200 group-hover:text-white group-hover:opacity-100`}>
                     {item.icon}
                   </span>
-                  <p className={`${item.tab === 'Partidos' ? 'mt-5 text-xl' : 'mt-4 text-base'} font-black text-white`}>{item.title}</p>
+                  <p className={`mt-1 text-sm font-black text-white`}>{item.title}</p>
                   <p className="mt-1 text-sm text-slate-400">{item.copy}</p>
                 </button>
               ))}
-            </section>
-
-            <section className="home-secondary-grid grid gap-4">
-              <div className="rounded-[1.35rem] border border-white/10 bg-white/[0.045] p-4 shadow-[0_16px_42px_rgba(0,0,0,0.18)]">
-                <div className="flex items-center justify-between gap-3">
-                  <div>
-                    <h3 className="text-sm font-black uppercase tracking-[0.18em] text-white">Últimos resultados</h3>
-                    <p className="mt-1 text-xs text-slate-500">Últimos 5 partidos finalizados</p>
-                  </div>
-                  <span className="rounded-xl border border-white/10 bg-white/[0.06] px-2.5 py-1 text-xs font-black text-slate-300">{homeDashboard.tendency}</span>
+            </section>}
+            />
+            <SeasonMemoryPanel key={`${session?.user?.id || ''}:${identity?.membership?.club_id || ''}`}
+              client={supabase} identity={identity} sessionUserId={session?.user?.id || ''}
+              leagueLogoUrl={competitions.find((competition) => competition.key === 'league')?.logoUrl || ''} />
+            {import.meta.env.DEV ? (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-[#0b1220] px-4 py-3">
+                <div>
+                  <p className="text-xs font-black uppercase tracking-[0.14em] text-slate-300">Memoria de Temporada · Prototipo</p>
+                  <p className="text-xs text-slate-400">Tres páginas con datos ficticios, generadas en tu navegador.</p>
                 </div>
-                <div className="mt-4 grid gap-2">
-                  {homeDashboard.recent.length ? [...homeDashboard.recent].reverse().map((result) => {
-                    const scoreLabel = `${result.score.caudalGoals}-${result.score.rivalGoals}`;
-                    return (
-                      <div key={`${result.id}-${result.label}`} className="grid grid-cols-[auto_1fr_auto] items-center gap-3 rounded-2xl border border-white/10 bg-black/15 px-3 py-2.5 transition hover:-translate-y-0.5 hover:bg-white/[0.06]">
-                        <span className={`flex h-8 w-8 items-center justify-center rounded-xl text-xs font-black ${
-                          result.label === 'V' ? 'bg-emerald-300 text-slate-950' : result.label === 'D' ? 'bg-red-300 text-slate-950' : 'bg-amber-200 text-slate-950'
-                        }`}>{result.label}</span>
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-black text-white">{scoreLabel} {result.match.opponent}</p>
-                          <p className="text-xs text-slate-500">{matchDisplayDate(result.match.date)}</p>
-                        </div>
-                        <span className="text-xs font-bold uppercase text-slate-500">{result.match.isHome ? 'Local' : 'Visit.'}</span>
-                      </div>
-                    );
-                  }) : <p className="rounded-2xl border border-white/10 bg-white/[0.035] px-3 py-3 text-sm text-slate-400">Sin partidos finalizados.</p>}
-                </div>
+                <button type="button" className="rounded-xl border border-caudal-electric/40 bg-caudal-electric/10 px-4 py-2 text-xs font-bold text-caudal-electric transition hover:bg-caudal-electric/20"
+                  onClick={async () => {
+                    setSeasonMemoryDemoError('');
+                    try {
+                      const { downloadSeasonMemoryDemo } = await import('./seasonMemory/downloadDemo.js');
+                      await downloadSeasonMemoryDemo();
+                    } catch (error) {
+                      setSeasonMemoryDemoError(error?.message || 'No se pudo generar la vista previa.');
+                    }
+                  }}
+                >Vista previa PDF · Demo</button>
+                {seasonMemoryDemoError ? <p role="alert" className="w-full text-xs text-red-200">{seasonMemoryDemoError}</p> : null}
               </div>
-
-              <div className="rounded-[1.35rem] border border-white/10 bg-[#0b1424]/92 p-4 shadow-[0_16px_42px_rgba(0,0,0,0.18)]">
-                <h3 className="text-sm font-black uppercase tracking-[0.18em] text-white">Último partido</h3>
-                {homeDashboard.lastMatch ? (
-                  <div className="mt-4">
-                    <p className="truncate text-2xl font-black text-white">{homeDashboard.lastMatch.opponent}</p>
-                    <p className="mt-2 text-4xl font-black text-caudal-electric">{getMatchScore(homeDashboard.lastMatch) ? `${getMatchScore(homeDashboard.lastMatch).caudal}-${getMatchScore(homeDashboard.lastMatch).rival}` : 'Resultado pendiente'}</p>
-                    <div className="mt-3 space-y-1 text-sm text-slate-400">
-                      <p>{getCompetitionFromCatalog(homeDashboard.lastMatch).label || 'Competición'}</p>
-                      <p>{matchDisplayDate(homeDashboard.lastMatch.date)}</p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        openMatchPage(homeDashboard.lastMatch, 'POST');
-                        setActiveTab('Partidos');
-                      }}
-                      className="mt-4 w-full rounded-2xl border border-caudal-electric/25 bg-caudal-electric/10 px-4 py-3 text-sm font-black text-caudal-electric transition duration-200 hover:-translate-y-0.5 hover:bg-caudal-electric hover:text-slate-950"
-                    >
-                      Ver POST
-                    </button>
-                  </div>
-                ) : (
-                  <p className="mt-4 rounded-2xl border border-white/10 bg-white/[0.035] px-3 py-3 text-sm text-slate-400">Sin último partido guardado.</p>
-                )}
-              </div>
-            </section>
+            ) : null}
           </main>
         ) : null}
 
@@ -38460,7 +38259,7 @@ const CTS_NAV_TABS = [
   'Registro Delegado', 'Análisis Grupal', 'Mi historial',
   ...(LOCAL_VIDEO_LAB_ENABLED ? ['Videoanálisis'] : []),
 ];
-const CTS_READ_TABS = new Set(['Inicio', 'Plantilla', 'Partidos', 'Tareas',
+const CTS_READ_TABS = new Set(['Inicio', 'Plantilla', 'Partidos', 'Tareas', 'Sesiones',
   ...(LOCAL_VIDEO_LAB_ENABLED ? ['Videoanálisis'] : [])]);
 
 function CtsPlayerForm({ player, busy, error, onCancel, onSave }) {
@@ -38541,6 +38340,8 @@ function CtsWorkspace({ controlledSession, identity, selectedCtsId, availableCon
   onSelectContext, onChangeTeam, onControlledSignOut }) {
   const [activeTab, setActiveTab] = useState('Inicio');
   const [trainingTasksDirty, setTrainingTasksDirty] = useState(false);
+  const [plannedSessionsDirty, setPlannedSessionsDirty] = useState(false);
+  const [homeSessionRequest, setHomeSessionRequest] = useState(null);
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [revision, setRevision] = useState(0);
   const [snapshot, setSnapshot] = useState({ status: 'loading', context: null, players: [], matches: [], canWrite: false });
@@ -38585,10 +38386,16 @@ function CtsWorkspace({ controlledSession, identity, selectedCtsId, availableCon
   }, [selectedCtsId, revision]);
 
   const { context, players, matches } = snapshot;
-  const confirmTaskDeparture = () => !trainingTasksDirty ||
-    window.confirm('Hay cambios de la tarea o de su experiencia POST sin guardar. ¿Salir y descartarlos?');
+  const homeMatches = useMemo(() => matches.map(normalizeSupabasePartido), [matches]);
+  const leagueResults = useMemo(() => calculateLeagueResults(homeMatches), [homeMatches]);
+  const nextMatch = context?.seasonStatus === 'open' && [...homeMatches].sort((a, b) =>
+    a.date.localeCompare(b.date) || String(a.time || '').localeCompare(String(b.time || '')))
+    .find((match) => getMatchStatus(match) === 'scheduled');
+  const confirmEditorDeparture = () => (!trainingTasksDirty && !plannedSessionsDirty) ||
+    window.confirm('Hay cambios sin guardar. ¿Salir y descartarlos?');
   const selectTab = (name) => {
-    if (name !== activeTab && !confirmTaskDeparture()) return;
+    if (name !== activeTab && !confirmEditorDeparture()) return;
+    if (name !== 'Sesiones') setHomeSessionRequest(null);
     setActiveTab(name); setMobileMoreOpen(false); setEditing(null); setMutationError('');
   };
   const openEditor = (type, row = null) => {
@@ -38660,7 +38467,7 @@ function CtsWorkspace({ controlledSession, identity, selectedCtsId, availableCon
         <div className="flex w-full flex-col gap-3 xl:w-auto xl:items-end">
           <div className="flex w-full flex-wrap items-center justify-end gap-3 rounded-2xl border border-white/10 bg-caudal-950/40 p-3">
             <span className="min-w-0 truncate text-sm font-semibold text-white">{controlledSession?.user?.email || ''}</span>
-            {onChangeTeam && <button type="button" onClick={() => { if (confirmTaskDeparture()) onChangeTeam(); }} className="min-h-11 rounded-2xl border border-white/15 px-4 py-2 text-sm font-semibold">Cambiar espacio</button>}
+            {onChangeTeam && <button type="button" onClick={() => { if (confirmEditorDeparture()) onChangeTeam(); }} className="min-h-11 rounded-2xl border border-white/15 px-4 py-2 text-sm font-semibold">Cambiar espacio</button>}
             <button type="button" onClick={onControlledSignOut} className="min-h-11 rounded-2xl bg-caudal-electric px-4 py-2 text-sm font-semibold text-slate-950">Cerrar sesión</button>
           </div>
           <DesktopSportsTabs tabs={CTS_NAV_TABS} activeTab={activeTab} onSelect={selectTab} />
@@ -38700,7 +38507,31 @@ function CtsWorkspace({ controlledSession, identity, selectedCtsId, availableCon
               <button type="button" onClick={() => selectTab('Plantilla')} className="rounded-[1.35rem] border border-white/10 bg-[#091428]/[0.92] p-6 text-left"><span className="text-sm text-slate-400">Plantilla</span><strong className="mt-2 block text-3xl">{players.length}</strong></button>
               <button type="button" onClick={() => selectTab('Partidos')} className="rounded-[1.35rem] border border-white/10 bg-[#091428]/[0.92] p-6 text-left"><span className="text-sm text-slate-400">Partidos</span><strong className="mt-2 block text-3xl">{matches.length}</strong></button>
             </div>
+            <HomeOperations client={supabase} context={context} userId={controlledSession?.user?.id} matches={homeMatches}
+              matchCard={nextMatch && <section className="flex flex-wrap items-center gap-3 rounded-[1.35rem] border border-caudal-electric/25 bg-[#091428] p-4">
+                <TeamLogo src={nextMatch.opponentCrest} teamName={nextMatch.opponent} alt="Escudo rival" size="lg" />
+                <div className="min-w-0 flex-1 basis-40"><p className="text-xs font-bold uppercase text-caudal-electric">Partido en preparación</p>
+                  <h3 className="break-words text-xl font-black">{nextMatch.opponent || 'Rival pendiente'}</h3>
+                  <p className="text-sm text-slate-300">{[matchDisplayDate(nextMatch.date), nextMatch.time, nextMatch.type,
+                    nextMatch.isHome == null ? '' : nextMatch.isHome ? 'Local' : 'Visitante'].filter(Boolean).join(' · ')}</p></div>
+                <button type="button" className="rounded-xl bg-caudal-electric px-3 py-2 text-sm font-bold text-slate-950" onClick={() => {
+                  selectTab('Partidos');
+                  if (snapshot.canWrite) openEditor('match', matches.find((match) => match.id === nextMatch.id));
+                }}>{snapshot.canWrite ? 'Abrir PRE' : 'Ver partidos'}</button>
+              </section>}
+              leagueCard={leagueResults.played > 0 && <LeagueResultsDistribution compact results={leagueResults} />}
+              onSession={(id) => { setHomeSessionRequest({ id, contextId: context.id }); selectTab('Sesiones'); }}
+              onSessions={() => selectTab('Sesiones')}
+              onCreateSession={snapshot.canWrite ? () => { setHomeSessionRequest({ create: true, contextId: context.id }); selectTab('Sesiones'); } : null}
+              onMatch={() => selectTab('Partidos')} onTasks={() => selectTab('Tareas')}
+              onCreateMatch={snapshot.canWrite && context.seasonStatus === 'open' ? () => { selectTab('Partidos'); openEditor('match'); } : null} />
           </div>}
+          {activeTab === 'Sesiones' && <PlannedSessionsErrorBoundary resetKey={context.id}>
+            <PlannedSessionsSection key={context.id} fixedContextId={context.id} readOnly={!snapshot.canWrite || context.seasonStatus !== 'open'} client={supabase}
+              membership={identity?.membership || identity?.memberships?.find((row) => row.club_id === context.clubId)}
+              userId={controlledSession?.user?.id || ''} onDirtyChange={setPlannedSessionsDirty}
+              openSessionRequest={homeSessionRequest} />
+          </PlannedSessionsErrorBoundary>}
           {activeTab === 'Plantilla' && <section>
             <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-2xl font-black">Plantilla</h2>
               {snapshot.canWrite && <button type="button" onClick={() => openEditor('player')} className="rounded-xl bg-caudal-electric px-4 py-2 text-sm font-bold text-slate-950">Añadir jugador</button>}</div>
