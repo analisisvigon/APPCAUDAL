@@ -36,7 +36,7 @@ export async function loadHomeOperations(client, context, now = new Date()) {
     realized(`realized_at,${realizedSession}`).gte('realized_at', since)
       .order('realized_at', { ascending: false }).limit(5).then(unwrap),
     realized(`session_id,${sessionRelation}!inner(id)`, { head: true, count: 'exact' }),
-    open ? sessions('mc_number').lte('session_date', today).not('mc_number', 'is', null)
+    open ? sessions('mc_number,session_date').lte('session_date', today).not('mc_number', 'is', null)
       .order('session_date', { ascending: false }).order('starts_at', { ascending: false, nullsFirst: false })
       .order('id').limit(1).then(unwrap) : [],
     open && clubId && teamId ? client.from('training_tasks').select('id,name,created_at,training_task_library_links!inner(team_id)')
@@ -46,7 +46,8 @@ export async function loadHomeOperations(client, context, now = new Date()) {
   ]);
   if (countReceipt.error) throw countReceipt.error;
   const next = nextRows[0];
-  const microcycle = anchor[0]?.mc_number ?? next?.mc_number ?? null;
+  const cycleAnchor = anchor[0] || (next?.mc_number != null ? next : null);
+  const microcycle = cycleAnchor?.mc_number ?? null;
   const [details, cycle] = await Promise.all([
     next ? Promise.all([
       client.from('planned_session_slots').select('duration_minutes').eq('session_id', next.id),
@@ -60,7 +61,7 @@ export async function loadHomeOperations(client, context, now = new Date()) {
     })) : null,
     microcycle == null ? null : loadRealizedCycle(realized, microcycle).catch(() => null),
   ]);
-  return { next: details, realizedCount: countReceipt.count, microcycle, cycle, tasksUnavailable: tasks.error,
+  return { next: details, realizedCount: countReceipt.count, microcycle, microcycleDate: cycleAnchor?.session_date, cycle, tasksUnavailable: tasks.error,
     events: [
       ...plannedRows.map((row) => sessionEvent(row, 'Sesión planificada', row.created_at)),
       ...completedRows.map((row) => sessionEvent(row[sessionRelation], 'Sesión realizada', row.realized_at)),

@@ -11,7 +11,48 @@ const iconPaths = {
   session: 'M3 5h18v14H3z M12 5v14 M9 12a3 3 0 1 0 6 0 3 3 0 1 0-6 0',
   match: 'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18 M12 9l3 2-1 4h-4l-1-4z',
   task: 'M6 3h8l4 4v14H6z M9 12h6 M9 16h6 M14 3v4h4',
+  calendar: 'M4 6h16v15H4z M4 10h16 M8 3v6 M16 3v6',
+  clock: 'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18 M12 7v5l3 2',
+  squad: 'M9 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6 M3 20v-2a6 6 0 0 1 12 0v2 M16 5a3 3 0 0 1 0 6 M17 14a5 5 0 0 1 4 5v1',
+  load: 'M2 12h5l3-7 4 14 3-7h5',
+  analysis: 'M4 4v16h16 M8 16v-4 M12 16V9 M16 16V6',
+  arrow: 'M4 12h15m-6-6 6 6-6 6',
 };
+
+const Icon = ({ name, className = 'h-4 w-4' }) => <svg className={`${className} shrink-0`} viewBox="0 0 24 24"
+  stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" fill="none" aria-hidden="true"><path d={iconPaths[name]} /></svg>;
+
+export function homeTeamCategory(club, team, fallback = '') {
+  const escape = club.trim().split(/\s+/).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+');
+  const category = team?.trim().replace(new RegExp(`^${escape}(?=$|[\\s·–—-])[\\s·–—-]*`, 'iu'), '').trim();
+  return category || fallback;
+}
+
+export function HomeQuickLinks({ players, played, onNavigate, destinations }) {
+  const links = [
+    ['Plantilla', 'Plantilla', 'squad', players != null ? `${players} jugadores` : 'Jugadores'],
+    ['Calendario', 'Calendario', 'calendar', 'Agenda del equipo'],
+    ['Sesiones', 'Sesiones', 'session', 'Plan de entrenamiento'],
+    ['Competición', 'Partidos', 'match', 'Partidos'],
+    ['Rendimiento', 'Rendimiento', 'load', 'Wellness y carga'],
+    ['Análisis Grupal', 'Análisis Grupal', 'analysis', played > 0 ? `${played} partidos analizados` : 'Indicadores del equipo'],
+  ];
+  return <section aria-label="Accesos rápidos" className="home-quick-links grid gap-2">{links.map(([title, tab, icon, copy]) => {
+    const disabled = Boolean(destinations && !destinations.includes(tab));
+    return <button key={tab} type="button" disabled={disabled} onClick={() => onNavigate(tab)}
+      className="rounded-2xl border border-white/10 bg-white/[0.04] px-3 py-2.5 text-left hover:bg-white/10 disabled:opacity-50">
+      <Icon name={icon} className="h-5 w-5 text-caudal-electric" /><strong className="mt-1 block text-sm text-white">{title}</strong>
+      <span className="block text-xs text-slate-400">{disabled ? 'Sin acceso en este espacio' : copy}</span>
+    </button>;
+  })}</section>;
+}
+
+function Metric({ label, value, featured = false }) {
+  return <div className="min-w-0 rounded-xl border border-white/10 bg-white/[0.035] px-2.5 py-2">
+    <dt className="text-xs leading-tight text-slate-400">{label}</dt>
+    <dd className={`mt-1 break-words font-black leading-tight text-white ${featured ? 'text-3xl' : typeof value === 'number' ? 'text-xl' : 'text-sm'}`}>{value ?? '—'}</dd>
+  </div>;
+}
 
 export function homeMatchActivity(matches, now = new Date()) {
   const since = now.getTime() - 7 * 86400000;
@@ -26,7 +67,6 @@ export function homeMatchActivity(matches, now = new Date()) {
 }
 
 const readableDate = (date) => new Date(`${date}T12:00:00`).toLocaleDateString('es-ES', { day: 'numeric', month: 'long' });
-const sessionLabel = (session) => `${readableDate(session.session_date)}${session.starts_at ? ` · ${session.starts_at.slice(0, 5)}` : ''}`;
 
 export default function HomeOperations({ client, context, userId, ...view }) {
   const [snapshot, setSnapshot] = useState(null);
@@ -56,7 +96,7 @@ export default function HomeOperations({ client, context, userId, ...view }) {
 }
 
 export function HomeOperationsView({ current, loading, seasonStatus, matches, matchCard, leagueCard, quickLinks,
-  onSession, onSessions, onMatch, onTasks, onCalendar, onMicrocycles, onCreateSession, onCreateMatch }) {
+  onSession, onSessions, onMatch, onTasks, onCalendar, onMicrocycles, onMicrocycle, onCreateSession, onCreateMatch, directMatch = true }) {
   const data = current?.data;
   const next = data?.next;
   const canCreate = seasonStatus === 'open';
@@ -66,17 +106,21 @@ export function HomeOperationsView({ current, loading, seasonStatus, matches, ma
   const events = [...(data?.events || []), ...homeMatchActivity(matches)].sort((a, b) =>
     Date.parse(b.timestamp) - Date.parse(a.timestamp) || a.id.localeCompare(b.id)).slice(0, 5);
   return <>
-    <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+    <div className="grid gap-3 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
       {matchCard || (next ? <section className={`${card} border-caudal-electric/25`}>
-        <p className="text-xs font-bold uppercase tracking-wider text-caudal-electric">Próximo entrenamiento</p>
+        <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-caudal-electric"><Icon name="session" />Próximo entrenamiento</p>
         <h3 className="mt-1 text-2xl font-black text-white">{next.session_number ? `Sesión ${next.session_number}` : 'Entrenamiento'}</h3>
-        <p className="mt-1 text-sm font-semibold text-slate-200">{sessionLabel(next)}{next.mc_number != null ? ` · MC ${next.mc_number}` : ''}</p>
-        <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-300">
+        <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-300">
+          <span className="inline-flex items-center gap-1.5"><Icon name="calendar" />{readableDate(next.session_date)}</span>
+          {next.starts_at && <span className="inline-flex items-center gap-1.5"><Icon name="clock" />{next.starts_at.slice(0, 5)}</span>}
           {next.minutes != null && <span>{next.minutes} min previstos</span>}
-          {next.tasks != null && <span>Tareas planificadas · {next.tasks}</span>}
-          {next.available != null && <span>Disponibles registrados · {next.available}</span>}
         </div>
-        {onSession && <button className={`${primary} mt-4`} type="button" onClick={() => onSession(next.id)}>Preparar entrenamiento</button>}
+        <dl className="mt-3 grid grid-cols-3 gap-1.5 sm:gap-2">
+          <Metric label="Microciclo" value={next.mc_number} />
+          <Metric label="Tareas planificadas" value={next.tasks} />
+          <Metric label="Disponibles registrados" value={next.available ?? 'Pendiente de registrar'} />
+        </dl>
+        {onSession && <button className={`${primary} mt-3 inline-flex items-center gap-2`} type="button" onClick={() => onSession(next.id)}>Preparar entrenamiento <Icon name="arrow" /></button>}
       </section> : <section className={card}>
         <h3 className="text-lg font-black text-white">{seasonStatus === 'closed' ? 'Resumen de temporada' : 'Planificación del equipo'}</h3>
         <div className="mt-2 flex flex-wrap gap-2">{actions.filter(([, fn]) => fn).map(([label, fn]) =>
@@ -86,12 +130,15 @@ export function HomeOperationsView({ current, loading, seasonStatus, matches, ma
         <h3 className="text-base font-black text-white">Seguimiento de entrenamientos</h3>
         {current?.error && <p role="status" className="mt-2 text-sm text-amber-200">No se pudieron actualizar los datos de entrenamiento.</p>}
         {loading && <p role="status" className="mt-2 text-sm text-slate-400">Cargando entrenamientos…</p>}
-        {data && (data.realizedCount > 0 || data.cycle?.count > 0 || next) ? <dl className="mt-2 space-y-1.5 text-sm text-slate-300">
-          {data.realizedCount != null && <div><dt className="inline">Sesiones realizadas</dt> · <dd className="inline font-bold text-white">{data.realizedCount}</dd></div>}
-          {data.cycle && <div><dt className="inline">MC {data.microcycle}</dt> · <dd className="inline">{data.cycle.count} realizadas{data.cycle.minutes != null ? ` · ${data.cycle.minutes} min de sesiones realizadas` : ''}</dd></div>}
-          {next && <div><dt className="inline">Próxima sesión</dt> · <dd className="inline">{sessionLabel(next)}</dd></div>}
+        {data && (data.realizedCount > 0 || data.microcycle != null || next) ? <dl className="mt-3 grid grid-cols-2 gap-2">
+          <Metric label="Realizadas esta temporada" value={data.realizedCount} featured />
+          <Metric label="Microciclo actual" value={data.microcycle} />
+          <Metric label="Realizadas en el MC" value={data.cycle?.count} />
+          <Metric label="Minutos del MC" value={data.cycle?.minutes} />
         </dl> : data && <p className="mt-2 text-sm text-slate-400">Todavía no hay entrenamientos realizados ni próximos.</p>}
-        {onSessions && <button className={`${button} mt-3`} type="button" onClick={onSessions}>Ver sesiones</button>}
+        {onMicrocycle && data?.microcycleDate ? <button className={`${button} mt-3`} type="button"
+          onClick={() => onMicrocycle(data.microcycleDate)}>Ver semana del MC {data.microcycle}</button>
+          : onSessions && <button className={`${button} mt-3`} type="button" onClick={onSessions}>Ver sesiones</button>}
       </section>}
     </div>
     {leagueCard && current?.error && <p role="status" className="text-sm text-amber-200">No se pudieron actualizar los datos de entrenamiento.</p>}
@@ -102,11 +149,16 @@ export function HomeOperationsView({ current, loading, seasonStatus, matches, ma
         const action = event.kind === 'session' ? onSession && (() => onSession(event.entityId))
           : event.kind === 'match' ? onMatch && (() => onMatch(event.match)) : onTasks;
         const date = new Date(event.timestamp);
-        const copy = <><svg className="h-5 w-5 shrink-0 text-caudal-electric" viewBox="0 0 24 24" stroke="currentColor" fill="none" aria-hidden="true"><path d={iconPaths[event.kind]} /></svg>
-          <span className="min-w-0 flex-1 text-left"><strong className="block text-sm text-white">{event.type}</strong><span className="break-words text-sm text-slate-300">{event.label}</span></span>
-          <time className="shrink-0 text-xs text-slate-400" dateTime={event.timestamp}>{readableDate(getLocalSessionDateKey(date))}</time></>;
-        return <li key={event.id}>{action ? <button className="flex w-full items-center gap-3 rounded-lg px-1 py-2 hover:bg-white/5" type="button" onClick={action}>{copy}</button>
-          : <div className="flex items-center gap-3 px-1 py-2">{copy}</div>}</li>;
+        const color = event.type === 'Sesión realizada' ? 'text-emerald-300 bg-emerald-300/10'
+          : event.kind === 'session' ? 'text-sky-300 bg-sky-300/10'
+            : event.kind === 'task' ? 'text-amber-300 bg-amber-300/10' : 'text-slate-300 bg-white/5';
+        const direct = action && ((event.kind === 'session' && event.entityId) || (event.kind === 'match' && directMatch));
+        const copy = <><span className={`rounded-lg p-1.5 ${color}`}><Icon name={event.kind} /></span>
+          <span className="min-w-0 flex-1 text-left"><strong className="block break-words text-sm leading-tight text-white">{event.label || event.type}</strong><span className="block text-xs text-slate-400">{event.type}</span></span>
+          <time className="shrink-0 text-right text-xs text-slate-400" dateTime={event.timestamp}>{readableDate(getLocalSessionDateKey(date))}</time>
+          <span className="w-4 shrink-0 text-slate-400">{direct && <Icon name="arrow" />}</span></>;
+        return <li key={event.id}>{action ? <button className="flex w-full items-center gap-2 rounded-lg px-1 py-1.5 hover:bg-white/5" type="button" onClick={action}>{copy}</button>
+          : <div className="flex items-center gap-2 px-1 py-1.5">{copy}</div>}</li>;
       })}</ul> : <p className="mt-2 text-sm text-slate-400">{current?.error ? 'Actividad de entrenamiento no disponible.' : loading ? 'Cargando actividad…' : 'Sin actividad en los últimos siete días.'}</p>}
       {data?.tasksUnavailable && <p className="mt-2 text-xs text-slate-400">Actividad de Biblioteca no disponible.</p>}
     </section>

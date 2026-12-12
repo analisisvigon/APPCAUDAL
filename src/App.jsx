@@ -169,7 +169,7 @@ import {
   getMatchCalendarEventPriority,
   getMatchCalendarGoalVideoUrl,
 } from './utils/matchCalendarCard';
-import HomeOperations from './components/home/HomeOperations.jsx';
+import HomeOperations, { HomeQuickLinks, homeTeamCategory } from './components/home/HomeOperations.jsx';
 import {
   buildOfficialPlayerTotals,
   compareHabitualPlayerEvidence,
@@ -23847,6 +23847,8 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
   const homeContext = rosterAccess.context;
   const homeCanWrite = rosterAccess.canWrite && homeContext?.seasonStatus === 'open';
   const homeClubName = homeContext?.clubName || OWN_CLUB_IDENTITY.name;
+  const homeCategory = homeTeamCategory(homeClubName, homeContext?.teamName,
+    homeClubName === OWN_CLUB_IDENTITY.name ? ownClubCategory : '');
   const homeClubCrest = homeClubName.toLowerCase() === OWN_CLUB_IDENTITY.name.toLowerCase() ? clubCrest : '';
   const homeDashboard = useMemo(() => {
     const scopedMatches = homeContext?.id ? matches.filter((match) => match.clubTeamSeasonId === homeContext.id) : [];
@@ -30563,7 +30565,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
                   </div>
                   <div className="mt-1 flex flex-wrap items-baseline justify-center gap-x-2 gap-y-0.5 sm:justify-start">
                     <h2 className="text-xl font-black text-white sm:text-3xl">{homeClubName}</h2>
-                    {(homeContext?.teamName || ownClubCategory) ? <span className="text-xs font-black uppercase tracking-[0.16em] text-red-200 sm:text-sm">{homeContext?.teamName || ownClubCategory}</span> : null}
+                    {homeCategory && <span className="text-xs font-black uppercase tracking-[0.16em] text-red-200 sm:text-sm">{homeCategory}</span>}
                   </div>
                   <div className="mt-2 max-w-3xl">
                     {isEditingHomePhrase && homeCanWrite ? (
@@ -30648,6 +30650,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
               onSessions={() => goToTab('Sesiones', () => setCalendarSessionTarget(homeContext ? { contextId: homeContext.id } : null))}
               onSession={homeContext ? (id) => goToTab('Sesiones', () => setCalendarSessionTarget({ id, contextId: homeContext.id })) : null}
               onCalendar={() => goToTab('Calendario')} onMicrocycles={() => goToTab('Microciclos')}
+              onMicrocycle={homeContext ? (date) => goToTab('Microciclos', () => setMicrocycleRequest({ date, contextId: homeContext.id })) : null}
               onCreateSession={homeCanWrite ? () => goToTab('Sesiones', () => setCalendarSessionTarget({ create: true, contextId: homeContext.id })) : null}
               onCreateMatch={homeCanWrite ? () => goToTab('Partidos', () => openMatchForm(null, 'PRE', homeContext.id)) : null}
               onMatch={(match) => goToTab('Partidos', () => openMatchPage(match, getMatchStatus(match) === 'played' ? 'POST' : 'PRE'))}
@@ -30669,110 +30672,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
               </section>}
               leagueCard={homeDashboard.leagueResults.played > 0 && <LeagueResultsDistribution compact results={homeDashboard.leagueResults}
                 onViewStats={() => goToTab('Análisis Grupal')} />}
-              quickLinks={<section className="home-quick-links grid gap-2">
-              {[
-                {
-                  tab: 'Plantilla',
-                  title: 'Plantilla',
-                  copy: `${homeDashboard.playerCount} jugadores`,
-                  accent: 'bg-white/[0.045]',
-                  iconColor: 'text-red-100',
-                  icon: (
-                    <svg viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5">
-                      <path d="M8 10.5a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z" fill="none" stroke="currentColor" strokeWidth="1.8" />
-                      <path d="M16.5 11a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z" fill="none" stroke="currentColor" strokeWidth="1.8" />
-                      <path d="M3.5 19.5c.55-3.35 2.05-5.25 4.5-5.25s3.95 1.9 4.5 5.25" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="1.8" />
-                      <path d="M13.5 15c2.65.15 4.4 1.65 5 4.5" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="1.8" />
-                    </svg>
-                  ),
-                },
-                {
-                  tab: 'Equipos',
-                  title: 'Equipos',
-                  copy: `${homeDashboard.rivalCount} rivales`,
-                  accent: 'bg-white/[0.045]',
-                  iconColor: 'text-slate-100',
-                  icon: (
-                    <svg viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5">
-                      <path d="M12 3.5 19 6v5.2c0 4.15-2.55 7.35-7 9.3-4.45-1.95-7-5.15-7-9.3V6l7-2.5Z" fill="none" stroke="currentColor" strokeLinejoin="round" strokeWidth="1.8" />
-                      <path d="M8.5 12h7M12 8.5v7" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="1.8" />
-                    </svg>
-                  ),
-                },
-                {
-                  tab: 'Partidos',
-                  title: 'Partidos',
-                  copy: homeDashboard.nextMatch ? 'Preparar siguiente' : 'Calendario de partidos',
-                  accent: 'bg-white/[0.045]',
-                  iconColor: 'text-slate-100',
-                  icon: (
-                    <svg viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5">
-                      <path d="M7 4v3M17 4v3M5 8h14" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="1.8" />
-                      <path d="M6.5 5.5h11A2.5 2.5 0 0 1 20 8v9.5a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 17.5V8a2.5 2.5 0 0 1 2.5-2.5Z" fill="none" stroke="currentColor" strokeWidth="1.8" />
-                      <path d="M8 13h3M8 16h7" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="1.8" />
-                    </svg>
-                  ),
-                },
-                {
-                  tab: 'Biblioteca',
-                  title: 'Biblioteca',
-                  copy: 'Tareas y ABP',
-                  accent: 'bg-white/[0.045]',
-                  iconColor: 'text-slate-100',
-                  icon: (
-                    <svg viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5">
-                      <path d="M5.5 5.5h13v13h-13z" fill="none" stroke="currentColor" strokeWidth="1.8" />
-                      <path d="M8.5 8.5h7M8.5 12h7M8.5 15.5h4" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="1.8" />
-                      <path d="m17.5 4.5 2 2M4.5 17.5l2 2" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="1.8" />
-                    </svg>
-                  ),
-                },
-                {
-                  tab: 'Rendimiento',
-                  title: 'Rendimiento',
-                  copy: 'Wellness y carga',
-                  accent: 'bg-white/[0.045]',
-                  iconColor: 'text-slate-100',
-                  icon: (
-                    <svg viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5">
-                      <path d="M4 13h4l2-6 4 12 2-6h4" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" />
-                      <path d="M5 20h14" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="1.8" />
-                    </svg>
-                  ),
-                },
-                {
-                  tab: 'Análisis Grupal',
-                  title: 'Análisis Grupal',
-                  copy: `${homeDashboard.balance.played} partidos analizados`,
-                  accent: 'bg-white/[0.045]',
-                  iconColor: 'text-slate-100',
-                  icon: (
-                    <svg viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5">
-                      <path d="M5 19V5M5 19h15" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="1.8" />
-                      <path d="M8.5 15.5v-4M12.5 15.5v-7M16.5 15.5v-10" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="1.8" />
-                      <path d="m8 8.5 3.5 2 5-5" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" />
-                    </svg>
-                  ),
-                },
-              ].map((item) => (
-                <button
-                  key={item.tab}
-                  type="button"
-                  onClick={() => goToTab(item.tab)}
-                  className={`group rounded-[1.35rem] border px-3 py-2.5 text-left transition duration-200 hover:-translate-y-0.5 active:translate-y-0 ${
-                    item.tab === 'Partidos'
-                      ? 'border-caudal-electric/28 bg-caudal-electric/[0.09] shadow-[0_18px_46px_rgba(79,140,255,0.14)] hover:border-caudal-electric/55 hover:bg-caudal-electric/[0.13] hover:shadow-[0_24px_58px_rgba(79,140,255,0.18)]'
-                      : `border-white/10 ${item.accent} shadow-[0_12px_35px_rgba(0,0,0,0.16)] hover:border-white/20 hover:bg-white/[0.07]`
-                  }`}
-                >
-                  <span className={`inline-flex ${item.tab === 'Partidos' ? 'text-caudal-electric' : item.iconColor} opacity-90 transition duration-200 group-hover:text-white group-hover:opacity-100`}>
-                    {item.icon}
-                  </span>
-                  <p className={`mt-1 text-sm font-black text-white`}>{item.title}</p>
-                  <p className="mt-1 text-sm text-slate-400">{item.copy}</p>
-                </button>
-              ))}
-            </section>}
+              quickLinks={<HomeQuickLinks players={homeDashboard.playerCount} played={homeDashboard.balance.played} onNavigate={goToTab} />}
             />
             <SeasonMemoryPanel key={`${session?.user?.id || ''}:${identity?.membership?.club_id || ''}`}
               client={supabase} identity={identity} sessionUserId={session?.user?.id || ''}
@@ -38500,14 +38400,18 @@ function CtsWorkspace({ controlledSession, identity, selectedCtsId, availableCon
           {activeTab === 'Inicio' && <div className="space-y-4">
             <section className="relative overflow-hidden rounded-[1.35rem] border border-white/10 bg-[#0b1220] p-6 shadow-[0_16px_48px_rgba(0,0,0,0.24)]">
               <p className="text-xs font-black uppercase tracking-[0.2em] text-caudal-electric">NEXO CLUB · Cuerpo técnico</p>
-              <h2 className="mt-2 text-2xl font-black">{context.teamName}</h2>
-              <p className="mt-1 text-slate-400">{context.clubName} · {context.seasonLabel}</p>
+              <h2 className="mt-2 text-2xl font-black">{context.clubName || context.teamName}
+                {context.clubName && homeTeamCategory(context.clubName, context.teamName) &&
+                  <span className="ml-2 text-sm uppercase text-red-200">{homeTeamCategory(context.clubName, context.teamName)}</span>}</h2>
+              <p className="mt-1 text-slate-400">{context.seasonLabel}</p>
             </section>
             <div className="grid gap-4 sm:grid-cols-2">
               <button type="button" onClick={() => selectTab('Plantilla')} className="rounded-[1.35rem] border border-white/10 bg-[#091428]/[0.92] p-6 text-left"><span className="text-sm text-slate-400">Plantilla</span><strong className="mt-2 block text-3xl">{players.length}</strong></button>
               <button type="button" onClick={() => selectTab('Partidos')} className="rounded-[1.35rem] border border-white/10 bg-[#091428]/[0.92] p-6 text-left"><span className="text-sm text-slate-400">Partidos</span><strong className="mt-2 block text-3xl">{matches.length}</strong></button>
             </div>
             <HomeOperations client={supabase} context={context} userId={controlledSession?.user?.id} matches={homeMatches}
+              directMatch={false} quickLinks={<HomeQuickLinks players={players.length} onNavigate={selectTab}
+                destinations={['Plantilla', 'Sesiones', 'Partidos', 'Análisis Grupal']} />}
               matchCard={nextMatch && <section className="flex flex-wrap items-center gap-3 rounded-[1.35rem] border border-caudal-electric/25 bg-[#091428] p-4">
                 <TeamLogo src={nextMatch.opponentCrest} teamName={nextMatch.opponent} alt="Escudo rival" size="lg" />
                 <div className="min-w-0 flex-1 basis-40"><p className="text-xs font-bold uppercase text-caudal-electric">Partido en preparación</p>

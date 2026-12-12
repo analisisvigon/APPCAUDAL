@@ -18,7 +18,7 @@ function clientFor(scope) {
         const isCurrent = call.filters.some(([, field, value]) => String(field).endsWith('club_team_season_id') && value === scope.id);
         let response = { data: [], count: null };
         if (table === 'planned_training_sessions' && isCurrent && scope.seasonStatus === 'open') {
-          if (call.columns === 'mc_number') response.data = [{ mc_number: 2 }];
+          if (call.columns === 'mc_number,session_date') response.data = [{ mc_number: 2, session_date: '2026-12-11' }];
           else if (call.filters.some(([op]) => op === 'or')) response.data = [row];
           else response.data = [{ ...row, created_at: now.toISOString() }];
         } else if (table === 'planned_session_realizations' && isCurrent) {
@@ -44,6 +44,7 @@ const data = await loadHomeOperations(clientFor(context), context, now);
 assert.deepEqual(data.next, { ...row, minutes: 45, tasks: 2, available: 1 });
 assert.equal(data.realizedCount, 3);
 assert.deepEqual(data.cycle, { count: 1, minutes: 70 });
+assert.equal(data.microcycleDate, '2026-12-11');
 assert.deepEqual(data.events.map(({ type }) => type), ['Sesión planificada', 'Sesión realizada', 'Tarea creada']);
 assert.ok(calls.filter(({ table }) => table === 'planned_training_sessions').every(({ filters }) =>
   filters.some(([op, key, value]) => op === 'eq' && key === 'club_team_season_id' && value === context.id)));
@@ -58,7 +59,10 @@ assert.ok(calls.every(({ table }) => !['training_tasks', 'planned_session_slots'
 
 const vite = await createServer({ configFile: false, esbuild: { jsx: 'automatic' }, server: { middlewareMode: true }, appType: 'custom' });
 try {
-  const { HomeOperationsView } = await vite.ssrLoadModule('/src/components/home/HomeOperations.jsx');
+  const { HomeOperationsView, HomeQuickLinks, homeTeamCategory } = await vite.ssrLoadModule('/src/components/home/HomeOperations.jsx');
+  assert.equal(homeTeamCategory('Deportivo Norte', 'DEPORTIVO NORTE SUB-23'), 'SUB-23');
+  assert.equal(homeTeamCategory('A.C. Norte', 'A.C. Norte - Juvenil'), 'Juvenil');
+  assert.equal(homeTeamCategory('Norte', 'Norteño B'), 'Norteño B');
   const noop = () => {};
   const render = (props) => renderToStaticMarkup(React.createElement(HomeOperationsView, {
     seasonStatus: 'open', matches: [], current: { data }, onSession: noop,
@@ -66,7 +70,13 @@ try {
   }));
   const training = render({});
   assert.match(training, /Preparar entrenamiento/);
-  assert.match(training, /Disponibles registrados · 1/);
+  assert.match(training, /Disponibles registrados<\/dt><dd[^>]*>1<\/dd>/);
+  assert.match(render({ current: { data: { ...data, next: { ...data.next, available: 0 } } } }), /Disponibles registrados<\/dt><dd[^>]*>0<\/dd>/);
+  assert.match(render({ onMicrocycle: noop }), /Ver semana del MC 2/);
+  assert.doesNotMatch(training, /Próxima sesión/);
+  const shortcuts = renderToStaticMarkup(React.createElement(HomeQuickLinks, { onNavigate: noop }));
+  assert.deepEqual([...shortcuts.matchAll(/<strong[^>]*>([^<]+)<\/strong>/g)].map(([, title]) => title),
+    ['Plantilla', 'Calendario', 'Sesiones', 'Competición', 'Rendimiento', 'Análisis Grupal']);
   assert.ok(training.indexOf('Accesos rápidos') < training.indexOf('Actividad reciente'));
   assert.doesNotMatch(training, /No hay ningún partido/);
   assert.doesNotMatch(render({ matchCard: 'Partido previsto' }), /Preparar entrenamiento/);
@@ -76,8 +86,9 @@ try {
   assert.match(render({ current: empty, onCreateSession: noop, onCreateMatch: noop }), /Crear sesión/);
   assert.doesNotMatch(render({ current: { data: history }, seasonStatus: 'closed', onCreateSession: noop,
     onCreateMatch: noop }), /Crear sesión|Programar partido/);
-  assert.doesNotMatch(render({ current: { data: { ...data, next: { ...row, available: null, tasks: null, minutes: null } } } }),
-    /Disponibles registrados|Tareas planificadas|min previstos/);
+  const missing = render({ current: { data: { ...data, next: { ...row, available: null, tasks: null, minutes: null } } } });
+  assert.match(missing, /Pendiente de registrar/);
+  assert.doesNotMatch(missing, /min previstos|Disponibles registrados<\/dt><dd[^>]*>0<\/dd>/);
 } finally {
   await vite.close();
 }
