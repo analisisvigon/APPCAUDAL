@@ -64,8 +64,14 @@ La escritura reutiliza los permisos CTS de Fase 1 para OWNER y STAFF con asignac
 
 `node src/data/trainingObjectiveAssignments.test.js` prueba formularios y recorridos de persistencia mediante dobles del cliente, incorporación en dos pasos, recarga, corrección vacía, filtros y condiciones estáticas del SQL. La aplicación de la migración, la comprobación de RLS con cuentas reales y la concurrencia efectiva de PostgreSQL quedan pendientes de la verificación de instalación.
 
-## Fase 3 · Análisis de objetivos y Memoria
+## Fase 3 · Análisis de objetivos
 
-Contabilizar frecuencia por objetivo, sesiones distintas, minutos asociados, clasificación principal o secundaria, microciclos y evolución temporal. Permitir consultar las actividades que componen cada cifra y reutilizar el mismo cálculo para Memoria. La fuente es la actividad del histórico y su corrección efectiva, con el ámbito CTS acreditado.
+El panel aparece en **Análisis Grupal → Entrenamientos**, debajo de Tipologías de tareas. Usa el CTS, el intervalo de fechas y el microciclo seleccionados. Muestra cobertura informativa, objetivos y familias trabajadas. Los filtros de familia y prioridad afectan al ranking y a su detalle. El porcentaje usa todas las actividades válidas del intervalo como denominador.
 
-Una actividad de diez minutos con dos objetivos puede sumar diez minutos asociados a cada objetivo. El volumen real sigue siendo diez minutos y se computa una sola vez. Las actividades sin objetivos permanecen en los totales y no generan avisos de calidad. Distinguir cobertura de registro, tiempo asociado y volumen real en la interfaz y la exportación.
+El ranking usa únicamente `effective_selection` de las actividades realizadas. Una corrección vacía prevalece sobre la selección original. Cada objetivo cuenta una vez por actividad y las sesiones se cuentan por identificador distinto. Una actividad de diez minutos con dos objetivos añade diez minutos asociados a cada uno y diez minutos al volumen general. Las duraciones indeterminadas se identifican y la ausencia de objetivos no genera avisos de calidad.
+
+Al seleccionar un objetivo se muestran las actividades que componen la cifra y se puede abrir su corrector. El corrector y el ranking comparten las selecciones cargadas. Cuando se guarda una corrección autorizada, ambos se actualizan con la revisión devuelta por Supabase.
+
+El selector compartido mantiene la selección visible en etiquetas horizontales, incluso con el buscador plegado. El filtro por familia sirve para explorar el catálogo y una búsqueda por nombre incluye todas las familias. La creación requiere elegir una familia de forma explícita.
+
+Esta fase usa los contratos de las fases 1 y 2 ya instalados. Las pruebas locales se ejecutan con `npm.cmd run test:group-training`, `node src/components/training/trainingObjectives.test.mjs` y `node scripts/groupTrainingIntegration.test.mjs`.

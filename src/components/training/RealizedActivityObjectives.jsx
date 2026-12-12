@@ -1,9 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
-import { filterRealizedActivities, loadSessionObjectives, objectiveSelection, saveActivityObjectives } from '../../data/trainingObjectiveAssignments.js';
+import { useRef, useState } from 'react';
+import { filterRealizedActivities, objectiveSelection, saveActivityObjectives } from '../../data/trainingObjectiveAssignments.js';
 import { trainingObjectiveError } from '../../data/trainingObjectivesStore.js';
 import { Activity } from '../FreeActivityClassificationList.jsx';
 import TrainingObjectiveSelector from './TrainingObjectiveSelector.jsx';
-import { useObjectiveCatalog } from './useObjectiveCatalog.js';
 
 const fieldClass = 'w-full rounded-xl border border-white/15 bg-slate-900 px-3 py-2 text-sm text-white';
 
@@ -38,34 +37,21 @@ function ActivityObjectives({ item, row, catalog, client, ctsId, onSaved }) {
   </section>;
 }
 
-export default function RealizedActivityObjectives({ client, ctsId, activities, canClassify, onClassified, fallback }) {
-  const catalog = useObjectiveCatalog(client, ctsId);
-  const [assignments, setAssignments] = useState(null);
-  const [error, setError] = useState('');
-  const [reload, setReload] = useState(0);
+export default function RealizedActivityObjectives({
+  client, ctsId, activities, canClassify, onClassified, fallback, catalog, assignments, focus, onClearFocus,
+}) {
   const [filters, setFilters] = useState({});
-  const ids = activities.map(item => item.id).sort().join(',');
-  useEffect(() => {
-    if (!catalog.teamId) return undefined;
-    let active = true;
-    setAssignments(null); setError('');
-    loadSessionObjectives(client, ids ? ids.split(',') : []).then(rows => {
-      if (active) setAssignments({ ids, rows });
-    }).catch(error => {
-      if (active) setError(trainingObjectiveError(error));
-    });
-    return () => { active = false; };
-  }, [client, ctsId, catalog.teamId, ids, reload]);
   if (catalog.loading) return <p role="status">Comprobando el acceso al catálogo de objetivos…</p>;
   if (!catalog.teamId) return <>{catalog.error && <p role="alert">{catalog.error}</p>}{fallback}</>;
-  const refresh = () => setReload(value => value + 1);
-  if (error) return <><p role="alert">{error}</p><button type="button" onClick={refresh}>Reintentar</button>{fallback}</>;
-  if (!assignments || assignments.ids !== ids) return <p role="status">Cargando objetivos de las actividades…</p>;
+  if (assignments.error) return <><p role="alert">{assignments.error}</p>
+    <button type="button" onClick={assignments.refresh}>Reintentar</button>{fallback}</>;
+  if (!assignments.rows) return <p role="status">Cargando objetivos de las actividades…</p>;
   const update = (key, value) => setFilters(current => ({ ...current, [key]: value }));
   const categories = [...new Map(activities.filter(item => item.typeKey)
     .map(item => [item.typeKey, item.typeLabel])).entries()].sort((a, b) => a[1].localeCompare(b[1], 'es'));
   const microcycles = [...new Set(activities.map(item => item.mc))].sort((a, b) => (a ?? Infinity) - (b ?? Infinity));
-  const visible = filterRealizedActivities(activities, assignments.rows, filters);
+  const focusedActivity = focus && activities.find(item => item.id === focus.itemId);
+  const visible = focusedActivity ? [focusedActivity] : filterRealizedActivities(activities, assignments.rows, filters);
   const objectiveOptions = new Map(catalog.options.map(row => [row.id, row.name]));
   for (const { effective_selection } of assignments.rows.values()) {
     for (const entry of effective_selection) if (!objectiveOptions.has(entry.id)) objectiveOptions.set(entry.id, entry.name);
@@ -76,7 +62,9 @@ export default function RealizedActivityObjectives({ client, ctsId, activities, 
     </select>
   </label>;
   return <div className="space-y-3">
-    <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+    {focusedActivity ? <button type="button" className="rounded-xl border border-white/15 px-3 py-2 text-sm" onClick={onClearFocus}>
+      Volver al listado de actividades
+    </button> : <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
       {field('selection', 'Actividades', [['', 'Todas las actividades'], ['with', 'Con objetivos'],
         ['without', 'Sin objetivos'], ['invalid', 'Sin tipología válida']])}
       {field('mc', 'Microciclo', [['', 'Todos'], ...microcycles.map(mc => mc == null ? ['none', 'Sin microciclo'] : [mc, `MC ${mc}`])])}
@@ -86,17 +74,15 @@ export default function RealizedActivityObjectives({ client, ctsId, activities, 
         <input type={key === 'name' ? 'search' : 'date'} className={fieldClass} value={filters[key] || ''}
           onChange={event => update(key, event.target.value)} />
       </label>)}
-      <button type="button" className="self-end rounded-xl border border-white/15 px-3 py-2 text-sm" onClick={refresh}>Actualizar objetivos</button>
-    </div>
+      <button type="button" className="self-end rounded-xl border border-white/15 px-3 py-2 text-sm" onClick={assignments.refresh}>Actualizar objetivos</button>
+    </div>}
     {!catalog.canWrite && <p className="text-xs">Objetivos en solo lectura para este equipo y temporada.</p>}
     {!visible.length && <p className="text-sm">No hay actividades que coincidan con los filtros.</p>}
     {visible.map(item => <Activity key={item.id} item={item} client={client} ctsId={ctsId}
-      canWrite={canClassify} onSaved={onClassified}>
+      canWrite={canClassify} onSaved={onClassified} focus={focusedActivity ? focus : null}>
       <ActivityObjectives item={item}
         row={assignments.rows.get(item.id)} catalog={catalog} client={client} ctsId={ctsId}
-        onSaved={row => setAssignments(current => current?.ids === ids ? {
-          ...current, rows: new Map(current.rows).set(row.item_id, row),
-        } : current)} />
+        onSaved={assignments.onSaved} />
     </Activity>)}
   </div>;
 }

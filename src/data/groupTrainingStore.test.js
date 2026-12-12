@@ -3,8 +3,11 @@ import { loadGroupTraining, saveFreeActivityClassification } from './groupTraini
 const calls = [];
 const selections = [];
 const db = {
-  planned_training_sessions: Array.from({ length: 501 }, (_, n) => ({ id: `s${String(n).padStart(4, '0')}`, club_team_season_id: 'cts' })),
-  planned_session_realizations: [{ session_id: 's0000' }],
+  planned_training_sessions: Array.from({ length: 501 }, (_, n) => ({
+    id: `s${String(n).padStart(4, '0')}`, club_team_season_id: 'cts', planning_state: n === 1 ? 'draft' : 'confirmed',
+    cancelled_at: n === 2 ? '2026-12-10' : null,
+  })),
+  planned_session_realizations: [{ session_id: 's0000' }, { session_id: 's0001' }, { session_id: 's0002' }],
   planned_session_slots: [{ id: 'sl', session_id: 's0000', duration_minutes: 10 }],
   planned_session_items: [{ id: 'i', session_id: 's0000', slot_id: 'sl' }],
 };

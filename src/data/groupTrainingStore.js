@@ -1,3 +1,5 @@
+import { SESSION_RETIREMENT_BACKEND_VERIFIED } from './plannedSessionsStore.js';
+
 // Read-only, paginated queries. Parent IDs always originate from the selected CTS.
 async function readAll(query, key = 'id') {
   const rows = [];
@@ -19,11 +21,13 @@ async function children(client, table, fields, parentKey, ids, orderKey = 'id') 
 }
 export async function loadGroupTraining(client, ctsId) {
   if (!ctsId) throw new Error('Selecciona un equipo y temporada autorizados.');
+  const lifecycleFields = SESSION_RETIREMENT_BACKEND_VERIFIED ? ',cancelled_at,retired_at' : '';
   const sessions = await readAll(() => client.from('planned_training_sessions')
-    .select('id,club_team_season_id,session_date,session_number,mc_number').eq('club_team_season_id', ctsId));
+    .select(`id,club_team_season_id,session_date,session_number,mc_number,planning_state${lifecycleFields}`)
+    .eq('club_team_season_id', ctsId));
   const realizations = await children(client, 'planned_session_realizations', 'session_id', 'session_id', sessions.map(s => s.id), 'session_id');
   const realizedIds = new Set(realizations.map(r => r.session_id));
-  const realized = sessions.filter(s => realizedIds.has(s.id));
+  const realized = sessions.filter(s => realizedIds.has(s.id) && s.planning_state === 'confirmed' && !s.cancelled_at && !s.retired_at);
   const ids = realized.map(s => s.id);
   const [slots, items] = await Promise.all([
     children(client, 'planned_session_slots', 'id,session_id,duration_minutes,phase', 'session_id', ids),

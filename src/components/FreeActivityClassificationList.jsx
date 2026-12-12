@@ -1,12 +1,14 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import FreeActivityClassification from './FreeActivityClassification.jsx';
 import { saveFreeActivityClassification } from '../data/groupTrainingStore.js';
 import { classificationIsReviewed, setClassificationReviewed } from '../utils/freeActivityClassification.js';
 
-export function Activity({ item, client, ctsId, onSaved, canWrite, children }) {
+export function Activity({ item, client, ctsId, onSaved, canWrite, children, focus }) {
   const [value, setValue] = useState(item.statistical_classification || null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const detailsRef = useRef(null);
+  const summaryRef = useRef(null);
   const reviewed = classificationIsReviewed(value);
   const save = async (next, success) => {
     setBusy(true); setMessage('');
@@ -20,12 +22,18 @@ export function Activity({ item, client, ctsId, onSaved, canWrite, children }) {
     } finally { setBusy(false); }
   };
   useEffect(() => setValue(item.statistical_classification || null), [item.statistical_classification]);
+  useEffect(() => {
+    if (!focus || !detailsRef.current) return;
+    detailsRef.current.open = true;
+    summaryRef.current?.focus({ preventScroll: true });
+    detailsRef.current.scrollIntoView?.({ block: 'nearest' });
+  }, [focus]);
   const sessionLabel = item.sessionNumber == null ? 'Sesión sin número' : `Sesión n.º ${item.sessionNumber}`;
   const durationLabel = item.minutes == null
     ? `No determinada${item.slotMinutes == null ? '' : ` · franja: ${item.slotMinutes} min`}`
     : `${item.minutes} min · ${item.minuteSource}`;
-  return <details className="rounded-xl border border-white/10">
-    <summary className="cursor-pointer list-none p-4">
+  return <details ref={detailsRef} className="rounded-xl border border-white/10">
+    <summary ref={summaryRef} className="cursor-pointer list-none p-4">
       <span className="block font-semibold text-slate-100">{item.date} · {sessionLabel} · {item.displayName || item.free_title || 'Actividad'}</span>
       <span className="mt-1 block text-xs text-slate-400">Clasificación actual: {item.typeLabel} · {item.phaseLabel} · {item.momentLabel}</span>
     </summary>

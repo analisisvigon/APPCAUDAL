@@ -6,12 +6,23 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { createServer } from 'vite';
 import { loadTrainingObjectives, objectiveNameKey, saveTrainingObjective, seedTrainingObjectives,
   trainingObjectiveError, updateObjectiveSelection } from '../../data/trainingObjectivesStore.js';
+import { availableTrainingObjectiveGroups, trainingObjectiveFamilyColor } from '../../utils/trainingObjectivePresentation.js';
 
 const empty = { objectiveIds: [], primaryObjectiveId: null };
 const family = { id: 'family', name: 'Ataque organizado' };
 const row = { id: 'objective', family_id: family.id, name: 'Presión inmediata', revision: 1 };
 const second = { id: 'second', family_id: family.id, name: 'Cambios de orientación', revision: 1 };
 const archived = { id: 'archived', family_id: family.id, name: 'Apoyos anteriores', archived_at: '2026-12-01' };
+const otherFamily = { id: 'family-defense', name: 'Defensa organizada' };
+const otherObjective = { ...row, id: 'defense-objective', family_id: otherFamily.id };
+const grouped = (query, filter, chosen = []) => availableTrainingObjectiveGroups(
+  [row, second, otherObjective, archived], [family, otherFamily], chosen, query, filter,
+).map(group => [group.family.id, group.objectives.map(objective => objective.id)]);
+assert.deepEqual(grouped('', ''), []);
+assert.deepEqual(grouped('', family.id), [[family.id, [row.id, second.id]]]);
+assert.deepEqual(grouped('presion', family.id), [[family.id, [row.id]], [otherFamily.id, [otherObjective.id]]]);
+assert.deepEqual(grouped('presion', family.id, [row.id]), [[otherFamily.id, [otherObjective.id]]]);
+assert.deepEqual(grouped('apoyos', ''), []);
 assert.equal(objectiveNameKey('  PRESIÓN\t tras   PÉRDIDA  '), 'presion tras perdida');
 assert.equal(objectiveNameKey('Posicio\u0301n'), 'posicion');
 const selected = updateObjectiveSelection(updateObjectiveSelection(empty, row.id, 'add'), second.id, 'add');
@@ -61,9 +72,9 @@ const updates = [];
 const noop = () => {};
 const create = runInNewContext(`${handler}\ncreate`, {
   disabled: false, busy: { current: false }, key: 'presion inmediata', activeIds: new Set([family.id]), familyId: family.id,
-  query: row.name, selection: empty, updateObjectiveSelection, trainingObjectiveError,
+  duplicate: false, newName: row.name, selection: empty, updateObjectiveSelection, trainingObjectiveError,
   onCreate: async ({ name, family_id }) => { assert.equal(name, row.name); assert.equal(family_id, family.id); return row; },
-  onChange: (selection) => updates.push(selection), setCreating: noop, setError: noop, setQuery: noop,
+  onChange: (selection) => updates.push(selection), setCreating: noop, setError: noop, setQuery: noop, setCreatingNew: noop,
 });
 await Promise.all([create(), create()]);
 assert.equal(updates.length, 1);
@@ -74,6 +85,11 @@ const seed = sql.slice(sql.indexOf('for v_family in select'), sql.indexOf(') as 
 const families = [...seed.matchAll(/\('([^']+)', \d+, '([^']+)', array\[(.*?)\]\)/g)];
 const labels = families.flatMap(([, , , list]) => [...list.matchAll(/'([^']+)'/g)].map(([, name]) => name));
 assert.equal(families.length, 11);
+assert.equal(new Set(families.map(([, seed_key]) => trainingObjectiveFamilyColor({ seed_key }))).size, 11);
+for (const [, seedKey, snapshotName] of families) {
+  assert.equal(trainingObjectiveFamilyColor(null, 'unknown-team-id', snapshotName),
+    trainingObjectiveFamilyColor({ seed_key: seedKey }));
+}
 assert.equal(new Set(labels.map(objectiveNameKey)).size, 121);
 assert.equal(labels.length, 121);
 assert.ok(labels.includes('Presión tras pérdida') && labels.includes('Coordinación colectiva'));
@@ -94,10 +110,44 @@ try {
     options: [row, second, archived], families: [family], selection, onChange: noop,
   }));
   assert.match(render(empty), /Buscar un objetivo/);
+  assert.match(render(empty), /<details class=/);
+  assert.doesNotMatch(render(empty), /<details[^>]*\bopen=/);
+  assert.match(render(empty), /Opcional/);
+  assert.match(render(empty), /0 objetivos seleccionados/);
+  assert.doesNotMatch(render(empty), /Presión inmediata/);
   assert.doesNotMatch(render(empty), /Apoyos anteriores/);
-  assert.match(render(primary), /aria-pressed="true"[^>]*>Principal/);
+  assert.match(render(primary), /2 objetivos seleccionados/);
+  assert.match(render(primary), /aria-pressed="true" aria-label="Quitar prioridad principal de Cambios de orientación"[^>]*><span aria-hidden="true">★/);
   assert.match(render(primary), /Quitar Cambios de orientación/);
   assert.match(render({ objectiveIds: [archived.id], primaryObjectiveId: null }), /Apoyos anteriores · Archivado/);
+
+  const { default: Ranking } = await vite.ssrLoadModule('/src/components/training/TrainingObjectivesAnalysis.jsx');
+  const { default: Corrector } = await vite.ssrLoadModule('/src/components/training/RealizedActivityObjectives.jsx');
+  const activities = [{ id: 'real', sessionId: 's1', date: '2026-12-10', displayName: 'Juego reducido', minutes: 20, kind: 'free' },
+    { id: 'empty', sessionId: 's1', date: '2026-12-10', displayName: 'Sin objetivos', minutes: 10, kind: 'free' }];
+  const allEntries = Array.from({ length: 10 }, (_, index) => ({
+    id: `obj-${index}`, name: `Objetivo ${index}`, family_id: family.id, family_name: family.name,
+  }));
+  const assignments = { rows: new Map([['real', { effective_selection: allEntries }]]) };
+  const catalog = { teamId: 'team', canWrite: false, families: [family], options: [] };
+  const rank = renderToStaticMarkup(React.createElement(Ranking, { activities, assignments, catalog, onOpenActivity: noop }));
+  assert.match(rank, /Actividades con objetivos registrados/);
+  assert.match(rank, /Mostrar los 10 objetivos/);
+  assert.equal([...rank.matchAll(/50 % de actividades/g)].length, 8, 'el límite inicial es visual y el denominador incluye las sin objetivos');
+  assert.match(rank, /Solo objetivos principales/);
+  assert.match(rank, /Solo objetivos secundarios/);
+  const emptyRank = renderToStaticMarkup(React.createElement(Ranking, {
+    activities, catalog, assignments: { rows: new Map() },
+  }));
+  assert.match(emptyRank, /Todavía no hay objetivos registrados/);
+  assert.doesNotMatch(emptyRank, /role="alert"/);
+  const focused = renderToStaticMarkup(React.createElement(Corrector, {
+    activities, catalog, assignments, focus: { itemId: 'real' }, onClearFocus: noop,
+  }));
+  assert.match(focused, /Juego reducido/);
+  assert.match(focused, /Volver al listado de actividades/);
+  assert.match(focused, /Objetivo 9/);
+  assert.doesNotMatch(focused, /Sin objetivos|Guardar objetivos/);
 } finally {
   await vite.close();
 }

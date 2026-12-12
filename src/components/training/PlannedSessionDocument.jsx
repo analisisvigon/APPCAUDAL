@@ -195,13 +195,12 @@ function ExerciseBlock({ slot, number, phase, canEdit, busy, issue, updateSlot, 
         <div className="planned-sheet-task-head">Tarea {String.fromCharCode(65 + index)}{index === 0 ? ' · principal' : ' · simultánea'}</div>
         <LibraryTaskPicker task={task} slotId={slot.id} tasks={libraryTasks} loading={libraryLoading}
           error={libraryError} disabled={!canEdit || busy || hasFreeImages} onSelect={selectLibraryTask} onFree={switchToFreeTask} />
-        {objectiveCatalog?.teamId && objectiveEntries && <details className="planned-sheet-task-tools planned-sheet-secondary-print-hidden">
-          <summary>Objetivos de entrenamiento</summary>
+        {objectiveCatalog?.teamId && objectiveEntries && <div className="planned-sheet-secondary-print-hidden min-w-0 border-t border-slate-200 p-2">
           <TrainingObjectiveSelector {...objectiveCatalog} entries={objectiveEntries} light
             selection={task.objectiveSelection ?? objectiveSelection(objectiveEntries)}
             disabled={!canEditObjectives || !objectiveCatalog.canWrite || busy}
             onChange={value => updateTask(slot.id, task.id, 'objectiveSelection', value)} />
-        </details>}
+        </div>}
         {hasFreeImages ? <small className="planned-activity-image-lock-note">Quita las imágenes antes de sustituir o retirar esta actividad.</small> : null}
         {task.kind === 'library_task' ? <>
           {!task.snapshot ? <p className="planned-sheet-copy-note">Vista previa. La dosificación se personaliza solo para esta sesión al guardar la copia.</p> : null}

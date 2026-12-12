@@ -123,7 +123,7 @@ assert.match(sql, /planned_session_delete_contract_v1\(\) is not true[\s\S]*plan
 const taskForm = read('../components/training/TrainingTasksSection.jsx');
 assert.match(taskForm, /Objetivo principal[\s\S]*Descripción[\s\S]*col-span-2">\{objectiveField\}[\s\S]*Fase del juego/);
 const sessionForm = read('../components/training/PlannedSessionDocument.jsx');
-assert.match(sessionForm, /planned-sheet-secondary-print-hidden"[\s\S]*Objetivos de entrenamiento[\s\S]*TrainingObjectiveSelector/);
+assert.match(sessionForm, /planned-sheet-secondary-print-hidden[^"]*">\s*<TrainingObjectiveSelector/);
 const rollback = read('../../supabase_training_objectives_phase2_rollback.sql');
 assert.match(rollback, /access exclusive mode[\s\S]*if exists[\s\S]*raise exception[\s\S]*drop table/);
 assert.doesNotMatch(rollback, /drop .* cascade/i);
