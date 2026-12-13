@@ -1,33 +1,44 @@
 const EPSILON_PX = 4;
+const PX_PER_MM = 96 / 25.4;
+const guardedEdges = '.planned-print-exercise,.planned-print-roster,.planned-print-field,.planned-distribution-field,img,svg';
+const guardedContents = '.planned-print-exercise,.planned-print-tasks,.planned-print-task,.planned-print-task-content,.planned-print-development,.planned-print-graphic,.planned-print-task-objectives,.planned-print-video-links';
+const detailBlocks = '.planned-print-identity,.planned-print-meta,.planned-print-cover-details,.planned-print-roster,.planned-print-cover-lower,.planned-print-exercise,.planned-print-task-name,.planned-print-task-objectives,.planned-print-development,.planned-print-graphic,.planned-print-video-links';
 
-const escapedNodes = (sheet) => {
-  const bounds = sheet.getBoundingClientRect();
+const cssNumber = (style, property) => parseFloat(style[property]) || 0;
+const boundsFor = (sheet) => {
+  const box = sheet.getBoundingClientRect();
   const style = getComputedStyle(sheet);
-  const bottom = bounds.bottom - (parseFloat(style.paddingBottom) || 0);
-  const right = bounds.right - (parseFloat(style.paddingRight) || 0);
-  const nodes = sheet.querySelectorAll('.planned-print-exercise,.planned-print-roster,.planned-print-field,.planned-distribution-field,img,svg');
-  return [...nodes].filter((node) => {
-    const rect = node.getBoundingClientRect();
-    return rect.bottom > bottom + EPSILON_PX || rect.right > right + EPSILON_PX;
-  });
+  return {
+    top: (box.top ?? box.bottom - sheet.clientHeight) + cssNumber(style, 'paddingTop'),
+    bottom: box.bottom - cssNumber(style, 'paddingBottom'),
+    right: box.right - cssNumber(style, 'paddingRight'),
+  };
 };
-
-const overflowingNodes = (sheet) => [...sheet.querySelectorAll(
-  '.planned-print-exercise,.planned-print-tasks,.planned-print-task,.planned-print-task-content,.planned-print-development,.planned-print-graphic',
-)].filter((node) => node.scrollHeight > node.clientHeight + EPSILON_PX ||
-  node.scrollWidth > node.clientWidth + EPSILON_PX);
+const pageExcess = (node, bounds) => {
+    const rect = node.getBoundingClientRect();
+    return { x: Math.max(0, rect.right - bounds.right), y: Math.max(0, rect.bottom - bounds.bottom) };
+};
+const scrollExcess = node => ({
+  x: Math.max(0, (node.scrollWidth || 0) - (node.clientWidth || 0)),
+  y: Math.max(0, (node.scrollHeight || 0) - (node.clientHeight || 0)),
+});
+const exceeds = excess => excess.x > EPSILON_PX || excess.y > EPSILON_PX;
 
 const blockLabel = (node) => {
   const exercise = node.closest?.('.planned-print-exercise');
   const exerciseName = exercise?.querySelector?.('.planned-print-exercise-head strong')?.textContent?.trim();
+  const taskName = node.closest?.('.planned-print-task')?.querySelector?.('.planned-print-task-name strong')?.textContent?.trim();
+  const activity = taskName || exerciseName || 'una actividad';
   if (node.matches?.('.planned-distribution-field,.planned-distribution-legend')) return 'distribución táctica de portada';
   if (node.classList?.contains('planned-print-roster')) return 'plantilla de jugadores';
   if (node.classList?.contains('planned-print-field')) return 'datos generales';
-  if (node.classList?.contains('planned-print-development')) return `texto de ${exerciseName || 'una actividad'}`;
+  if (node.matches?.('.planned-print-task-objectives')) return `objetivos de ${activity}`;
+  if (node.matches?.('.planned-print-video-links')) return `enlaces de ${activity}`;
+  if (node.classList?.contains('planned-print-development')) return `texto de ${activity}`;
   if (node.classList?.contains('planned-print-graphic') || node.matches?.('img,svg')) {
-    return `representación gráfica de ${exerciseName || 'una actividad'}`;
+    return `representación gráfica de ${activity}`;
   }
-  return exerciseName || 'composición de la hoja';
+  return taskName || exerciseName || 'composición de la hoja';
 };
 
 const printDocuments = (root) => root?.matches?.('.planned-print-pages')
@@ -39,27 +50,89 @@ const documentLabel = (documentNode, index) => {
     .filter(Boolean).join(' · ');
 };
 
-export function plannedSessionPrintIssues(root) {
-  if (!root?.querySelectorAll) return [{ reason: 'No se encontró la vista imprimible.' }];
+function inspectPrint(root, includeMeasurements = false) {
   const documents = printDocuments(root);
-  if (!documents.length) return [{ reason: 'No se encontró la vista imprimible.' }];
-  const issues = [];
+  const issues = [], measurements = [];
+  if (!documents.length) issues.push({ reason: 'No se encontró la vista imprimible.' });
   documents.forEach((documentNode, documentIndex) => {
     const sheets = [...documentNode.querySelectorAll(':scope > .planned-print-sheet')];
     const label = documentLabel(documentNode, documentIndex);
     if (!sheets.length) issues.push({ label, reason: 'no contiene hojas' });
     if (sheets.length > 2) issues.push({ label, reason: `necesita ${sheets.length} hojas` });
     sheets.forEach((sheet, sheetIndex) => {
-      const sheetOverflow = sheet.scrollHeight > sheet.clientHeight + EPSILON_PX ||
-        sheet.scrollWidth > sheet.clientWidth + EPSILON_PX;
-      const nodes = [...overflowingNodes(sheet), ...escapedNodes(sheet)];
-      if (sheetOverflow && !nodes.length) issues.push({ label, page: sheetIndex + 1,
-        block: 'composición de la hoja', reason: 'el contenido desborda el A4 horizontal' });
-      [...new Set(nodes.map(blockLabel))].forEach((block) => issues.push({ label, page: sheetIndex + 1,
-        block, reason: 'el contenido desborda el A4 horizontal' }));
+      const bounds = boundsFor(sheet);
+      const hits = new Map();
+      for (const node of sheet.querySelectorAll(guardedContents)) {
+        const excess = scrollExcess(node);
+        if (exceeds(excess)) hits.set(node, { internal: excess });
+      }
+      for (const node of sheet.querySelectorAll(guardedEdges)) {
+        const excess = pageExcess(node, bounds);
+        if (exceeds(excess)) hits.set(node, { ...hits.get(node), page: excess });
+      }
+      if (!hits.size && exceeds(scrollExcess(sheet))) hits.set(sheet, { internal: scrollExcess(sheet) });
+      const page = sheetIndex + 1;
+      const blockers = [...hits].map(([node, excess]) => ({
+        label, page, block: blockLabel(node), reason: 'el contenido desborda el A4 horizontal',
+        ...(includeMeasurements ? {
+          element: node.getAttribute?.('class') || node.localName,
+          exerciseId: node.closest?.('[data-print-slot-id]')?.dataset.printSlotId,
+          taskId: node.closest?.('[data-print-task-id]')?.dataset.printTaskId,
+          heightPx: node.getBoundingClientRect().height,
+          internalOverflowPx: excess.internal, outsidePagePx: excess.page,
+        } : {}),
+      }));
+      issues.push(...blockers);
+      if (!includeMeasurements) return;
+      const nodes = [...sheet.querySelectorAll(detailBlocks)];
+      const availablePx = bounds.bottom - bounds.top;
+      const end = Math.max(bounds.top, ...[...sheet.children, ...nodes].map(node => node.getBoundingClientRect().bottom));
+      const occupiedPx = Math.max(end - bounds.top, sheet.scrollHeight - (sheet.clientHeight - availablePx));
+      measurements.push({
+        label, page, availablePx, occupiedPx, remainingPx: availablePx - occupiedPx,
+        excessPx: Math.max(0, occupiedPx - availablePx),
+        excessMm: Math.max(0, occupiedPx - availablePx) / PX_PER_MM,
+        blocks: nodes.map(node => {
+          const box = node.getBoundingClientRect();
+          return {
+            element: node.getAttribute('class'), heightPx: box.height,
+            topPx: box.top - bounds.top, bottomPx: box.bottom - bounds.top,
+            excessBelowMarginPx: Math.max(0, box.bottom - bounds.bottom),
+            exerciseId: node.closest('[data-print-slot-id]')?.dataset.printSlotId,
+            taskId: node.closest('[data-print-task-id]')?.dataset.printTaskId,
+          };
+        }),
+        blockers,
+      });
     });
   });
-  return issues;
+  return { issues, measurements };
+}
+
+export function plannedSessionPrintIssues(root) {
+  return inspectPrint(root).issues;
+}
+
+export function plannedSessionPrintReport(root) {
+  const documents = printDocuments(root);
+  const densities = documents.map(node => node.dataset.density);
+  const report = { unit: 'px CSS', tolerancePx: EPSILON_PX,
+    pendingImages: [...(root?.querySelectorAll('img') || [])].filter(image => !image.complete).length };
+  try {
+    for (const density of ['normal', 'compact']) {
+      documents.forEach(node => {
+        if (density === 'compact') node.dataset.density = density;
+        else delete node.dataset.density;
+      });
+      report[density] = inspectPrint(root, true);
+    }
+  } finally {
+    documents.forEach((node, index) => {
+      if (densities[index] === undefined) delete node.dataset.density;
+      else node.dataset.density = densities[index];
+    });
+  }
+  return report;
 }
 
 export function fitPlannedSessionPrint(root) {

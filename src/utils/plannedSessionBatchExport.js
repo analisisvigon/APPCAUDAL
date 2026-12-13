@@ -5,7 +5,7 @@ import {
   loadPlannedDistribution,
   loadPlannedBoardSeedV11,
   loadPlannedExerciseDimensionsV12,
-  loadPlannedLibraryTaskImages,
+  loadPlannedSessionLibraryImages,
   syncPlannedSessionRoster,
 } from '../data/plannedSessionsStore.js';
 import { hydratePlannedEditor } from './plannedSessions.js';
@@ -46,17 +46,7 @@ export const loadPlannedSessionPrintData = async (client, row, clubTeamSeasonId,
   const objectiveData = await attachSessionObjectives(client, data);
   const editor = hydratePlannedEditor(objectiveData.session, objectiveData.slots, objectiveData.items);
   assertHistoricalImagesReady(editor.slots, activityImages);
-  const snapshotMediaByTask = editor.slots.flatMap((slot) => slot.items)
-    .filter((item) => item.kind === 'library_task' && !item.snapshot?.historic_images)
-    .reduce((map, item) => {
-      const media = item.snapshot?.media || [];
-      if (media.length) map[item.sourceTaskId] = media;
-      return map;
-    }, {});
-  const libraryTaskImages = await loadPlannedLibraryTaskImages(client,
-    editor.slots.flatMap((slot) => slot.items)
-      .filter((item) => item.kind === 'library_task' && !item.snapshot?.historic_images)
-      .map((item) => item.sourceTaskId), snapshotMediaByTask);
+  const libraryTaskImages = await loadPlannedSessionLibraryImages(client, editor.slots.flatMap(slot => slot.items));
   // Match the editor's non-persistent reconciliation for legacy rows (or
   // sessions without a distribution row) that do not yet contain a complete
   // zone array. This only affects presentation.

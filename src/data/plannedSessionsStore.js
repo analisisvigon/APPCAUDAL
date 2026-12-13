@@ -1,4 +1,5 @@
 import { parsePlannedSessionValue } from '../utils/plannedSessionValue.js';
+import { validPlannedHttpsLink } from '../utils/plannedSessions.js';
 import { summarizePlayerRealizedTraining } from '../utils/playerRealizedTrainingStats.js';
 import { summarizePlayerSessionAvailability } from '../utils/playerSessionAvailability.js';
 import { normalizeOwnClubName } from '../constants/clubIdentity.js';
@@ -390,11 +391,14 @@ const hydratePlannedLibraryImages = async (client, tasks, media) => {
       (String(task.attachment_mime || '').startsWith('image/') ? task.attachment_path : '');
     try {
       if (imageRows.length) {
-        const images = await Promise.all(imageRows.map(async (image) => ({
-          id: image.id, signedUrl: image.source === 'url' && image.originalUrl
-            ? image.originalUrl : await getTaskMediaSignedUrl(client, image),
-          originalName: image.title || image.originalName || task.name,
-        })));
+        const images = await Promise.all(imageRows.map(async (image) => {
+          const basic = { id: image.id, originalName: image.title || image.originalName || task.name };
+          try {
+            const signedUrl = image.source === 'url' && image.originalUrl
+              ? image.originalUrl : await getTaskMediaSignedUrl(client, image);
+            return { ...basic, signedUrl, unavailable: !signedUrl };
+          } catch { return { ...basic, signedUrl: '', unavailable: true }; }
+        }));
         return [task.id, images];
       }
       if (legacyPath) {
@@ -407,17 +411,55 @@ const hydratePlannedLibraryImages = async (client, tasks, media) => {
     } catch {
       // Una imagen inaccesible no debe impedir abrir ni imprimir la sesión;
       // conservamos un estado explícito para que la interfaz pueda explicarlo.
-      if (imageRows.length || legacyPath) {
-        return [task.id, imageRows.map((image) => ({ id: image.id, signedUrl: '',
-          unavailable: true, originalName: image.originalName || task.attachment_name || task.name })) ||
-          [{ id: `legacy-${task.id}`, signedUrl: '', unavailable: true,
-            originalName: task.attachment_name || task.name }]];
-      }
+      if (legacyPath) return [task.id, [{ id: `legacy-${task.id}`, signedUrl: '', unavailable: true,
+        originalName: task.attachment_name || task.name }]];
     }
     return [task.id, null];
   }));
   return Object.fromEntries(entries.filter(([, image]) => image));
 };
+
+// Each session copy owns its references. An explicit empty media array must not
+// turn into a newly added thumbnail from the current Library.
+export async function loadPlannedSessionLibraryImages(client, items) {
+  const saved = items.filter(item => item.kind === 'library_task' && item.snapshot && !item.snapshot.historic_images);
+  const legacy = [];
+  const sources = new Map();
+  for (const { id, snapshot, sourceTaskId } of saved) {
+    const source = snapshot.source || {};
+    const legacyPath = source.preview_path ||
+      (String(source.attachment_mime || '').startsWith('image/') ? source.attachment_path : '');
+    const media = (Array.isArray(snapshot.media) ? snapshot.media : []).filter(image =>
+      image?.kind === 'image' && (image.source === 'upload' ? image.storage_path || image.storagePath
+        : image.source === 'url' && validPlannedHttpsLink(image.original_url || image.originalUrl)));
+    if (media.length) sources.set(id, media);
+    else if (legacyPath) sources.set(id, [{ id: `legacy-${id}`, kind: 'image', source: 'upload',
+      storage_path: legacyPath, original_name: source.attachment_name || source.name }]);
+    else if (!Object.hasOwn(snapshot, 'media') && sourceTaskId) legacy.push({ id, sourceTaskId });
+  }
+  const result = {};
+  const signedByPath = new Map();
+  await Promise.all([...sources].map(async ([itemId, images]) => {
+    result[itemId] = await Promise.all(images.slice(0, 4).map(async (image, index) => {
+      const path = image.storage_path || image.storagePath;
+      const data = { id: image.id || `${itemId}-${index}`, originalName: image.original_name || image.originalName || image.title };
+      if (image.source === 'url') return { ...data, signedUrl: image.original_url || image.originalUrl };
+      if (!signedByPath.has(path)) signedByPath.set(path, (async () => {
+        try {
+          const { data: signed, error } = await client.storage.from(TRAINING_TASK_MEDIA_BUCKET).createSignedUrl(path, 3600);
+          return error ? '' : signed?.signedUrl || '';
+        } catch { return ''; }
+      })());
+      const signedUrl = await signedByPath.get(path);
+      return { ...data, signedUrl, unavailable: !signedUrl };
+    }));
+  }));
+  if (legacy.length) {
+    const fallback = await loadPlannedLibraryTaskImages(client, legacy.map(item => item.sourceTaskId));
+    for (const { id, sourceTaskId } of legacy) if (fallback[sourceTaskId]) result[id] = fallback[sourceTaskId];
+  }
+  return result;
+}
 
 export const loadPlannedLibraryTaskImages = async (client, taskIds, snapshotMediaByTask = {}) => {
   const ids = [...new Set((taskIds || []).filter(Boolean))];

@@ -43,7 +43,7 @@ import {
   loadPlannedContexts,
   loadPlannedSession as loadPlannedSessionBase,
   listPlannedLibraryTasks,
-  loadPlannedLibraryTaskImages,
+  loadPlannedSessionLibraryImages,
   savePlannedSession,
   savePlannedLibraryVideoLinks,
   savePlannedFreeVideoLinks,
@@ -732,15 +732,7 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
   useEffect(() => {
     let cancelled = false;
     if (!editor?.id) { setSessionLibraryTaskImages({}); return undefined; }
-    const libraryItems = editor.slots.flatMap((slot) => slot.items)
-      .filter((item) => item.kind === 'library_task' && item.sourceTaskId);
-    const ids = libraryItems.map((item) => item.sourceTaskId);
-    const snapshots = libraryItems.reduce((map, item) => {
-      const media = item.snapshot?.media || [];
-      if (media.length) map[item.sourceTaskId] = media;
-      return map;
-    }, {});
-    loadPlannedLibraryTaskImages(client, ids, snapshots).then((images) => {
+    loadPlannedSessionLibraryImages(client, editor.slots.flatMap(slot => slot.items)).then((images) => {
       if (!cancelled) setSessionLibraryTaskImages(images);
     }).catch(() => {
       if (!cancelled) setSessionLibraryTaskImages({});

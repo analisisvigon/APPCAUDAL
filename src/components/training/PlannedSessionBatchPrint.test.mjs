@@ -51,7 +51,7 @@ try {
       { id: 'image-1', originalName: 'Uno.png', signedUrl: 'https://example.test/uno.png' },
       { id: 'image-2', originalName: 'Dos.webp', signedUrl: 'https://example.test/dos.webp' },
     ] } : {},
-    libraryTaskImages: id === 'one' ? { 'photo-source': [1, 2, 3, 4].map((index) => ({
+    libraryTaskImages: id === 'one' ? { 'photo-task': [1, 2, 3, 4].map((index) => ({
       id: `photo-image-${index}`, originalName: `Fotografía ${index}.webp`,
       signedUrl: `https://example.test/fotografia-${index}.webp`,
     })) } : {},

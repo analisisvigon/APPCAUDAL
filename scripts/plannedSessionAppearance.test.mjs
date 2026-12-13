@@ -1,28 +1,27 @@
 // Local fixtures only: no Supabase connection or real player mutations.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { inflateSync } from 'node:zlib';
-import { build } from 'esbuild';
+import { createServer } from 'vite';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
-const cache = path.resolve('node_modules/.cache');
-mkdirSync(cache, { recursive: true });
-async function bundle(name) {
-  const outfile = path.join(cache, `session-appearance-${name}.mjs`);
-  await build({ absWorkingDir: process.cwd(), entryPoints: [`src/components/training/${name}.jsx`], bundle: true,
-    platform: 'node', format: 'esm', jsx: 'automatic', outfile,
-    external: ['react', 'react-dom', 'react/jsx-runtime'], loader: { '.css': 'empty' }, logLevel: 'silent' });
-  return import(pathToFileURL(outfile).href);
+const vite = await createServer({ configFile: false, esbuild: { jsx: 'automatic' },
+  server: { middlewareMode: true, hmr: false }, appType: 'custom' });
+let PlannedSessionPrintPages, PlannedSessionBatchPrintPages, PlannedSessionRoster, Board;
+try {
+  const load = name => vite.ssrLoadModule(`/src/components/training/${name}.jsx`);
+  ({ PlannedSessionPrintPages } = await load('PlannedSessionPrint'));
+  ({ PlannedSessionBatchPrintPages } = await load('PlannedSessionBatchPrint'));
+  ({ default: PlannedSessionRoster } = await load('PlannedSessionRoster'));
+  ({ default: Board } = await load('TrainingTaskBoardPreview'));
+} finally {
+  await vite.close();
 }
-const { PlannedSessionPrintPages } = await bundle('PlannedSessionPrint');
-const { PlannedSessionBatchPrintPages } = await bundle('PlannedSessionBatchPrint');
-const { default: PlannedSessionRoster } = await bundle('PlannedSessionRoster');
-const { default: Board } = await bundle('TrainingTaskBoardPreview');
 const pdfTextMatrices = (pdf) => {
   const matrices = [];
   for (const stream of pdf.matchAll(/(\d+)\s+0\s+obj([\s\S]*?)stream\r?\n/g)) {

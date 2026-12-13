@@ -3,6 +3,8 @@ import FreeActivityClassification from '../FreeActivityClassification.jsx';
 import TrainingObjectiveSelector from './TrainingObjectiveSelector.jsx';
 import { objectiveSelection } from '../../data/trainingObjectiveAssignments.js';
 import { splitTrainingObjectiveText, trainingObjectiveNames } from '../../utils/trainingObjectiveText.js';
+import { plannedSessionArtwork } from '../../utils/plannedSessionArtwork.js';
+import { readTrainingTaskEditorPayload } from '../../utils/trainingTaskEditorPayload.js';
 import {
   getPlannedDuration, getPlannedLibrarySource, getPlannedLibraryValue, PLANNED_PHASES,
   getPlannedLibraryVideoUrls, getPlannedFreeVideoUrls, normalizePlannedVideoUrls,
@@ -11,9 +13,8 @@ import {
 } from '../../utils/plannedSessions';
 import { needsPlannedTextFragmentation, needsPlannedWideSheet, planPlannedSessionPrintSheets, planPlannedSessionSheets } from '../../utils/plannedSessionSheetPages';
 import { getPlannedSessionBoardTeams } from '../../utils/plannedSessionBoardTeams';
-import { readTrainingTaskEditorPayload } from '../../utils/trainingTaskEditorPayload';
 import { printPlannedSessionDocument } from '../../utils/plannedSessionPrintOrientation';
-import { assertPlannedSessionPrintFits, fitPlannedSessionPrint } from '../../utils/plannedSessionPrintLayout';
+import { assertPlannedSessionPrintFits, fitPlannedSessionPrint, plannedSessionPrintReport } from '../../utils/plannedSessionPrintLayout';
 import TrainingTaskBoardPreview from './TrainingTaskBoardPreview';
 import TrainingTaskBoardEditor from './TrainingTaskBoardEditor';
 import PlannedSessionPrint from './PlannedSessionPrint';
@@ -168,14 +169,8 @@ function ExerciseBlock({ slot, number, phase, canEdit, busy, issue, updateSlot, 
       {slot.items.map((task, index) => {
         const taskActivityImages = activityImages[task.id] || [];
         const hasFreeImages = task.kind === 'free' && taskActivityImages.length > 0;
-        const boardPayload = task.kind === 'library_task'
-          ? getPlannedLibraryValue(task, 'editor_payload') || {} : {};
-        const parsedBoard = readTrainingTaskEditorPayload(boardPayload);
-        const boardKind = parsedBoard.kind;
-        const hasBoard = boardKind === 'v1' && Boolean(parsedBoard.scene.board.elements?.length);
-        const historic = task.snapshot?.historic_images === true;
-        const libraryImage = !historic && !hasBoard && boardKind === 'empty'
-          ? libraryTaskImages[task.sourceTaskId] : null;
+        const { payload: boardPayload, boardKind, hasBoard, images, unavailableImages } =
+          plannedSessionArtwork(task, taskActivityImages, libraryTaskImages);
         const boardTeams = task.kind === 'library_task' ? getPlannedSessionBoardTeams(boardPayload) : [];
         const secondary = [
           ['objective', 'Objetivo'], ['technical_content', 'Contenido técnico'],
@@ -245,12 +240,12 @@ function ExerciseBlock({ slot, number, phase, canEdit, busy, issue, updateSlot, 
               </details> : null}
             </div>
             <div className="planned-sheet-representation"><b>REPRESENTACIÓN GRÁFICA</b>
-              <div className={`planned-sheet-board-visual${libraryImage?.signedUrl ? ' planned-sheet-library-image' : ''}`}>
-                {historic && taskActivityImages.length ? <PlannedSessionActivityImageGrid images={taskActivityImages} /> : libraryImage?.signedUrl
-                  ? <img src={libraryImage.signedUrl} alt={libraryImage.originalName || `Representación de ${getPlannedLibraryValue(task, 'name')}`} />
-                  : <TrainingTaskBoardPreview payload={boardPayload} />}
-              </div>
-              {libraryImage?.unavailable && !historic && !hasBoard
+              {hasBoard && <div className="planned-sheet-board-visual"><TrainingTaskBoardPreview payload={boardPayload} /></div>}
+              {images.length > 0 && <PlannedSessionActivityImageGrid className="planned-sheet-board-visual planned-sheet-artwork-images" images={images} />}
+              {!hasBoard && !images.length && <div className="planned-sheet-board-visual">
+                <span>{['invalid', 'unsupported'].includes(boardKind) ? 'Pizarra de la copia no disponible' : 'Sin pizarra en la copia'}</span>
+              </div>}
+              {unavailableImages > 0
                 ? <small className="planned-sheet-library-image-unavailable">Imagen original no disponible.</small> : null}
               {boardTeams.length ? <div className="planned-sheet-team-lists" aria-label="Equipos y jugadores asignados en la pizarra">
                 {boardTeams.map((team) => <div className="planned-sheet-team-line" key={team.key}
@@ -396,6 +391,7 @@ export default function PlannedSessionDocument({ editor, selected, canEdit, busy
   const viewportRef = useRef(null);
   const printRef = useRef(null);
   const [printOverflow, setPrintOverflow] = useState(false);
+  const [printReport, setPrintReport] = useState(null);
   const [boardTaskId, setBoardTaskId] = useState(null);
   const [objectiveTaskId, setObjectiveTaskId] = useState(null);
   const objectiveDialog = useRef(null);
@@ -407,7 +403,7 @@ export default function PlannedSessionDocument({ editor, selected, canEdit, busy
   useEffect(() => {
     if (objectiveLocation && objectiveDialog.current && !objectiveDialog.current.open) objectiveDialog.current.showModal();
   }, [objectiveTaskId, Boolean(objectiveLocation)]);
-  useEffect(() => { setObjectiveTaskId(null); }, [editor.id]);
+  useEffect(() => { setObjectiveTaskId(null); setPrintReport(null); }, [editor.id]);
   useEffect(() => { setBoardTaskId(null); }, [editor.id, editor.revision]);
   useEffect(() => {
     if (zoom !== 'fit' || !viewportRef.current) return undefined;
@@ -433,25 +429,75 @@ export default function PlannedSessionDocument({ editor, selected, canEdit, busy
   })) };
   const printSheets = planPlannedSessionPrintSheets(printEditor.slots);
   useEffect(() => {
+    const root = printRef.current;
+    if (!root) return undefined;
     let frame = 0;
+    let active = true;
     const measure = () => {
-      setPrintOverflow(fitPlannedSessionPrint(printRef.current).length > 0);
+      setPrintOverflow(fitPlannedSessionPrint(root).length > 0);
     };
-    frame = window.requestAnimationFrame(measure);
-    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => {
+    const schedule = () => {
+      if (!active) return;
       window.cancelAnimationFrame(frame);
       frame = window.requestAnimationFrame(measure);
-    }) : null;
-    printRef.current?.querySelectorAll('.planned-print-sheet').forEach((sheet) => observer?.observe(sheet));
-    return () => { window.cancelAnimationFrame(frame); observer?.disconnect(); };
-  }, [editor, selected, roster, guests, availability, selectedMembershipIds, distribution, printSheets.length, objectiveCatalog?.options, libraryTasks]);
+    };
+    schedule();
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(schedule) : null;
+    root.querySelectorAll('.planned-print-sheet').forEach(sheet => observer?.observe(sheet));
+    root.addEventListener('load', schedule, true);
+    root.addEventListener('error', schedule, true);
+    document.fonts?.ready.then(schedule);
+    return () => {
+      active = false;
+      window.cancelAnimationFrame(frame);
+      observer?.disconnect();
+      root.removeEventListener('load', schedule, true);
+      root.removeEventListener('error', schedule, true);
+    };
+  }, [editor, selected, roster, guests, availability, selectedMembershipIds,
+    printedPlayerDistribution, printedSpaceDistribution, distribution, printedFieldDimensions, printedExerciseDimensions,
+    printedMcNumber, printedSessionValue, frozen, leagueLogoUrl, positionById, pitchAppearance, objectiveCatalog?.options,
+    libraryTasks, activityImages, libraryTaskImages]);
+  const measurePrint = () => {
+    const report = plannedSessionPrintReport(printRef.current);
+    const artwork = editor.slots.flatMap(slot => slot.items.map(item => {
+      const { payload, images, unavailableImages, elementCount, boardKind } =
+        plannedSessionArtwork(item, activityImages[item.id], libraryTaskImages);
+      const source = item.snapshot?.source;
+      const originalBoard = source && readTrainingTaskEditorPayload(source.editor_payload);
+      return {
+        itemId: item.id, name: item.kind === 'library_task' ? getPlannedLibraryValue(item, 'name') : item.title,
+        boardSource: Object.hasOwn(item.working || {}, 'editor_payload') ? 'copia editada'
+          : item.snapshot ? 'origen del snapshot' : item.kind === 'library_task' ? 'vista previa' : 'actividad libre',
+        boardKind, schemaVersion: payload.schemaVersion ?? null, elementCount,
+        snapshotBoardKind: originalBoard?.kind ?? null,
+        snapshotElementCount: originalBoard?.scene?.board.elements.length ?? null,
+        snapshotPreviewPathPresent: Boolean(source?.preview_path),
+        snapshotAttachmentPathPresent: Boolean(source?.attachment_path),
+        references: Array.isArray(item.snapshot?.media) ? item.snapshot.media.filter(row => row?.kind === 'image').length : null,
+        images: images.length, unavailableImages,
+      };
+    }));
+    setPrintReport({ sessionId: editor.id, revision: editor.revision, date: editor.session_date, artwork, ...report });
+    setPrintOverflow(fitPlannedSessionPrint(printRef.current).length > 0);
+  };
+  const downloadPrintReport = () => {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(printReport, null, 2)], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `diagnostico-sesion-${editor.session_date || 'borrador'}.json`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
   const printDocument = () => {
     if (boardsError) return;
     try {
       assertHistoricalImagesReady(editor.slots, activityImages);
       assertPlannedSessionPrintFits(printRef.current);
+      setPrintOverflow(false);
       printPlannedSessionDocument();
     } catch (cause) {
+      setPrintOverflow(fitPlannedSessionPrint(printRef.current).length > 0);
       window.alert(cause.message || 'La sesión no cabe completa en dos hojas A4 horizontales.');
     }
   };
@@ -502,7 +548,7 @@ export default function PlannedSessionDocument({ editor, selected, canEdit, busy
     <div className="planned-document-toolbar" aria-label="Vista de hojas">
       <span>Plantilla de sesión · A4 horizontal · {printSheets.length} hojas para imprimir</span>
       <SessionPitchAppearance value={pitchAppearance} onChange={onPitchAppearanceChange} />
-      <button type="button" onClick={printDocument} disabled={Boolean(boardsError || printOverflow)}
+      <button type="button" onClick={printDocument} disabled={Boolean(boardsError)}
         title={boardsError ? 'Recarga las pizarras antes de imprimir' : undefined}>
         Imprimir sesión · A4 horizontal</button>
       <label>Vista <select value={zoom} onChange={(event) => setZoom(event.target.value === 'fit' ? 'fit' : Number(event.target.value))}>
@@ -511,7 +557,28 @@ export default function PlannedSessionDocument({ editor, selected, canEdit, busy
       </select></label>
       <span>Desliza horizontalmente en móvil para recorrer la hoja.</span>
     </div>
-    {printOverflow ? <p className="planned-document-print-warning" role="alert">No se puede imprimir todavía: esta sesión no cabe completa y legible en un máximo de dos hojas A4 horizontales. Revisa el contenido antes de generar el archivo.</p> : null}
+    {printOverflow && <p className="planned-document-print-warning" role="alert">No se puede imprimir todavía: esta sesión no cabe completa y legible en un máximo de dos hojas A4 horizontales.</p>}
+    <details className="planned-document-note" onToggle={event => { if (event.currentTarget.open) measurePrint(); }}>
+      <summary>Diagnóstico de impresión</summary>
+      <button type="button" onClick={measurePrint}>Volver a medir</button>
+      {printReport && <>
+        <button type="button" className="ml-3" onClick={downloadPrintReport}>Descargar informe JSON</button>
+        <p>Imágenes pendientes: {printReport.pendingImages}</p>
+        {['normal', 'compacta'].map((label, index) => <div key={label}>
+          <strong>Maquetación {label}</strong>
+          <ul>{printReport[index ? 'compact' : 'normal'].measurements.map(page => <li key={page.page}>
+            Hoja {page.page} · Útil: {page.availablePx.toFixed(1)} px · Ocupada: {page.occupiedPx.toFixed(1)} px ·
+            Exceso de cajas: {page.excessPx.toFixed(1)} px ({page.excessMm.toFixed(2)} mm)
+            {page.blockers.length === 0 && <div>Sin bloques rechazados por el validador.</div>}
+            {page.blockers.map((block, i) => <div key={i}>
+              {block.block} · Exceso vertical interno {(block.internalOverflowPx?.y || 0).toFixed(1)} px ·
+              Fuera del margen inferior {(block.outsidePagePx?.y || 0).toFixed(1)} px ·
+              Exceso horizontal {Math.max(block.internalOverflowPx?.x || 0, block.outsidePagePx?.x || 0).toFixed(1)} px
+            </div>)}
+          </li>)}</ul>
+        </div>)}
+      </>}
+    </details>
     <div className="planned-document-viewport" ref={viewportRef}>
       <div className="planned-document-pages" style={{ zoom: `${zoom === 'fit' ? fitZoom : zoom}%` }}>
         {sheets.map((sheet, index) => <article className="planned-session-sheet" key={`${sheet.kind}-${index}`}
@@ -679,7 +746,7 @@ export default function PlannedSessionDocument({ editor, selected, canEdit, busy
         <div className="planned-board-dialog-head"><strong>Pizarra de la copia de Sesiones</strong>
           <button type="button" onClick={() => setBoardTaskId(null)}>Cerrar pizarra</button></div>
         <TrainingTaskBoardEditor key={boardLocation.item.id} players={[]}
-          payload={getPlannedLibraryValue(boardLocation.item, 'editor_payload') || {}}
+          payload={plannedSessionArtwork(boardLocation.item).payload}
           readOnly={!canEdit || busy || !boardLocation.item.snapshot}
           onPayloadChange={(payload) => updateTask(boardLocation.slotId, boardLocation.item.id, 'editor_payload', payload)} />
       </div>

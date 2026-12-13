@@ -2,7 +2,7 @@ import { createPortal } from 'react-dom';
 import { getPlannedDuration, getPlannedLibrarySource, getPlannedLibraryValue, PLANNED_PHASES, plannedMicrocycleDisplay } from '../../utils/plannedSessions';
 import { needsPlannedPrintContinuation, planPlannedSessionPrintSheets } from '../../utils/plannedSessionSheetPages';
 import { getPlannedSessionBoardTeams } from '../../utils/plannedSessionBoardTeams';
-import { readTrainingTaskEditorPayload } from '../../utils/trainingTaskEditorPayload';
+import { plannedSessionArtwork } from '../../utils/plannedSessionArtwork.js';
 import TrainingTaskBoardPreview from './TrainingTaskBoardPreview';
 import PlannedSessionRoster from './PlannedSessionRoster';
 import PlannedSessionActivityImageGrid from './PlannedSessionActivityImageGrid';
@@ -46,19 +46,12 @@ function PrintTask({ item, index, hasExerciseDimensions, pitchAppearance, activi
     ['Contenido táctico defensivo', 'tactical_content_defensive'],
   ].map(([label, field]) => ({ label, text: getPlannedLibraryValue(item, field) }))
     .filter((entry) => value(entry.text)) : [];
-  const payload = library ? getPlannedLibraryValue(item, 'editor_payload') || {} : {};
+  const { payload, hasBoard, boardKind, images, unavailableImages } = plannedSessionArtwork(item, activityImages, libraryTaskImages);
   const teams = library ? getPlannedSessionBoardTeams(payload) : [];
   const source = library ? getPlannedLibrarySource(item) : {};
   const seriesCount = library ? getPlannedLibraryValue(item, 'series_count') : null;
   const minutesPerSeries = library ? getPlannedLibraryValue(item, 'minutes_per_series') : null;
-  const parsedBoard = readTrainingTaskEditorPayload(payload);
-  const hasBoard = library && parsedBoard.kind === 'v1' && Boolean(parsedBoard.scene.board.elements?.length);
-  const historic = item.snapshot?.historic_images === true;
-  const libraryImages = library && !historic
-    ? (Array.isArray(libraryTaskImages[item.sourceTaskId])
-      ? libraryTaskImages[item.sourceTaskId]
-      : libraryTaskImages[item.sourceTaskId] ? [libraryTaskImages[item.sourceTaskId]] : []).slice(0, 4)
-    : [];
+  const imageClass = library && !activityImages?.length ? 'planned-print-library-images planned-print-activity-images' : 'planned-print-activity-images';
   const links = getPlannedSessionPrintLinks(item);
   const objectives = item.printObjectiveNames ?? trainingObjectiveNames(item.objectiveEntries);
   return <div className="planned-print-task" data-print-task-id={item.id}>
@@ -73,16 +66,16 @@ function PrintTask({ item, index, hasExerciseDimensions, pitchAppearance, activi
           <b>{entry.label}:</b> {entry.text}</p>)}
       </div>
       <div className="planned-print-graphic"><b>REPRESENTACIÓN GRÁFICA</b>
-        {historic && activityImages?.length ? <PlannedSessionActivityImageGrid images={activityImages} className="planned-print-activity-images" />
-          : hasBoard && libraryImages.length ? <div className="planned-print-board-with-images">
+        {hasBoard && images.length ? <div className="planned-print-board-with-images">
             <div className="planned-print-board"><TrainingTaskBoardPreview payload={payload} pitchAppearance={pitchAppearance} /></div>
-            <PlannedSessionActivityImageGrid images={libraryImages} className="planned-print-activity-images" />
+            <PlannedSessionActivityImageGrid images={images} className={imageClass} />
           </div>
           : hasBoard ? <div className="planned-print-board"><TrainingTaskBoardPreview payload={payload} pitchAppearance={pitchAppearance} /></div>
-          : libraryImages.length ? <PlannedSessionActivityImageGrid images={libraryImages} className="planned-print-library-images" />
-          : activityImages?.length ? <PlannedSessionActivityImageGrid images={activityImages} className="planned-print-activity-images" />
-          : <div className="planned-print-board-empty" aria-label="Pizarra sin contenido" />}
-        {libraryImages.some((image) => image.unavailable) && !historic
+          : images.length ? <PlannedSessionActivityImageGrid images={images} className={imageClass} />
+          : <div className="planned-print-board-empty" aria-label="Pizarra sin contenido">
+            {['invalid', 'unsupported'].includes(boardKind) ? <small>Pizarra de la copia no disponible.</small> : null}
+          </div>}
+        {unavailableImages > 0
           ? <small className="planned-print-library-image-unavailable">Imagen original no disponible.</small> : null}
         {teams.length ? <div className="planned-print-teams">{teams.map((team) =>
           <div key={team.key} style={{ borderLeftColor: team.colorValue || '#333' }}>

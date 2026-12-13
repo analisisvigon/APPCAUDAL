@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { loadPlannedLibraryTaskImages } from './plannedSessionsStore.js';
+import { loadPlannedLibraryTaskImages, loadPlannedSessionLibraryImages } from './plannedSessionsStore.js';
+import { plannedSessionArtwork } from '../utils/plannedSessionArtwork.js';
 
 const makeQuery = (table, rows) => ({
   select() { return this; },
@@ -66,4 +67,20 @@ const unavailable = await loadPlannedLibraryTaskImages(unavailableClient, ['task
 assert.equal(unavailable['task-1'][0].unavailable, true,
   'una imagen original ausente no impide abrir la sesión y devuelve estado explicable');
 
+const board = { schemaVersion: 1, board: { pitchType: 'full', elements: [{ id: 'm', type: 'cone', x: 30, y: 30 }] } };
+const copy = (id, media) => ({ id, kind: 'library_task', sourceTaskId: 'shared-origin',
+  snapshot: { media, source: { editor_payload: board } } });
+const one = copy('one', [{ kind: 'image', source: 'url', original_url: 'https://example.test/one.webp' }]);
+const two = copy('two', [{ kind: 'image', source: 'url', original_url: 'https://example.test/two.webp' }]);
+const empty = copy('empty', []);
+const byCopy = await loadPlannedSessionLibraryImages({ ...client, from() { throw new Error('No consultar tareas actuales'); } }, [one, two, empty]);
+assert.equal(byCopy.one[0].signedUrl, 'https://example.test/one.webp');
+assert.equal(byCopy.two[0].signedUrl, 'https://example.test/two.webp');
+assert.equal(byCopy.empty, undefined);
+assert.equal(plannedSessionArtwork(one, [], byCopy).hasBoard, true);
+assert.equal(plannedSessionArtwork(one, [], byCopy).images.length, 1);
+const override = { ...one, working: { editor_payload: { schemaVersion: 1, board: { ...board.board, elements: [] } } } };
+assert.equal(plannedSessionArtwork(override, [], byCopy).hasBoard, false, 'la copia vaciada conserva su edición');
+assert.equal(plannedSessionArtwork(override, [], byCopy).images.length, 1, 'una foto se muestra también con pizarra V1 vacía');
+assert.equal(plannedSessionArtwork({ ...override, working: { editor_payload: { schemaVersion: 99 } } }).boardKind, 'unsupported');
 console.log('planned session original image references tests passed');
