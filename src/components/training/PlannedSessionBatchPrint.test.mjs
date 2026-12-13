@@ -20,9 +20,11 @@ try {
     })) } };
   const slot = (id, phase) => ({ id, phase, duration: '15', items: [{ id: `${id}-task`, kind: 'free',
     title: `Título ${id}`, description: `Desarrollo ${id}`,
+    ...(id === 'activation' ? { objectiveEntries: [{ id: 'c', name: 'Coberturas' }, { id: 'd', name: 'Centros laterales', primary: true }] } : {}),
     url: id === 'activation' ? 'https://youtu.be/AbCdEf12345' : '' }] });
   const librarySlot = { id: 'library', phase: 'main', duration: '15', items: [{
     id: 'library-task', kind: 'library_task', sourceTaskId: 'source-task', minutes: '15',
+    objectiveEntries: [{ id: 'a', name: 'Amplitud' }],
     snapshot: { snapshot_version: 1, source_task_id: 'source-task', working: {}, media: [
       { id: 'video-1', kind: 'video', source: 'url', original_url: 'https://youtu.be/Library001' },
       { id: 'video-2', kind: 'video', source: 'url', original_url: 'https://video.example.test/library-2' },
@@ -96,6 +98,22 @@ try {
   }));
   assert.match(individualMarkup, /href="https:\/\/youtu\.be\/AbCdEf12345"/);
   assert.match(individualMarkup, /href="https:\/\/video\.example\.test\/library-2"/);
+  for (const output of [markup, individualMarkup]) {
+    assert.match(output, /Título activation[\s\S]*Objetivos:<\/span> Centros laterales · Coberturas/);
+    assert.match(output, /Objetivos:<\/span> Amplitud/);
+    assert.equal((output.match(/class="planned-print-task-objectives"/g) || []).length, 2);
+    assert.doesNotMatch(output, /<dialog|Editar objetivos|Buscar un objetivo|objetivos seleccionados/);
+  }
+  const allSlots = ['activation', 'main', 'main', 'main'].map((phase, index) => {
+    const row = slot(`all-${index}`, phase);
+    row.items[0].objectiveEntries = [{ id: 'a', name: 'Amplitud' }, { id: 'c', name: 'Coberturas' }];
+    return row;
+  });
+  const allMarkup = renderToStaticMarkup(React.createElement(PlannedSessionPrintPages, {
+    editor: session('all', 9, allSlots).editor, selected: { team_name: 'Equipo', label: '2026/27' },
+  }));
+  assert.equal((allMarkup.match(/class="planned-print-task-objectives"/g) || []).length, 4);
+  assert.equal((allMarkup.match(/class="planned-print-sheet /g) || []).length, 2);
   assert.ok((individualMarkup.match(/class="planned-print-sheet /g) || []).length <= 2,
     'la impresión individual conserva el máximo de dos hojas');
   assert.doesNotMatch(markup, /<button|<input|<textarea/, 'las hojas no contienen controles de edición');

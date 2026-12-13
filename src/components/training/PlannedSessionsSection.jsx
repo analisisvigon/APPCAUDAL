@@ -1169,7 +1169,10 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
           throw new Error('La revisión devuelta no coincide con la sesión recargada.');
         }
         assertPlanned03cReload(working, fresh, revision, orderChanged);
-        verifyPlannedObjectiveChanges(objectiveChanges, fresh);
+        if (objectiveChanges.length) {
+          stage = 'verificar objetivos de los ejercicios';
+          verifyPlannedObjectiveChanges(objectiveChanges, fresh);
+        }
         revision = fresh.revision;
         setEditor(fresh); setBaseline(fresh);
         working = fresh; original = fresh;
@@ -1259,7 +1262,8 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
         stage = 'guardar dimensiones del campo';
         const nextRevision = await savePlannedFieldDimensionsV11(client, working.id, revision, fieldDimensions);
         advance(nextRevision);
-        const [data, seed] = await Promise.all([loadPlannedSession(client, working.id, selected.id),
+        stage = 'verificar dimensiones del campo';
+        const [data, seed] = await Promise.all([loadPlannedSessionBase(client, working.id, selected.id),
           loadPlannedBoardSeedV11(client, working.id)]);
         const nextField = { length_m: seed?.field_length_m ?? '', width_m: seed?.field_width_m ?? '' };
         if (data.session.revision !== revision || !sameFieldDimensions(nextField, fieldDimensions))
@@ -1273,17 +1277,20 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
           ? await savePlannedDistributionV12(client, working.id, revision, boardPayload, dimensionsPayload)
           : await savePlannedDistribution(client, working.id, revision, boardPayload);
         advance(nextRevision);
+        stage = 'verificar pizarras y medidas de ejercicios';
         const [data, savedRow, savedDimensions] = await Promise.all([
-          loadPlannedSession(client, working.id, selected.id), loadPlannedDistribution(client, working.id),
+          loadPlannedSessionBase(client, working.id, selected.id), loadPlannedDistribution(client, working.id),
           v12Supported ? loadPlannedExerciseDimensionsV12(client, working.id) : Promise.resolve([]),
         ]);
         const savedBoard = normalizeDistribution(savedRow);
         const loadedDimensions = normalizeExerciseDimensions(savedDimensions);
-        if (data.session.revision !== revision ||
-            distributionPayloadKey(savedBoard) !== distributionPayloadKey(boardPayload) ||
-            (v12Supported && exerciseDimensionsKey(loadedDimensions) !==
-              exerciseDimensionsKey(normalizeExerciseDimensions(dimensionsPayload))))
-          throw new Error('Las pizarras recargadas no coinciden con el guardado.');
+        if (data.session.revision !== revision)
+          throw new Error(`La revisión recargada es ${data.session.revision} y el guardado devolvió ${revision}.`);
+        if (distributionPayloadKey(savedBoard) !== distributionPayloadKey(boardPayload))
+          throw new Error('La distribución recargada no coincide con la que se envió.');
+        if (v12Supported && exerciseDimensionsKey(loadedDimensions) !==
+            exerciseDimensionsKey(normalizeExerciseDimensions(dimensionsPayload)))
+          throw new Error('Las medidas de ejercicios recargadas no coinciden con las que se enviaron.');
         setDistribution(!roster.length ? { ...savedBoard, formation_key: distribution.formation_key } : savedBoard);
         setDistributionBaseline(savedBoard);
         if (v12Supported) {

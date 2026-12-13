@@ -64,6 +64,7 @@ const detailRows = {
     duration_minutes: 20 }],
   planned_session_items: [{ id: 'item-id', slot_id: 'slot-id', session_id: 'first', kind: 'library_task',
     source_task_uuid_snapshot: 'task-id', task_snapshot: snapshot, sort_order: 1 }],
+  planned_session_item_objectives: [{ item_id: 'item-id', effective_selection: [{ id: 'coverage', name: 'Coberturas' }], correction: null, revision: 0 }],
   planned_session_player_roster: [{ session_id: 'first', player_id: 'player-id',
     player_name_snapshot: 'Jugador histórico', position_key_snapshot: 'defender',
     specific_position_key_snapshot: 'right_back', is_active_for_session: true }],
@@ -95,6 +96,7 @@ const detailClient = {
   storage: { from() { return { async createSignedUrl(path) { return { data: { signedUrl: `signed:${path}` }, error: null }; } }; } },
 };
 const printed = await loadPlannedSessionPrintData(detailClient, rows[0], 'cts-a', false);
+assert.deepEqual(printed.editor.slots[0].items[0].objectiveEntries, [{ id: 'coverage', name: 'Coberturas' }]);
 assert.equal(printed.editor.slots[0].items[0].snapshot, snapshot,
   'la exportación conserva la copia histórica y sus cambios sin consultar Biblioteca');
 assert.equal(printed.roster[0].player_name_snapshot, 'Jugador histórico');

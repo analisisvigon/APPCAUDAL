@@ -46,6 +46,9 @@ const slots = [
     { id: 'free-images', kind: 'free', title: 'Actividad con imágenes', description: 'Repetir el recorrido indicado.' },
   ] },
 ];
+for (const slot of slots) for (const item of slot.items) {
+  item.objectiveEntries = [{ id: 'coverage', name: 'Coberturas' }, { id: 'cross', name: 'Defensa de centros laterales', primary: true }];
+}
 const specific = ['goalkeeper','centre_back','right_back','holding_midfield','right_winger','centre_forward'];
 const natural = { goalkeeper: 'goalkeeper', centre_back: 'defender', right_back: 'defender',
   holding_midfield: 'midfielder', right_winger: 'forward', centre_forward: 'forward' };

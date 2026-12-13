@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import FreeActivityClassification from '../FreeActivityClassification.jsx';
 import TrainingObjectiveSelector from './TrainingObjectiveSelector.jsx';
 import { objectiveSelection } from '../../data/trainingObjectiveAssignments.js';
+import { splitTrainingObjectiveText, trainingObjectiveNames } from '../../utils/trainingObjectiveText.js';
 import {
   getPlannedDuration, getPlannedLibrarySource, getPlannedLibraryValue, PLANNED_PHASES,
   getPlannedLibraryVideoUrls, getPlannedFreeVideoUrls, normalizePlannedVideoUrls,
@@ -151,7 +152,7 @@ function ExerciseBlock({ slot, number, phase, canEdit, busy, issue, updateSlot, 
   libraryError, selectLibraryTask, switchToFreeTask, openBoard,
   exerciseDimensionsSupported, exerciseDimensions, onExerciseDimensionChange, exerciseDimensionIssue,
   seriesSupported, contentSupported, libraryVideoLinksSupported, activityImages, persistedItemIds,
-  libraryTaskImages, objectiveCatalog, canEditObjectives,
+  libraryTaskImages, objectiveCatalog, canEditObjectives, openObjectives,
   onAddActivityImages, onRemoveActivityImage, onReplaceActivityImage, onMoveActivityImage }) {
   if (!slot) return <div className="planned-sheet-exercise planned-sheet-exercise-empty">
     <h3><PhaseName phase={phase} /></h3><p className="planned-sheet-reserved-hint">Sin ejercicio planificado en esta fase.</p>
@@ -183,7 +184,9 @@ function ExerciseBlock({ slot, number, phase, canEdit, busy, issue, updateSlot, 
           ['tactical_content_defensive', 'Contenido táctico defensivo', true],
           ['observations', 'Observaciones de la tarea'],
         ];
-        const hasSecondary = secondary.some(([field]) => String(getPlannedLibraryValue(task, field) ?? '').trim());
+        const secondaryValue = field => field === 'objective' ? splitTrainingObjectiveText(getPlannedLibraryValue(task, field)).manual
+          : getPlannedLibraryValue(task, field);
+        const hasSecondary = secondary.some(([field]) => String(secondaryValue(field) ?? '').trim());
         const hasMaterial = String(getPlannedLibraryValue(task, 'material') ?? '').trim();
         const count = getPlannedLibraryValue(task, 'series_count');
         const perSeries = getPlannedLibraryValue(task, 'minutes_per_series');
@@ -191,16 +194,18 @@ function ExerciseBlock({ slot, number, phase, canEdit, busy, issue, updateSlot, 
           perSeries !== null && perSeries !== undefined && perSeries !== '';
         const objectiveEntries = task.objectiveEntries ?? (task.kind === 'library_task' && !task.snapshot
           ? libraryTasks.find(entry => entry.id === task.sourceTaskId)?.objectiveEntries : []);
+        const objectives = trainingObjectiveNames(objectiveEntries, task.objectiveSelection, objectiveCatalog?.options);
+        const objectiveLine = (objectives.length > 0 || (objectiveCatalog?.teamId && objectiveEntries && canEditObjectives)) &&
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 px-2 py-1 text-xs">
+            {objectives.length > 0 && <span className="min-w-0 [overflow-wrap:anywhere]"><strong>Objetivos:</strong> {objectives.join(' · ')}</span>}
+            {objectiveCatalog?.canWrite && objectiveEntries && canEditObjectives && <button type="button"
+              className="rounded border border-slate-400 px-1.5 py-0.5 text-blue-900" disabled={busy}
+              onClick={() => openObjectives(task.id)}>Editar objetivos</button>}
+          </div>;
         return <div className={`planned-sheet-task ${task.kind === 'library_task' ? 'planned-sheet-library-task' : ''}`} key={task.id}>
         <div className="planned-sheet-task-head">Tarea {String.fromCharCode(65 + index)}{index === 0 ? ' · principal' : ' · simultánea'}</div>
         <LibraryTaskPicker task={task} slotId={slot.id} tasks={libraryTasks} loading={libraryLoading}
           error={libraryError} disabled={!canEdit || busy || hasFreeImages} onSelect={selectLibraryTask} onFree={switchToFreeTask} />
-        {objectiveCatalog?.teamId && objectiveEntries && <div className="planned-sheet-secondary-print-hidden min-w-0 border-t border-slate-200 p-2">
-          <TrainingObjectiveSelector {...objectiveCatalog} entries={objectiveEntries} light
-            selection={task.objectiveSelection ?? objectiveSelection(objectiveEntries)}
-            disabled={!canEditObjectives || !objectiveCatalog.canWrite || busy}
-            onChange={value => updateTask(slot.id, task.id, 'objectiveSelection', value)} />
-        </div>}
         {hasFreeImages ? <small className="planned-activity-image-lock-note">Quita las imágenes antes de sustituir o retirar esta actividad.</small> : null}
         {task.kind === 'library_task' ? <>
           {!task.snapshot ? <p className="planned-sheet-copy-note">Vista previa. La dosificación se personaliza solo para esta sesión al guardar la copia.</p> : null}
@@ -208,6 +213,7 @@ function ExerciseBlock({ slot, number, phase, canEdit, busy, issue, updateSlot, 
             disabled={!canEdit || busy || !task.snapshot}
             issue={fieldIssue('name', slot.id, task.id)}
             onChange={(value) => updateTask(slot.id, task.id, 'name', value)} />
+          {objectiveLine}
           <div className="planned-sheet-task-body">
             <div className="planned-sheet-explanation"><b>EXPLICACIÓN</b>
               <SheetField label="DESARROLLO" value={getPlannedLibraryValue(task, 'description')} multiline printMirror
@@ -230,8 +236,8 @@ function ExerciseBlock({ slot, number, phase, canEdit, busy, issue, updateSlot, 
                 {secondary.map(([field, label, needsContent]) => (canEdit && task.snapshot &&
                     (field !== 'tactical_content' || String(getPlannedLibrarySource(task).tactical_content ?? '').trim()) &&
                     (!needsContent || contentSupported)) ||
-                    String(getPlannedLibraryValue(task, field) ?? '').trim()
-                  ? <SheetField key={field} label={label} value={getPlannedLibraryValue(task, field)} multiline
+                    String(secondaryValue(field) ?? '').trim()
+                  ? <SheetField key={field} label={label} value={secondaryValue(field)} multiline
                     maxLength={needsContent ? 10000 : undefined}
                     disabled={!canEdit || busy || !task.snapshot || (needsContent && !contentSupported)}
                     issue={fieldIssue(field, slot.id, task.id)}
@@ -286,6 +292,7 @@ function ExerciseBlock({ slot, number, phase, canEdit, busy, issue, updateSlot, 
         </details>}
         <SheetField label="Nombre" value={task.title} className="planned-sheet-objective" disabled={!canEdit || busy}
           issue={fieldIssue('title', slot.id, task.id)} onChange={(value) => updateTask(slot.id, task.id, 'title', value)} />
+        {objectiveLine}
         <div className="planned-sheet-task-body">
           <div className="planned-sheet-explanation">
             <b>EXPLICACIÓN</b>
@@ -366,7 +373,7 @@ export default function PlannedSessionDocument({ editor, selected, canEdit, busy
   objectiveCatalog, canEditObjectives,
   pitchAppearance = 'green', onPitchAppearanceChange,
   updateEditor, updateSlot, updateTask, moveSlot, moveItem, moveItemToSlot,
-  addExercise, addTask, removeTask, removeSlot, changePhase, libraryTasks, libraryLoading,
+  addExercise, addTask, removeTask, removeSlot, changePhase, libraryTasks = [], libraryLoading,
   libraryError, selectLibraryTask, switchToFreeTask, roster, guests = [], frozen,
   selectedMembershipIds, availability, onSelectPlayer, onAvailability, onGuestsChange, canEditGuests = false,
   distribution, printedPlayerDistribution, printedSpaceDistribution, fieldDimensions, printedFieldDimensions,
@@ -390,6 +397,17 @@ export default function PlannedSessionDocument({ editor, selected, canEdit, busy
   const printRef = useRef(null);
   const [printOverflow, setPrintOverflow] = useState(false);
   const [boardTaskId, setBoardTaskId] = useState(null);
+  const [objectiveTaskId, setObjectiveTaskId] = useState(null);
+  const objectiveDialog = useRef(null);
+  const objectiveLocation = editor.slots.flatMap(slot => slot.items.map(item => ({ slotId: slot.id, item })))
+    .find(({ item }) => item.id === objectiveTaskId);
+  const activeObjectives = objectiveLocation?.item;
+  const activeEntries = activeObjectives?.objectiveEntries ??
+    (activeObjectives?.snapshot ? [] : libraryTasks.find(task => task.id === activeObjectives?.sourceTaskId)?.objectiveEntries) ?? [];
+  useEffect(() => {
+    if (objectiveLocation && objectiveDialog.current && !objectiveDialog.current.open) objectiveDialog.current.showModal();
+  }, [objectiveTaskId, Boolean(objectiveLocation)]);
+  useEffect(() => { setObjectiveTaskId(null); }, [editor.id]);
   useEffect(() => { setBoardTaskId(null); }, [editor.id, editor.revision]);
   useEffect(() => {
     if (zoom !== 'fit' || !viewportRef.current) return undefined;
@@ -406,7 +424,14 @@ export default function PlannedSessionDocument({ editor, selected, canEdit, busy
     return () => window.removeEventListener('resize', updateFitZoom);
   }, [zoom]);
   const sheets = planPlannedSessionSheets(editor.slots);
-  const printSheets = planPlannedSessionPrintSheets(editor.slots);
+  const printEditor = { ...editor, slots: editor.slots.map(slot => ({
+    ...slot, items: slot.items.map(item => ({
+      ...item, printObjectiveNames: trainingObjectiveNames(
+        item.objectiveEntries ?? (item.snapshot ? [] : libraryTasks.find(task => task.id === item.sourceTaskId)?.objectiveEntries),
+        item.objectiveSelection, objectiveCatalog?.options),
+    })),
+  })) };
+  const printSheets = planPlannedSessionPrintSheets(printEditor.slots);
   useEffect(() => {
     let frame = 0;
     const measure = () => {
@@ -419,7 +444,7 @@ export default function PlannedSessionDocument({ editor, selected, canEdit, busy
     }) : null;
     printRef.current?.querySelectorAll('.planned-print-sheet').forEach((sheet) => observer?.observe(sheet));
     return () => { window.cancelAnimationFrame(frame); observer?.disconnect(); };
-  }, [editor, selected, roster, guests, availability, selectedMembershipIds, distribution, printSheets.length]);
+  }, [editor, selected, roster, guests, availability, selectedMembershipIds, distribution, printSheets.length, objectiveCatalog?.options, libraryTasks]);
   const printDocument = () => {
     if (boardsError) return;
     try {
@@ -452,7 +477,7 @@ export default function PlannedSessionDocument({ editor, selected, canEdit, busy
         .map((entry) => ({ id: entry.id, number: numberOf(entry.id) })) : []}
       fieldIssue={fieldIssue} libraryTasks={libraryTasks} libraryLoading={libraryLoading}
       libraryError={libraryError} selectLibraryTask={selectLibraryTask}
-      objectiveCatalog={objectiveCatalog} canEditObjectives={canEditObjectives}
+      objectiveCatalog={objectiveCatalog} canEditObjectives={canEditObjectives} openObjectives={setObjectiveTaskId}
       switchToFreeTask={switchToFreeTask} openBoard={setBoardTaskId}
       exerciseDimensionsSupported={exerciseDimensionsSupported}
       seriesSupported={seriesSupported}
@@ -629,7 +654,7 @@ export default function PlannedSessionDocument({ editor, selected, canEdit, busy
       </div>
     </div>
     <p className="planned-document-note">Vista editorial de 03B. La exportación PDF definitiva y las zonas marcadas como pendientes no están activadas.</p>
-    <PlannedSessionPrint editor={editor} selected={selected} pages={printSheets} printRef={printRef} pitchAppearance={pitchAppearance}
+    <PlannedSessionPrint editor={printEditor} selected={selected} pages={printSheets} printRef={printRef} pitchAppearance={pitchAppearance}
       activityImages={activityImages}
       libraryTaskImages={libraryTaskImages}
       mcNumber={printedMcNumber}
@@ -640,6 +665,15 @@ export default function PlannedSessionDocument({ editor, selected, canEdit, busy
       exerciseDimensions={exerciseDimensionsSupported ? printedExerciseDimensions : {}}
       playerDistribution={printableDistribution}
       positionById={positionById} />
+    {objectiveLocation && objectiveCatalog?.teamId && <dialog ref={objectiveDialog} onClose={() => setObjectiveTaskId(null)}
+      aria-label="Editar objetivos" className="planned-sheet-secondary-print-hidden m-auto w-[min(90vw,42rem)] rounded-2xl bg-slate-950 p-5 text-white backdrop:bg-black/60">
+      <button type="button" className="mb-3 rounded border border-white/20 px-3 py-1"
+        onClick={() => objectiveDialog.current?.close()}>Cerrar objetivos</button>
+      <TrainingObjectiveSelector {...objectiveCatalog} entries={activeEntries}
+        selection={activeObjectives.objectiveSelection ?? objectiveSelection(activeEntries)}
+        disabled={!canEditObjectives || !objectiveCatalog.canWrite || busy}
+        onChange={value => updateTask(objectiveLocation.slotId, activeObjectives.id, 'objectiveSelection', value)} />
+    </dialog>}
     {boardLocation?.item.kind === 'library_task' ? <div className="planned-board-dialog-backdrop">
       <div className="planned-board-dialog" role="dialog" aria-modal="true" aria-label="Editar pizarra de la copia">
         <div className="planned-board-dialog-head"><strong>Pizarra de la copia de Sesiones</strong>

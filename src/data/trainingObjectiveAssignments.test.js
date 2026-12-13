@@ -9,6 +9,7 @@ import { saveTrainingTask } from '../utils/trainingTaskStore.js';
 import { createPlannedLibraryItem, hydratePlannedEditor, reconcilePlannedDoseSave } from '../utils/plannedSessions.js';
 import { savePlannedSession } from './plannedSessionsStore.js';
 import { aggregateGroupTraining } from '../utils/groupTrainingAnalysis.js';
+import { composeTrainingObjectiveText, splitTrainingObjectiveText, trainingObjectiveNames } from '../utils/trainingObjectiveText.js';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const entries = [
@@ -145,7 +146,22 @@ assert.match(sql, /planned_session_delete_contract_v1\(\) is not true[\s\S]*plan
 const taskForm = read('../components/training/TrainingTasksSection.jsx');
 assert.match(taskForm, /Objetivo principal[\s\S]*Descripción[\s\S]*col-span-2">\{objectiveField\}[\s\S]*Fase del juego/);
 const sessionForm = read('../components/training/PlannedSessionDocument.jsx');
-assert.match(sessionForm, /planned-sheet-secondary-print-hidden[^"]*">\s*<TrainingObjectiveSelector/);
+assert.match(sessionForm, /<PlannedSessionPrint[\s\S]*<dialog[\s\S]*<TrainingObjectiveSelector/);
+assert.equal((sessionForm.match(/<TrainingObjectiveSelector/g) || []).length, 1);
+const originalText = 'Orientar la presión.\nMantener las ayudas.';
+assert.deepEqual(splitTrainingObjectiveText(originalText), { generated: '', manual: originalText });
+const catalogEntries = [
+  { id: 'a', name: 'Coberturas' }, { id: 'b', name: 'Centros laterales', primary: true },
+  { id: 'c', name: ' coberturas ' },
+];
+assert.deepEqual(trainingObjectiveNames(), []);
+assert.deepEqual(trainingObjectiveNames([catalogEntries[0]]), ['Coberturas']);
+assert.deepEqual(trainingObjectiveNames(catalogEntries), ['Centros laterales', 'Coberturas']);
+assert.deepEqual(trainingObjectiveNames(catalogEntries, { objectiveIds: ['a'], primaryObjectiveId: null }), ['Coberturas']);
+const descriptive = composeTrainingObjectiveText(trainingObjectiveNames(catalogEntries).join(' · '), originalText);
+const decoded = splitTrainingObjectiveText(descriptive);
+assert.equal(composeTrainingObjectiveText(decoded.generated, decoded.manual), descriptive);
+assert.equal(composeTrainingObjectiveText('', decoded.manual), originalText);
 const rollback = read('../../supabase_training_objectives_phase2_rollback.sql');
 assert.match(rollback, /access exclusive mode[\s\S]*if exists[\s\S]*raise exception[\s\S]*drop table/);
 assert.doesNotMatch(rollback, /drop .* cascade/i);

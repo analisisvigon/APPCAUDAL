@@ -9,6 +9,7 @@ import PlannedSessionActivityImageGrid from './PlannedSessionActivityImageGrid';
 import { SessionPlayerDistribution, SessionSpaceDistribution } from './PlannedSessionDistributionBoards';
 import { sessionPlayerCounts } from '../../utils/plannedSessionPlayers';
 import { getPlannedSessionPrintLinks } from '../../utils/plannedSessionPrintLinks.js';
+import { trainingObjectiveNames } from '../../utils/trainingObjectiveText.js';
 import { OWN_CLUB_IDENTITY, getOwnClubDisplayName } from '../../constants/clubIdentity';
 import './plannedSessionPrint.css';
 
@@ -59,8 +60,13 @@ function PrintTask({ item, index, hasExerciseDimensions, pitchAppearance, activi
       : libraryTaskImages[item.sourceTaskId] ? [libraryTaskImages[item.sourceTaskId]] : []).slice(0, 4)
     : [];
   const links = getPlannedSessionPrintLinks(item);
+  const objectives = item.printObjectiveNames ?? trainingObjectiveNames(item.objectiveEntries);
   return <div className="planned-print-task" data-print-task-id={item.id}>
-    <div className="planned-print-task-name"><b>Tarea {String.fromCharCode(65 + index)}</b><strong>{value(name)}</strong></div>
+    <div className="planned-print-task-name"><b>Tarea {String.fromCharCode(65 + index)}</b>
+      {objectives.length ? <div className="planned-print-task-identity"><strong>{value(name)}</strong>
+        <p className="planned-print-task-objectives"><span>Objetivos:</span> {objectives.join(' · ')}</p>
+      </div> : <strong>{value(name)}</strong>}
+    </div>
     <div className="planned-print-task-content">
       <div className="planned-print-development"><b>DESARROLLO</b><p>{value(description)}</p>
         {extraContent.map((entry) => <p className="planned-print-content-line" key={entry.label}>
