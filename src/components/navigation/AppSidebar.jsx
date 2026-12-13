@@ -52,13 +52,13 @@ function SidebarBody({ collapsed, mobile = false, activeTab, onSelect, onToggle,
       {STAFF_NAV_GROUPS.map((group) => <div key={group.title}>
         {!collapsed ? <h2 className="mb-1 px-3 text-[10px] font-black uppercase tracking-[0.19em] text-slate-500">{group.title}</h2> : <div className="mx-auto mb-2 h-px w-6 bg-white/10" aria-hidden="true" />}
         <div className="space-y-0.5">{group.items.map((item) => <button key={item.name} type="button" onClick={() => onSelect(item.name)}
-          aria-current={activeTab === item.name ? 'page' : undefined} aria-label={collapsed ? item.name : undefined}
-          onMouseEnter={collapsed ? (event) => onTooltip?.({ name: item.name, top: event.currentTarget.getBoundingClientRect().top }) : undefined}
+          aria-current={activeTab === item.name ? 'page' : undefined} aria-label={collapsed ? (item.label || item.name) : undefined}
+          onMouseEnter={collapsed ? (event) => onTooltip?.({ name: item.label || item.name, top: event.currentTarget.getBoundingClientRect().top }) : undefined}
           onMouseLeave={collapsed ? (event) => { if (document.activeElement !== event.currentTarget) onTooltip?.(null); } : undefined}
-          onFocus={collapsed ? (event) => onTooltip?.({ name: item.name, top: event.currentTarget.getBoundingClientRect().top }) : undefined}
+          onFocus={collapsed ? (event) => onTooltip?.({ name: item.label || item.name, top: event.currentTarget.getBoundingClientRect().top }) : undefined}
           onBlur={collapsed ? () => onTooltip?.(null) : undefined}
           className={`group flex min-h-11 w-full items-center rounded-xl text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-caudal-electric ${collapsed ? 'justify-center px-2' : 'gap-3 px-3'} ${activeTab === item.name ? 'bg-caudal-electric text-slate-950 shadow-[0_8px_22px_rgba(79,140,255,0.18)]' : 'text-slate-300 hover:bg-white/[0.08] hover:text-white'}`}>
-          <NavIcon name={item.icon} />{!collapsed ? <span className="truncate text-sm font-semibold">{item.name}</span> : null}
+          <NavIcon name={item.icon} />{!collapsed ? <span className="truncate text-sm font-semibold">{item.label || item.name}</span> : null}
         </button>)}</div>
       </div>)}
     </nav>

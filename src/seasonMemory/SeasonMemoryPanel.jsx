@@ -79,7 +79,7 @@ export default function SeasonMemoryPanel({ client, identity, sessionUserId, lea
       const [freshSnapshot, freshTraining] = await Promise.all([
         loadRealSeasonMemorySnapshot(client, freshContext, { includeIndividual: true,
           individualOptions: { seasonRange: true, allowedPlayerIds: freshRoster.historical.map((player) => player.globalPlayerId) } }),
-        loadRealTrainingSummary(client, freshContext),
+        loadRealTrainingSummary(client, freshContext, { includeObjectives: true }),
       ]);
       const freshModel = buildRealSeasonMemory({ context: freshContext, ...freshSnapshot, includeAllIndividualPlayers: true, now: new Date() });
       const crestDataUrl = await loadCrest(freshContext.crest);
@@ -148,7 +148,7 @@ export default function SeasonMemoryPanel({ client, identity, sessionUserId, lea
       const [freshSnapshot, freshTraining] = await Promise.all([
         loadRealSeasonMemorySnapshot(client, freshContext, { includeIndividual: selectedChapters.includes('players'),
           individualOptions: { seasonRange: true, allowedPlayerIds: freshRoster.historical.map((player) => player.globalPlayerId) } }),
-        needsTraining ? loadRealTrainingSummary(client, freshContext) : Promise.resolve(null),
+        needsTraining ? loadRealTrainingSummary(client, freshContext, { includeObjectives: selectedChapters.includes('group') }) : Promise.resolve(null),
       ]);
       const freshModel = buildRealSeasonMemory({ context: freshContext, ...freshSnapshot, includeAllIndividualPlayers: selectedChapters.includes('players'), now: new Date() });
       const crestDataUrl = includeCover || selectedChapters.includes('roster') ? await loadCrest(freshContext.crest) : null;

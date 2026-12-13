@@ -1,6 +1,22 @@
 import { objectiveNameKey } from './trainingObjectivesStore.js';
 
 export const EMPTY_OBJECTIVES = Object.freeze({ objectiveIds: Object.freeze([]), primaryObjectiveId: null });
+export const activityObjectiveState = row => row?.effective_selection?.length ? 'classified'
+  : Array.isArray(row?.correction) && row.correction.length === 0 ? 'omitted' : 'pending';
+
+export async function omitActivityObjectives(client, ctsId, candidates, onSaved) {
+  const saved = [], failed = [];
+  for (const { id, revision, name } of candidates) {
+    try {
+      const result = await saveActivityObjectives(client, ctsId, id, revision, EMPTY_OBJECTIVES);
+      onSaved(result);
+      saved.push({ id, name });
+    } catch (error) {
+      failed.push({ id, name, error });
+    }
+  }
+  return { saved, failed };
+}
 
 export function objectiveSelection(entries = []) {
   return {
@@ -75,8 +91,10 @@ export function verifyPlannedObjectiveChanges(changes, editor) {
 export function filterRealizedActivities(activities, assignments, filters) {
   const name = objectiveNameKey(filters.name || '');
   return activities.filter(item => {
-    const entries = assignments.get(item.id)?.effective_selection || [];
+    const row = assignments.get(item.id);
+    const entries = row?.effective_selection || [];
     return (filters.selection !== 'with' || entries.length > 0) &&
+      (!filters.status || filters.status === activityObjectiveState(row)) &&
       (filters.selection !== 'without' || entries.length === 0) &&
       (filters.selection !== 'invalid' || !item.hasValidType) &&
       (!filters.mc || filters.mc === (item.mc == null ? 'none' : String(item.mc))) &&

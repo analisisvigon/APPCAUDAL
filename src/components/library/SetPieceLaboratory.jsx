@@ -141,7 +141,7 @@ function LaboratoryPrintPreview({ items, onClose }) {
         <div><p className="text-xs font-black uppercase tracking-[0.18em] text-caudal-electric">Impresión ABP</p><p className="mt-1 text-xs text-slate-400">{items.length} {items.length === 1 ? 'jugada' : 'jugadas'} · dos por hoja</p></div>
         <div className="flex gap-2"><button type="button" onClick={printPreview} className={`min-h-11 rounded-xl bg-caudal-electric px-4 text-xs font-black text-slate-950 ${buttonFocus}`}>Imprimir / PDF</button><button ref={closeButtonRef} type="button" onClick={onClose} className={`min-h-11 rounded-xl bg-white/10 px-4 text-xs font-black text-white ${buttonFocus}`}>Cerrar</button></div>
       </div>
-      <div className="mx-auto w-fit shadow-2xl"><SetPieceDiagramPrintSheet title="Biblioteca ABP" diagrams={printDiagrams} players={[]} preview /></div>
+      <div className="mx-auto w-fit shadow-2xl"><SetPieceDiagramPrintSheet title="Laboratorio ABP" diagrams={printDiagrams} players={[]} preview /></div>
     </div>,
     document.body
   );
@@ -371,7 +371,7 @@ export default function SetPieceLaboratory() {
     <section className="space-y-5" aria-labelledby="set-piece-laboratory-title">
       <header className="rounded-3xl border border-white/10 bg-[#071327] p-5 shadow-glow sm:p-7">
         <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
-          <div><p className="text-[10px] font-black uppercase tracking-[0.24em] text-caudal-electric">Biblioteca · ABP</p><h2 id="set-piece-laboratory-title" className="mt-2 text-3xl font-black text-white">LABORATORIO ABP</h2><p className="mt-2 text-sm text-slate-400">Biblioteca táctica de acciones a balón parado del club.</p></div>
+          <div><h2 id="set-piece-laboratory-title" className="text-3xl font-black text-white">Laboratorio ABP</h2><p className="mt-2 text-sm text-slate-400">Acciones a balón parado del club.</p></div>
           <div className="flex flex-wrap gap-2"><button type="button" onClick={() => setPrintPreviewItems(selectedPrintItems.length ? selectedPrintItems : visibleItems)} disabled={!visibleItems.length && !selectedPrintItems.length} className={`min-h-11 rounded-2xl bg-white/10 px-5 text-sm font-black text-white disabled:opacity-40 ${buttonFocus}`}>Imprimir {selectedPrintItems.length ? `seleccionadas (${selectedPrintItems.length})` : 'visibles'}</button><button type="button" onClick={startNew} className={`min-h-11 rounded-2xl bg-caudal-electric px-5 text-sm font-black text-slate-950 ${buttonFocus}`}>+ Nueva jugada</button></div>
         </div>
         <div className="mt-5 grid gap-3 xl:grid-cols-[minmax(240px,1fr)_auto_auto_auto]">

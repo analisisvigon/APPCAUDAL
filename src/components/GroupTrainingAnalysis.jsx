@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { loadGroupTraining } from '../data/groupTrainingStore.js';
 import { aggregateGroupTraining } from '../utils/groupTrainingAnalysis.js';
-import FreeActivityClassificationList from './FreeActivityClassificationList.jsx';
 import RealizedActivityObjectives from './training/RealizedActivityObjectives.jsx';
 import TrainingObjectivesAnalysis from './training/TrainingObjectivesAnalysis.jsx';
 import { useObjectiveCatalog } from './training/useObjectiveCatalog.js';
@@ -118,9 +117,8 @@ function DistributionDonut({ title, rows, total, colorFor, emptyMessage }) {
 }
 
 function TaskTypesPanel({
-  rows, total, quality, activities, freeActivities, unclassifiedActivities, client, ctsId,
+  rows, total, quality, activities, unclassifiedActivities, client, ctsId,
   canWrite, permissionError, onSaved, classifying, onToggleClassification, onShowUnclassified,
-  objectiveCatalog, objectiveAssignments, classificationFocus, onClearFocus,
 }) {
   const [metric, setMetric] = useState('count');
   const sorted = [...rows].sort((a, b) => b[metric] - a[metric] || a.label.localeCompare(b.label));
@@ -191,11 +189,7 @@ function TaskTypesPanel({
     {classifying && <div className="mt-4 border-t border-white/10 pt-4">
       {permissionError && <p role="alert" className="mb-3 text-sm text-red-200">{permissionError}</p>}
       <RealizedActivityObjectives key={ctsId} client={client} ctsId={ctsId} activities={activities}
-        canClassify={canWrite} onClassified={onSaved}
-        catalog={objectiveCatalog} assignments={objectiveAssignments}
-        focus={classificationFocus} onClearFocus={onClearFocus}
-        fallback={freeActivities.length > 0 && <FreeActivityClassificationList activities={freeActivities}
-          client={client} ctsId={ctsId} canWrite={canWrite} onSaved={onSaved} />} />
+        canClassify={canWrite} onClassified={onSaved} />
       {!canWrite && <p className="mb-3 rounded-lg border border-amber-300/20 bg-amber-300/[0.06] p-3 text-xs text-amber-100">Consulta de solo lectura: la clasificación requiere permiso vigente y una temporada abierta.</p>}
       {readOnlyUnclassified.length > 0 && <div className="mt-3 rounded-xl border border-white/10 bg-slate-950/20 p-3">
         <h4 className="text-sm font-bold">Actividades históricas sin tipología válida</h4>
@@ -266,9 +260,10 @@ export default function GroupTrainingAnalysis({
   const [filters, setFilters] = useState({ from: '', to: '', mc: '' });
   const [reload, setReload] = useState(0);
   const [classifying, setClassifying] = useState(false);
+  const [classifyingObjectives, setClassifyingObjectives] = useState(false);
   const [classificationFocus, setClassificationFocus] = useState(null);
   const objectiveCatalog = useObjectiveCatalog(client, context.id);
-  useEffect(() => { setClassificationFocus(null); setClassifying(false); }, [context.id]);
+  useEffect(() => { setClassificationFocus(null); setClassifying(false); setClassifyingObjectives(false); }, [context.id]);
   useEffect(() => {
     let cancelled = false;
     setState({ status: 'loading' });
@@ -300,13 +295,12 @@ export default function GroupTrainingAnalysis({
     },
   }) : current);
   const showUnclassified = () => {
-    setClassificationFocus(null);
     setClassifying(true);
     document.getElementById('unclassified-activities')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
   const openActivityClassification = itemId => {
     setClassificationFocus({ ctsId: context.id, itemId });
-    setClassifying(true);
+    setClassifyingObjectives(true);
   };
 
   return <div className="space-y-4 sm:space-y-5">
@@ -386,17 +380,23 @@ export default function GroupTrainingAnalysis({
       </section>
 
       <TaskTypesPanel rows={stats.types} total={stats.activityCount} quality={stats.quality}
-        activities={stats.activities} freeActivities={stats.freeActivities}
+        activities={stats.activities}
         unclassifiedActivities={stats.unclassifiedActivities} client={client} ctsId={context.id}
         canWrite={state.data.canClassify} permissionError={state.data.classificationPermissionError} onSaved={onSaved}
-        classifying={classifying} onToggleClassification={() => { setClassificationFocus(null); setClassifying(value => !value); }}
-        onShowUnclassified={showUnclassified}
-        objectiveCatalog={objectiveCatalog} objectiveAssignments={objectiveAssignments}
-        classificationFocus={classificationFocus?.ctsId === context.id ? classificationFocus : null}
-        onClearFocus={() => setClassificationFocus(null)} />
+        classifying={classifying} onToggleClassification={() => setClassifying(value => !value)}
+        onShowUnclassified={showUnclassified} />
 
       <TrainingObjectivesAnalysis key={context.id} className={panel} catalog={objectiveCatalog}
-        activities={stats.activities} assignments={objectiveAssignments} onOpenActivity={openActivityClassification} />
+        activities={stats.activities} assignments={objectiveAssignments} onOpenActivity={openActivityClassification}
+        classificationOpen={classifyingObjectives} onToggleClassification={() => {
+          setClassificationFocus(null); setClassifyingObjectives(value => !value);
+        }}>
+        {classifyingObjectives && <RealizedActivityObjectives key={context.id} objectivesOnly client={client} ctsId={context.id}
+          activities={stats.activities} catalog={objectiveCatalog} assignments={objectiveAssignments}
+          focus={classificationFocus?.ctsId === context.id ? classificationFocus : null}
+          onClearFocus={() => setClassificationFocus(null)}
+          onClose={() => { setClassificationFocus(null); setClassifyingObjectives(false); }} />}
+      </TrainingObjectivesAnalysis>
 
       <div className="grid gap-4 lg:grid-cols-2">
         <DistributionDonut title="Fases del juego" rows={stats.phases} total={stats.phaseActivityCount}

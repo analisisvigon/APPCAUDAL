@@ -5,6 +5,7 @@ import { formatSeasonMemoryPercentage, summarizeSeasonMemoryTraining } from './r
 import { buildPlayerPositionMapModel } from '../utils/playerPositionMap.js';
 import { renderRealGroup } from './realPerformancePdf.js';
 import { renderRealMatchCards } from './realMatchPdf.js';
+import { trainingObjectiveFamilyColor } from '../utils/trainingObjectivePresentation.js';
 
 const PAGE = { portrait: { width: 210, height: 297 }, landscape: { width: 297, height: 210 } };
 const M = 14;
@@ -470,6 +471,41 @@ function addMicrocycleComparisonCards(pdf, context, state, analysis) {
   return state;
 }
 
+function addTrainingObjectives(pdf, context, state, objectives) {
+  if (!objectives) return state;
+  const heading = 'Objetivos de entrenamiento';
+  const number = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 1 });
+  const stats = row => `${row.count} act. · ${row.minutes == null ? '—' : number.format(row.minutes)} min asociados · ${row.sessions} ses.`;
+  state = groupNeed(pdf, context, state, objectives.classified ? 38 : 17, heading);
+  text(pdf, heading, M, state.cursor + 5, { size: 8, bold: true });
+  text(pdf, `${objectives.classified} de ${objectives.total} actividades con objetivos · ${objectives.objectiveCount} objetivos · ${objectives.familyCount} familias`, M, state.cursor + 11, { size: 6.5 });
+  state.cursor += 15;
+  if (!objectives.classified) return state;
+  text(pdf, 'Minutos de actividades etiquetadas. Una actividad puede contribuir a varios objetivos.', M, state.cursor + 4, { size: 6 });
+  state.cursor += 8;
+  const line = (label, value, color, indent = 0) => {
+    pdf.setFont('helvetica', 'normal'); pdf.setFontSize(6.5);
+    const lines = pdf.splitTextToSize(normalizePdfText(label), 95 - indent);
+    const height = 4 + lines.length * 3.2;
+    state = groupNeed(pdf, context, state, height, heading);
+    if (color) rect(pdf, M, state.cursor + 1, 2, 2, pdfColor(color), .3);
+    wrap(pdf, label, M + 4 + indent, state.cursor + 3, 95 - indent, { size: 6.5, leading: 3.2 });
+    text(pdf, value, 196, state.cursor + 3, { size: 6, color: C.muted, align: 'right' });
+    state.cursor += height;
+  };
+  line('Familias trabajadas', '');
+  for (const row of objectives.familyRows) line(row.name, `${stats(row)} · ${number.format(row.percentage)} %`,
+    trainingObjectiveFamilyColor(null, row.id, row.name));
+  line('Objetivos y evolución por microciclos', '');
+  const rows = [...objectives.rows].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'es'));
+  for (const row of rows) {
+    state = groupNeed(pdf, context, state, 23, heading);
+    line(row.name, `${stats(row)} · ${number.format(row.percentage)} %`, trainingObjectiveFamilyColor(null, row.familyId, row.familyName));
+    for (const mc of row.microcycles) line(`${row.name} · ${mc.label}${mc.label === row.lastMicrocycle ? ' (último)' : ''}`, stats(mc), null, 3);
+  }
+  return state;
+}
+
 function addGroupChapterV2(pdf, context, training, model) {
   addChapterCoverV2(pdf, context, '05', 'Análisis grupal', 'Informe metodológico y competitivo de los registros acreditados.');
   const analysis = training?.analysis; let state = beginGroupPage(pdf, context, '05.1 · Entrenamientos');
@@ -490,6 +526,7 @@ function addGroupChapterV2(pdf, context, training, model) {
   state = groupNeed(pdf, context, state, 55, '05.1 · Entrenamientos');
   text(pdf, 'Distribución metodológica', M, state.cursor + 6, { size: 8, bold: true }); state.cursor += 9;
   state = addDistributionCompact(pdf, context, state, 'Tipologías de tareas', analysis.types, typeDenominator, analysis.activityCount, 2);
+  state = addTrainingObjectives(pdf, context, state, training?.objectives);
   state = addDistributionCompact(pdf, context, state, 'Fases del juego', analysis.phases, analysis.phaseActivityCount, analysis.activityCount, 2);
   state = addDistributionCompact(pdf, context, state, 'Momentos del juego', analysis.moments, analysis.momentActivityCount, analysis.activityCount, 2);
   state = addMicrocycleComparisonCards(pdf, context, state, analysis);

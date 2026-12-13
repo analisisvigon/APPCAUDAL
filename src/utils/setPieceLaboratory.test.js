@@ -489,7 +489,10 @@ assert.ok(library.includes('partitionTrainingLibraryItems') && library.includes(
 assert.equal(component.includes(".eq('categoria'"), false, 'ABP no depende de una única etiqueta de categoría');
 assert.equal(component.includes("from('match_"), false, 'el Laboratorio no escribe en datos de partidos');
 assert.equal(matchPrint.includes(SET_PIECE_LAB_CATEGORY), false, 'las plantillas maestras de esta fase no aparecen en el consumidor de partido');
-assert.ok(library.includes('>Ejercicios<') && library.includes('>ABP<'), 'Biblioteca conserva Ejercicios y añade ABP');
+assert.match(library, /export default function LibrarySection\(\)\s*\{\s*return <SetPieceLaboratory/);
+const tasks = fs.readFileSync(new URL('../components/training/TrainingTasksSection.jsx', import.meta.url), 'utf8');
+assert.match(tasks, /Ejercicios anteriores[\s\S]*<ExerciseLibrarySection/);
+assert.match(tasks, /Gestionar objetivos[\s\S]*<TrainingObjectivesCatalog/);
 assert.ok(component.includes('closeButtonRef.current?.focus()'), 'la vista previa recibe foco al abrirse');
 assert.ok(component.includes('aria-modal="true"') && component.includes('aria-label="Jugadas del Laboratorio ABP"'), 'diálogo y galería exponen nombres accesibles');
 assert.ok(component.includes('min-h-11'), 'las acciones principales mantienen un objetivo táctil mínimo de 44 px');

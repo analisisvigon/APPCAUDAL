@@ -3,7 +3,7 @@ import FreeActivityClassification from './FreeActivityClassification.jsx';
 import { saveFreeActivityClassification } from '../data/groupTrainingStore.js';
 import { classificationIsReviewed, setClassificationReviewed } from '../utils/freeActivityClassification.js';
 
-export function Activity({ item, client, ctsId, onSaved, canWrite, children, focus }) {
+export function Activity({ item, client, ctsId, onSaved, canWrite, children, focus, objectivesOnly = false }) {
   const [value, setValue] = useState(item.statistical_classification || null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
@@ -40,8 +40,8 @@ export function Activity({ item, client, ctsId, onSaved, canWrite, children, foc
     <div className="space-y-3 border-t border-white/10 p-4">
       <p className="text-xs text-slate-300"><strong>Duración:</strong> {durationLabel}</p>
       <p className="text-xs text-slate-400">La corrección se guarda como metadato de clasificación mediante el servicio autorizado; no cambia la sesión ni su realización.</p>
-      {item.kind === 'free' && <FreeActivityClassification value={value} onChange={setValue} disabled={busy || !canWrite || reviewed} />}
-      {item.kind === 'free' && canWrite && <div className="flex flex-wrap gap-2">{reviewed ?
+      {!objectivesOnly && item.kind === 'free' && <FreeActivityClassification value={value} onChange={setValue} disabled={busy || !canWrite || reviewed} />}
+      {!objectivesOnly && item.kind === 'free' && canWrite && <div className="flex flex-wrap gap-2">{reviewed ?
         <button type="button" className="rounded border border-white/20 px-3 py-2 disabled:opacity-50" disabled={busy} onClick={() => {
           const next = setClassificationReviewed(value, false); save(next, 'Clasificación reabierta.');
         }}>{busy ? 'Guardando…' : 'Reabrir clasificación'}</button> : <>

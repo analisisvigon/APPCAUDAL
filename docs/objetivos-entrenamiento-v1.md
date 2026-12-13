@@ -21,14 +21,14 @@ La referencia de acceso es el mismo equipo que en la Biblioteca compartida de Ta
 
 ### Interfaz
 
-`Biblioteca → Objetivos de entrenamiento` abre el catálogo agrupado por familias, con búsqueda y filtros de familia y estado. El editor permite crear, ordenar, editar y archivar según permiso. `TrainingObjectiveSelector.jsx` ofrece selección múltiple, eliminación y principal opcional sin límite artificial, con creación en el propio formulario. El padre debe entregar la lista actualizada al persistir un objetivo. Un UUID seleccionado que se archive se sigue mostrando cuando el consumidor facilita la fila archivada. El formulario puede iniciar vacío.
+`Tareas → Gestionar objetivos` abre el catálogo agrupado por familias, con búsqueda y filtros de familia y estado. El editor permite crear, ordenar, editar y archivar según permiso. `TrainingObjectiveSelector.jsx` ofrece selección múltiple, eliminación y principal opcional sin límite artificial, con creación en el propio formulario. El padre debe entregar la lista actualizada al persistir un objetivo. Un UUID seleccionado que se archive se sigue mostrando cuando el consumidor facilita la fila archivada. El formulario puede iniciar vacío.
 
 ### Instalación y verificación
 
 1. En Supabase SQL Editor ejecutar [`supabase_training_objectives_v1_preflight.sql`](../supabase_training_objectives_v1_preflight.sql). Comprobar UTF-8 y los tres contratos de Biblioteca y CTS en `true`. Identificar el CTS abierto y activo del equipo destinatario con OWNER activo. Si aparecen objetos de Objetivos instalados, comprobar que corresponden a esta versión antes de repetir la instalación.
 2. Revisar y ejecutar completo [`supabase_training_objectives_v1.sql`](../supabase_training_objectives_v1.sql) como administrador. La transacción instala tablas, RPC y RLS. El catálogo inicial sigue vacío hasta que OWNER lo cargue en el equipo elegido.
 3. Ejecutar [`supabase_training_objectives_v1_verify.sql`](../supabase_training_objectives_v1_verify.sql). La primera consulta debe devolver todos los indicadores en `true`. Antes de cargar datos, la segunda no devuelve filas para ese equipo.
-4. Después de habilitar el frontend por el proceso de publicación habitual, entrar como OWNER en `Biblioteca → Objetivos de entrenamiento`, seleccionar el CTS abierto correcto y pulsar **Cargar catálogo inicial**. Repetir el verificador. Para un equipo vacío de partida deben aparecer 11 familias y 121 objetivos de origen. Si había nombres propios coincidentes o familias archivadas, contrastar las omisiones con el catálogo antes de interpretarlas como un fallo.
+4. Después de habilitar el frontend por el proceso de publicación habitual, entrar como OWNER en `Tareas → Gestionar objetivos`, seleccionar el CTS abierto correcto y pulsar **Cargar catálogo inicial**. Repetir el verificador. Para un equipo vacío de partida deben aparecer 11 familias y 121 objetivos de origen. Si había nombres propios coincidentes o familias archivadas, contrastar las omisiones con el catálogo antes de interpretarlas como un fallo.
 5. Comprobar en el navegador que STAFF autorizado ve el catálogo y puede crear. Verificar los controles de edición de OWNER y la lectura desde otra temporada autorizada del mismo equipo. Una temporada cerrada mantiene lectura cuando corresponde y bloquea escritura. Para validar identidades, duplicados, revisiones y la repetición de la semilla con escrituras de prueba, usar [`supabase_training_objectives_v1_authenticated_test.sql`](../supabase_training_objectives_v1_authenticated_test.sql) **solo en una base aislada**, con cuentas de prueba y catálogo vacío para su CTS. Termina con `ROLLBACK`.
 6. Si se decide retirar la fase, volver a una versión del frontend compatible y revisar [`supabase_training_objectives_v1_rollback.sql`](../supabase_training_objectives_v1_rollback.sql). Solo retira el catálogo vacío o la semilla intacta. Si hay personalizaciones, aborta y las conserva. Las dependencias externas registradas por PostgreSQL abortan la transacción. El script usa `DROP` restrictivo. Mantener el catálogo y preparar una reversión específica con exportación previa si ya hubo uso.
 
@@ -75,3 +75,34 @@ Al seleccionar un objetivo se muestran las actividades que componen la cifra y s
 El selector compartido mantiene la selección visible en etiquetas horizontales, incluso con el buscador plegado. El filtro por familia sirve para explorar el catálogo y una búsqueda por nombre incluye todas las familias. La creación requiere elegir una familia de forma explícita.
 
 Esta fase usa los contratos de las fases 1 y 2 ya instalados. Las pruebas locales se ejecutan con `npm.cmd run test:group-training`, `node src/components/training/trainingObjectives.test.mjs` y `node scripts/groupTrainingIntegration.test.mjs`.
+
+## Cierre funcional de V1
+
+| Bloque de la solicitud | Estado | Resultado |
+| --- | --- | --- |
+| 1. Selector aprobado | Ya implementado | Se conserva el selector de Tareas, Sesiones y corrección de actividades. |
+| 2. Bloque de estadísticas | Implementado en el cierre | Resumen compacto, métricas y filtros existentes, ranking horizontal, detalle y acceso a clasificación incluso con cero objetivos. |
+| 3. Correctores independientes | Implementado en el cierre | Objetivos abre y cierra su propio listado desde su bloque. Tipologías conserva las acciones de clasificación de actividades libres y la consulta de las actividades de Biblioteca. |
+| 4. Estados efectivos | Implementado en el cierre | Una corrección `[]` es Omitida, una selección efectiva no vacía es Clasificada y el resto es Pendiente. |
+| 5. Bandeja y filtros | Implementado en el cierre | Abre en Pendientes, con contadores por estado y filtros por microciclo, tipología y nombre. También admite acotar fechas dentro del intervalo general. El estado cambia tras la respuesta confirmada. |
+| 6. Omisión individual | Implementado en el cierre | «Dejar sin objetivos» guarda una corrección vacía. La actividad conserva sus estadísticas generales. |
+| 7. Selección múltiple | Implementado en el cierre | Selección visible, contador, deselección y omisión secuencial con el CAS individual. Se informa por actividad de las respuestas confirmadas y de los fallos. |
+| 8. Recuperación | Implementado en el cierre con un límite del contrato | Clasificadas y Omitidas se pueden editar. Volver de Omitida a Pendiente requeriría una acción backend distinta. La RPC distingue una corrección vacía y una selección con objetivos, y conserva todas las revisiones. |
+| 9. Actualización inmediata | Implementado en el cierre | La bandeja y todos los desgloses usan la misma respuesta confirmada. Tipologías recalcula sus propios indicadores al guardar su clasificación. |
+| 10. Presentación neutral | Implementado en el cierre | Contadores informativos y mensaje de revisión completa. |
+| 11. Reglas estadísticas | Conservado y ampliado | Persiste el denominador de todas las actividades válidas, el objetivo único por actividad y la duración por franja. El nuevo agregado de familias deduplica cada familia dentro de la actividad. |
+| 12. Alcance de Fase 3 | Conservado y ampliado | Ya existían el ranking por frecuencia, minutos y sesiones y el detalle por actividad. Se añaden familias, microciclos, evolución, último microciclo con registro y exportación completa y selectiva del capítulo 05. |
+| 13. Laboratorio ABP | Implementado en el menú de trabajo | Se mueve a Competición en escritorio y móvil con el identificador interno anterior. El espacio CTS restringido tenía acceso al catálogo de objetivos en la antigua entrada y lo conserva ahora en Tareas. Sus permisos sobre ABP se mantienen. |
+| 14. Gestión en Tareas | Implementado en el cierre | «Gestionar objetivos» abre el catálogo de Fase 1 con sus controles existentes. En el área de trabajo, «Ejercicios anteriores» conserva el acceso a la antigua colección de ejercicios. |
+| 15. Seguridad e histórico | Ya implementado | Las escrituras pasan por las RPC con permisos CTS, temporada abierta, auditoría y revisión. El PDF lee filas autorizadas mediante RLS. |
+| 16. Pruebas | Locales y validación manual pendiente | Las regresiones cubren selección, omisión parcial, revisión, estadísticas, navegación y generación de PDF. Queda la comprobación con cuentas autorizadas y una actividad de prueba. |
+| 17. Restricciones | Cumplido | Reutiliza el SQL y el catálogo instalados. |
+| 18. Entrega | Implementado | Esta tabla recoge el alcance y las comprobaciones de cierre. |
+
+### Comprobación manual
+
+1. Abrir la bandeja desde Objetivos con OWNER y con STAFF autorizado. Clasificar una pendiente, omitir otra y recuperar la omitida desde Omitidas. Recargar y comprobar estados, filtros y contadores. En una temporada cerrada, comprobar la consulta en solo lectura.
+2. Seleccionar varias pendientes filtradas, omitirlas y comprobar las actividades comunicadas. Para verificar un conflicto real, guardar la clasificación de una seleccionada desde otra ventana antes de ejecutar la omisión.
+3. Guardar una tipología en su corrector y comprobar que su contador cambia sin cambiar el estado de objetivos. Abrir Laboratorio ABP en escritorio y móvil y Gestionar objetivos desde Tareas. Generar Memoria completa y selectiva de Análisis Grupal y revisar el detalle y la paginación con los datos del equipo.
+
+El cierre utiliza el esquema y las RPC instalados. No necesita migración SQL.

@@ -11,12 +11,13 @@ assert.equal(isLocalVideoLabEnvironment({ dev: true, hostname: 'nexoclub.example
 assert.deepEqual(STAFF_NAV_GROUPS.map((group) => [group.title, group.items.map((item) => item.name)]), [
   ['PRINCIPAL', ['Inicio']],
   ['EQUIPO', ['Plantilla']],
-  ['PLANIFICACIÓN', ['Calendario', 'Microciclos', 'Sesiones', 'Tareas', 'Biblioteca']],
-  ['COMPETICIÓN', ['Equipos', 'Perfiles', 'Partidos']],
+  ['PLANIFICACIÓN', ['Calendario', 'Microciclos', 'Sesiones', 'Tareas']],
+  ['COMPETICIÓN', ['Equipos', 'Perfiles', 'Partidos', 'Biblioteca']],
   ['ANÁLISIS', ['Rendimiento', 'Análisis Grupal', 'Registro Delegado']],
   ['GESTIÓN', ['Fisio', 'Multas']],
 ]);
 assert.equal(STAFF_NAV_TABS.length, 15);
+assert.equal(STAFF_NAV_GROUPS.flatMap(group => group.items).find(item => item.name === 'Biblioteca').label, 'Laboratorio ABP');
 assert.equal(new Set(STAFF_NAV_TABS).size, 15);
 assert.ok(STAFF_NAV_GROUPS.every((group) => group.items.every((item) => item.icon)));
 const app = readFileSync(new URL('../../App.jsx', import.meta.url), 'utf8');

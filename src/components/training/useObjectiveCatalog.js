@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { readObjectiveScope } from '../../data/trainingObjectiveAssignments.js';
 import { loadTrainingObjectives, saveTrainingObjective, seedTrainingObjectives, trainingObjectiveError } from '../../data/trainingObjectivesStore.js';
 
-export function useObjectiveCatalog(client, ctsId) {
+export function useObjectiveCatalog(client, ctsId, refreshKey) {
   const [state, setState] = useState(null);
   useEffect(() => {
     if (!ctsId) return undefined;
@@ -19,7 +19,7 @@ export function useObjectiveCatalog(client, ctsId) {
     }
     load();
     return () => { current = false; };
-  }, [client, ctsId]);
+  }, [client, ctsId, refreshKey]);
   if (!state || state.ctsId !== ctsId || state.client !== client) return { loading: Boolean(ctsId) };
   if (!state.scope || !state.catalog) return { error: state.error };
   const { teamId, canWrite, canSeed } = state.scope;

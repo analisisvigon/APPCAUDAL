@@ -41,6 +41,11 @@ const full = aggregateTrainingObjectives(analysis.activities, assignments);
 assert.deepEqual([full.total, full.classified, full.objectiveCount, full.familyCount], [5, 4, 4, 2]);
 assert.equal(analysis.minutes, 65, 'el volumen se toma de las franjas y se computa una vez');
 assert.deepEqual(full.families.map(family => family.id), ['attack', 'defense']);
+assert.deepEqual(full.familyRows.find(family => family.id === 'attack'), {
+  id: 'attack', name: 'Ataque organizado', count: 3, sessions: 2, minutes: 45, percentage: 60,
+});
+assert.equal(row(full, 'width').lastMicrocycle, 'MC 2');
+assert.deepEqual(row(full, 'width').microcycles.map(mc => [mc.key, mc.count, mc.minutes]), [[1, 2, 35], [2, 1, 10]]);
 assert.deepEqual([row(full, 'width').count, row(full, 'width').minutes, row(full, 'width').sessions, row(full, 'width').percentage],
   [3, 45, 2, 60]);
 for (const id of ['switch', 'support']) {

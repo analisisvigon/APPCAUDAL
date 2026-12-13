@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  attachSessionObjectives, EMPTY_OBJECTIVES, filterRealizedActivities, objectiveSelection,
+  activityObjectiveState, attachSessionObjectives, EMPTY_OBJECTIVES, filterRealizedActivities, objectiveSelection, omitActivityObjectives,
   plannedObjectiveChanges, readObjectiveScope, saveActivityObjectives, verifyPlannedObjectiveChanges,
 } from './trainingObjectiveAssignments.js';
 import { createTrainingTaskDraft } from '../utils/trainingTasks.js';
@@ -109,6 +109,28 @@ const corrector = { rpc: async (name, args) => {
   return { data: correctionRow };
 } };
 assert.equal(await saveActivityObjectives(corrector, 'cts', 'copy', 2, EMPTY_OBJECTIVES), correctionRow);
+assert.equal(activityObjectiveState(null), 'pending');
+assert.equal(activityObjectiveState({ effective_selection: [], correction: null }), 'pending');
+assert.equal(activityObjectiveState(correctionRow), 'omitted');
+assert.equal(activityObjectiveState({ effective_selection: entries, correction: entries, revision: 4 }), 'classified');
+assert.deepEqual(filterRealizedActivities(report.activities, assignments, { status: 'omitted' }).map(x => x.id), ['copy']);
+assert.deepEqual(filterRealizedActivities(report.activities, assignments, { status: 'pending' }), []);
+const batchCalls = [], accepted = [];
+let inFlight = 0;
+const result = await omitActivityObjectives({ async rpc(name, args) {
+  assert.equal(name, 'correct_planned_activity_objectives_v1');
+  assert.equal(args.p_cts_id, 'cts'); assert.deepEqual(args.p_objective_ids, []);
+  assert.equal(++inFlight, 1);
+  await Promise.resolve();
+  inFlight--;
+  batchCalls.push([args.p_item_id, args.p_expected_revision]);
+  return args.p_item_id === 'conflict' ? { error: { code: 'PT409' } } : {
+    data: { item_id: args.p_item_id, revision: args.p_expected_revision + 1, effective_selection: [], correction: [] },
+  };
+} }, 'cts', [{ id: 'ok', revision: 0 }, { id: 'conflict', revision: 1 }, { id: 'last', revision: 0 }], row => accepted.push(row.item_id));
+assert.deepEqual(batchCalls, [['ok', 0], ['conflict', 1], ['last', 0]]);
+assert.deepEqual(accepted, ['ok', 'last']);
+assert.equal(result.failed[0].error.code, 'PT409');
 await assert.rejects(saveActivityObjectives({ rpc: async () => ({ error: { code: 'PT409' } }) }, 'cts', 'copy', 2, EMPTY_OBJECTIVES), { code: 'PT409' });
 await assert.rejects(saveActivityObjectives({ rpc: async () => ({ error: { code: '42501' } }) }, 'closed', 'copy', 2, EMPTY_OBJECTIVES), { code: '42501' });
 assert.equal(await readObjectiveScope({ rpc: async () => ({ error: { code: 'PGRST202' } }) }, 'cts'), null);

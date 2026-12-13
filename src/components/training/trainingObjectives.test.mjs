@@ -131,7 +131,9 @@ try {
   const assignments = { rows: new Map([['real', { effective_selection: allEntries }]]) };
   const catalog = { teamId: 'team', canWrite: false, families: [family], options: [] };
   const rank = renderToStaticMarkup(React.createElement(Ranking, { activities, assignments, catalog, onOpenActivity: noop }));
-  assert.match(rank, /Actividades con objetivos registrados/);
+  assert.match(rank, /1 de 2 actividades con objetivos registrados/);
+  assert.match(rank, /Clasificar actividades/);
+  assert.match(rank, /Ver detalle de objetivos/);
   assert.match(rank, /Mostrar los 10 objetivos/);
   assert.equal([...rank.matchAll(/50 % de actividades/g)].length, 8, 'el límite inicial es visual y el denominador incluye las sin objetivos');
   assert.match(rank, /Solo objetivos principales/);
@@ -142,12 +144,21 @@ try {
   assert.match(emptyRank, /Todavía no hay objetivos registrados/);
   assert.doesNotMatch(emptyRank, /role="alert"/);
   const focused = renderToStaticMarkup(React.createElement(Corrector, {
-    activities, catalog, assignments, focus: { itemId: 'real' }, onClearFocus: noop,
+    activities, catalog, assignments, objectivesOnly: true, focus: { itemId: 'real' }, onClearFocus: noop,
   }));
   assert.match(focused, /Juego reducido/);
   assert.match(focused, /Volver al listado de actividades/);
   assert.match(focused, /Objetivo 9/);
   assert.doesNotMatch(focused, /Sin objetivos|Guardar objetivos/);
+  const pending = renderToStaticMarkup(React.createElement(Corrector, {
+    activities, catalog: { ...catalog, canWrite: true }, assignments, objectivesOnly: true, onClose: noop,
+  }));
+  assert.match(pending, /Pendientes \(1\)/);
+  assert.match(pending, /Clasificadas \(1\)/);
+  assert.match(pending, /Seleccionar Sin objetivos/);
+  assert.match(pending, />Dejar sin objetivos</);
+  assert.match(pending, /Cerrar clasificación/);
+  assert.doesNotMatch(pending, /Juego reducido|Dar por clasificada/);
 } finally {
   await vite.close();
 }

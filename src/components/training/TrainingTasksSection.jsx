@@ -1,3 +1,5 @@
+import TrainingObjectivesCatalog from '../library/TrainingObjectivesCatalog.jsx';
+import { ExerciseLibrarySection } from '../library/LibrarySection.jsx';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '../../lib/supabase';
 import TrainingTaskBoardEditor from './TrainingTaskBoardEditor';
@@ -160,12 +162,13 @@ function TaskCard({ task, canManage, canDelete, userId, playerLookup, onOpen, on
   </article>;
 }
 
-export default function TrainingTasksSection({ membership = null, userId = '', players = [], clubTeamSeasonId = '', canWrite = true, onDirtyChange }) {
+export default function TrainingTasksSection({ membership = null, userId = '', players = [], clubTeamSeasonId = '', canWrite = true, onDirtyChange, lockedCatalog = false, legacyExercises = false }) {
   const clubId = membership?.club_id || '';
   const [tasks, setTasks] = useState([]);
   const [selected, setSelected] = useState(null);
   const [draft, setDraft] = useState(null);
-  const objectiveCatalog = useObjectiveCatalog(supabase, clubTeamSeasonId);
+  const [taskPanel, setTaskPanel] = useState('');
+  const objectiveCatalog = useObjectiveCatalog(supabase, clubTeamSeasonId, taskPanel === 'objectives');
   const [objectiveLoad, setObjectiveLoad] = useState(null);
   const objectiveTaskId = draft && selected?.id;
   const objectiveTeamId = objectiveCatalog.teamId;
@@ -571,6 +574,15 @@ export default function TrainingTasksSection({ membership = null, userId = '', p
 
   if (!clubId || !clubTeamSeasonId) return <section className="rounded-2xl border border-amber-200/20 bg-amber-200/10 p-5 text-sm text-amber-100">Selecciona un equipo y temporada autorizados para cargar Tareas.</section>;
   return <main className="space-y-5">
+    {!draft && !selected && <div className="flex flex-wrap gap-2">
+      <button type="button" className="rounded-xl border border-white/15 px-3 py-2 text-sm" aria-expanded={taskPanel === 'objectives'}
+        onClick={() => setTaskPanel(value => value === 'objectives' ? '' : 'objectives')}>Gestionar objetivos</button>
+      {legacyExercises && <button type="button" className="rounded-xl border border-white/15 px-3 py-2 text-sm" aria-expanded={taskPanel === 'legacy'}
+        onClick={() => setTaskPanel(value => value === 'legacy' ? '' : 'legacy')}>Ejercicios anteriores</button>}
+    </div>}
+    {!draft && !selected && taskPanel === 'objectives' && <TrainingObjectivesCatalog client={supabase}
+      clubId={clubId} contextId={clubTeamSeasonId} locked={lockedCatalog} />}
+    {!draft && !selected && taskPanel === 'legacy' && <ExerciseLibrarySection players={players} />}
     {!draft && !selected ? <header className="rounded-[1.35rem] border border-white/10 bg-white/[0.04] p-4 shadow-[0_16px_48px_rgba(0,0,0,0.16)] sm:p-5"><div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between"><div><p className="text-[10px] font-black uppercase tracking-[0.22em] text-caudal-electric">Biblioteca operativa</p><h1 className="mt-1 text-2xl font-black text-white">Tareas</h1><p className="mt-1 text-sm text-slate-400">Biblioteca personal y compartida del equipo, independiente de la temporada.</p></div><div className="flex flex-wrap gap-2"><button type="button" onClick={openExportDialog} disabled={loading || exportBusy} className="rounded-xl border border-white/15 bg-white/[0.04] px-4 py-2.5 text-xs font-black text-slate-200 disabled:opacity-50">Exportar PDF</button><button type="button" onClick={openNew} disabled={!canWrite} className="rounded-xl bg-caudal-electric px-4 py-2.5 text-xs font-black text-slate-950 disabled:opacity-40">+ Nueva tarea</button></div></div>{!canWrite ? <p className="mt-3 rounded-xl bg-amber-300/10 px-3 py-2 text-xs font-bold text-amber-100">Temporada cerrada o sin permiso de escritura: biblioteca en modo consulta.</p> : null}{status ? <p className="mt-3 rounded-xl bg-emerald-400/10 px-3 py-2 text-xs font-bold text-emerald-100">{status}</p> : null}{error ? <p role="alert" className="mt-3 rounded-xl bg-red-400/10 px-3 py-2 text-xs font-bold text-red-100">{error}</p> : null}</header> : null}
     {exportOpen ? <div className="fixed inset-0 z-[95] flex items-center justify-center bg-black/75 p-3" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !exportBusy) setExportOpen(false); }}>
       <section role="dialog" aria-modal="true" aria-labelledby="task-export-title" className="w-full max-w-lg rounded-2xl border border-white/15 bg-[#0b1a2d] p-4 text-white shadow-2xl sm:p-5">

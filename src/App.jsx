@@ -33564,10 +33564,10 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
         ) : null}
 
         {activeTab === 'Biblioteca' ? (
-          <LibrarySection key={session?.user?.id} players={players} clubId={identity?.membership?.club_id} contextId={rosterAccess.context?.id} />
+          <LibrarySection key={session?.user?.id} />
         ) : null}
         {activeTab === 'Tareas' ? (
-          <TrainingTasksSection membership={identity?.membership} userId={session?.user?.id || ''}
+          <TrainingTasksSection legacyExercises membership={identity?.membership} userId={session?.user?.id || ''}
             players={players} clubTeamSeasonId={rosterAccess.context?.id || ''}
             canWrite={rosterAccess.canWrite === true} onDirtyChange={setTrainingTasksDirty} />
         ) : null}
@@ -38154,12 +38154,12 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
 // LegacyApp no se monta en esta rama: sus efectos de inicio aún leen tablas
 // globales aunque el usuario no abra esas pestañas.
 const CTS_NAV_TABS = [
-  'Inicio', 'Plantilla', 'Perfiles', 'Equipos', 'Partidos', 'Biblioteca',
+  'Inicio', 'Plantilla', 'Perfiles', 'Equipos', 'Partidos',
   'Tareas', 'Sesiones', 'Rendimiento', 'Fisio', 'Multas',
   'Registro Delegado', 'Análisis Grupal', 'Mi historial',
   ...(LOCAL_VIDEO_LAB_ENABLED ? ['Videoanálisis'] : []),
 ];
-const CTS_READ_TABS = new Set(['Inicio', 'Plantilla', 'Partidos', 'Tareas', 'Sesiones', 'Biblioteca',
+const CTS_READ_TABS = new Set(['Inicio', 'Plantilla', 'Partidos', 'Tareas', 'Sesiones',
   ...(LOCAL_VIDEO_LAB_ENABLED ? ['Videoanálisis'] : [])]);
 
 function CtsPlayerForm({ player, busy, error, onCancel, onSave }) {
@@ -38348,7 +38348,7 @@ function CtsWorkspace({ controlledSession, identity, selectedCtsId, availableCon
     finally { setMutationBusy(false); }
   };
   const historicalContexts = availableContexts.filter((item) => item.id !== selectedCtsId);
-  const pendingText = activeTab === 'Biblioteca' || activeTab === 'Tareas'
+  const pendingText = activeTab === 'Tareas'
     ? 'Las bibliotecas personales de Tareas y ABP se conectarán aquí cuando su acceso independiente del CTS y sus snapshots históricos estén protegidos en el backend.'
     : 'Esta sección se abrirá después de adaptar sus lecturas, escrituras y permisos al CTS.';
 
@@ -38464,8 +38464,8 @@ function CtsWorkspace({ controlledSession, identity, selectedCtsId, availableCon
             </article>)}</div>
             {!matches.length && <p className="mt-4 rounded-2xl bg-white/5 p-5 text-slate-400">No hay partidos vinculados a este CTS.</p>}
           </section>}
-          {activeTab === 'Biblioteca' && <LibrarySection clubId={context.clubId} contextId={context.id} objectivesOnly />}
-          {activeTab === 'Tareas' && <TrainingTasksSection
+
+          {activeTab === 'Tareas' && <TrainingTasksSection lockedCatalog
             membership={identity?.membership}
             userId={controlledSession?.user?.id || ''}
             players={players}

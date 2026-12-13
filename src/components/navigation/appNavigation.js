@@ -18,12 +18,12 @@ export const STAFF_NAV_GROUPS = Object.freeze([
     { name: 'Microciclos', icon: 'calendar' },
     { name: 'Sesiones', icon: 'training' },
     { name: 'Tareas', icon: 'tasks' },
-    { name: 'Biblioteca', icon: 'library' },
   ] },
   { title: 'COMPETICIÓN', items: [
     { name: 'Equipos', icon: 'shield' },
     { name: 'Perfiles', icon: 'profile' },
     { name: 'Partidos', icon: 'ball' },
+    { name: 'Biblioteca', label: 'Laboratorio ABP', icon: 'library' },
     ...(LOCAL_VIDEO_LAB_ENABLED ? [{ name: 'Videoanálisis', icon: 'video' }] : []),
   ] },
   { title: 'ANÁLISIS', items: [
