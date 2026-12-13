@@ -13,12 +13,20 @@ groupPdf.setPage(1); assert.equal(Math.round(groupPdf.internal.pageSize.getWidth
 const sessionsPdf = composeSeasonMemoryPdfSelected({ context, rosterData: { active: [], historical: [] }, training, model, selectedChapters: ['sessions'], trainingCards: [{ id: 'session-1', pageCount: 1 }], includeCover: false, includeIndex: false });
 assert.equal(sessionsPdf.seasonMemoryTrainingPageMap.get('session-1'), 3);
 sessionsPdf.setPage(3); assert.equal(Math.round(sessionsPdf.internal.pageSize.getWidth()), 297);
-const activities = [{ id: 'a', minutes: 20, mc: 1, date: '2026-12-01', sessionId: 'session-1' }];
+const activities = [
+  { id: 'a', minutes: 20, mc: 1, date: '2026-12-01', sessionId: 'session-1' },
+  { id: 'b', minutes: null, mc: 9, date: '2026-12-08', sessionId: 'session-2' },
+];
 const entries = Array.from({ length: 42 }, (_, index) => ({
   id: String(index), name: `Objetivo único ${index}`, family_id: 'attack', family_name: 'Ataque organizado',
 }));
-const withObjectives = { ...training, analysis: { sessionCount: 1, minutes: 40, activityCount: 1 },
-  objectives: aggregateTrainingObjectives(activities, new Map([['a', { effective_selection: entries }]])) };
+const cycles = Array.from({ length: 9 }, (_, index) => ({
+  key: String(index + 1), label: `MC ${index + 1}`, minutes: 40,
+  count: index === 1 ? 0 : 1, sessions: 1, from: '2026-12-01', to: '2026-12-01',
+}));
+const withObjectives = { ...training, analysis: { sessionCount: 1, minutes: 40, activityCount: 2, microcycles: cycles },
+  objectives: aggregateTrainingObjectives(activities, new Map([['a', { effective_selection: entries }],
+    ['b', { effective_selection: [entries.at(-1)] }]])) };
 const input = { context, rosterData: { active: [], historical: [] }, training: withObjectives, model };
 const selective = composeSeasonMemoryPdfSelected({ ...input, selectedChapters: ['group'], includeCover: false });
 const full = composeSeasonMemoryPdf(input);
@@ -27,8 +35,13 @@ for (const pdf of [selective, full]) {
   assert.match(stream, /Objetivos de entrenamiento/);
   assert.match(stream, /Ataque organizado/);
   assert.match(stream, /Objetivo único 41/);
-  assert.match(stream, /20 min asociados/);
+  assert.match(stream, /Minutos asociados por microciclo/);
+  assert.match(stream, /Intensidad de objetivos por microciclo/);
+  assert.match(stream, /Ranking de objetivos/);
+  assert.match(stream, /Último MC/);
   assert.match(stream, /MC 1/);
+  assert.match(stream, /MC 9/);
+  assert.match(stream, /Sin datos acreditados/);
 }
 assert.ok(selective.getNumberOfPages() > groupPdf.getNumberOfPages(), 'las filas de objetivos se paginan');
 console.log('seasonMemoryComposerSelective: chapters, optional cover/index and mixed orientation OK');

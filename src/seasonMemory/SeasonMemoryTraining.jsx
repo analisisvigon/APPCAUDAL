@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import PlannedSessionBatchPrint from '../components/training/PlannedSessionBatchPrint.jsx';
-import { loadPlannedSessionPrintData } from '../utils/plannedSessionBatchExport.js';
+import { loadSeasonMemoryTrainingPrintData } from './seasonMemoryTrainingPrintData.js';
 import { printPlannedSessionDocument } from '../utils/plannedSessionPrintOrientation.js';
 import { assertPlannedSessionPrintFits } from '../utils/plannedSessionPrintLayout.js';
 import { formatTrainingDuration } from './seasonMemoryTrainingUtils.js';
@@ -49,8 +49,7 @@ export default function SeasonMemoryTraining({ client, context, training, league
     if (!rows.length || printState) return;
     setError('');
     try {
-      const sessions = [];
-      for (const row of rows) sessions.push(await loadPlannedSessionPrintData(client, row, context.id, false, false, false, false));
+      const sessions = await loadSeasonMemoryTrainingPrintData(client, rows, context.id);
       const selectedIds = new Set(rows.map((row) => row.id));
       const indexGroups = (training.groups || []).map((group) => ({ ...group, sessions: group.sessions.filter((row) => selectedIds.has(row.id)) })).filter((group) => group.sessions.length);
       setPrintState({ sessions, indexData: includeIndex ? { context, groups: indexGroups, sessions: rows, minutes: rows.reduce((total, row) => total + row.minutes, 0) } : null });

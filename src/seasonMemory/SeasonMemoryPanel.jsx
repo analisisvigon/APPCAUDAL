@@ -13,7 +13,7 @@ import SeasonMemoryGroupAnalysis from './SeasonMemoryGroupAnalysis.jsx';
 import { formatTrainingDuration } from './seasonMemoryTrainingUtils.js';
 import { addSeasonMemoryPageNumbers, composeSeasonMemoryPdf, composeSeasonMemoryPdfSelected, resolveSeasonMemoryPlayerImages } from './seasonMemoryComposer.js';
 import { fillSeasonMemoryTrainingPages, seasonMemoryTrainingCards } from './seasonMemoryTrainingPdf.jsx';
-import { loadPlannedSessionPrintData } from '../utils/plannedSessionBatchExport.js';
+import { loadSeasonMemoryTrainingPrintData } from './seasonMemoryTrainingPrintData.js';
 import './seasonMemory.css';
 
 const stateMessage = { loading: 'Comprobando equipo, temporada y fuentes disponibles…', empty: 'No hay registros acreditados todavía.', ambiguous: 'No hay equipos y temporadas autorizados para consultar.', select: 'Selecciona un CTS autorizado para preparar la memoria.', error: 'No se pudieron leer los datos necesarios. Comprueba permisos y vuelve a intentarlo.' };
@@ -86,18 +86,8 @@ export default function SeasonMemoryPanel({ client, identity, sessionUserId, lea
       const playerImages = await resolveSeasonMemoryPlayerImages(freshRoster.historical);
       // Reuse the exact read-only session print payload. It is loaded one by
       // one to keep image/SVG memory bounded for complete seasons.
-      const printedSessions = [];
-      for (const row of freshTraining.sessions || []) {
-        reportExportProgress({ phase: 'sessions', label: `Preparando sesión ${printedSessions.length + 1} de ${freshTraining.sessions.length}`, current: printedSessions.length, total: freshTraining.sessions.length });
-        try {
-          printedSessions.push({
-            ...(await loadPlannedSessionPrintData(client, row, freshContext.id, false, false, false, false)),
-            memoryMeta: { session_date: row.session_date, session_number: row.session_number, minutes: row.minutes },
-          });
-        } catch (cause) {
-          throw new Error(`No se pudo preparar la ficha de la sesión ${row.session_number || row.id}: ${cause?.message || 'error de carga'}`);
-        }
-      }
+      const printedSessions = await loadSeasonMemoryTrainingPrintData(client, freshTraining.sessions || [], freshContext.id,
+        (current, total) => reportExportProgress({ phase: 'sessions', label: `Preparando sesión ${current + 1} de ${total}`, current, total }));
       const pdf = composeSeasonMemoryPdf({
         context: freshContext,
         rosterData: freshRoster,
@@ -153,11 +143,8 @@ export default function SeasonMemoryPanel({ client, identity, sessionUserId, lea
       const freshModel = buildRealSeasonMemory({ context: freshContext, ...freshSnapshot, includeAllIndividualPlayers: selectedChapters.includes('players'), now: new Date() });
       const crestDataUrl = includeCover || selectedChapters.includes('roster') ? await loadCrest(freshContext.crest) : null;
       const playerImages = needsRoster && selectedChapters.some((key) => ['roster', 'players'].includes(key)) ? await resolveSeasonMemoryPlayerImages(freshRoster.historical) : {};
-      let printedSessions = null;
-      if (selectedChapters.includes('sessions')) {
-        printedSessions = [];
-        for (const row of freshTraining?.sessions || []) printedSessions.push({ ...(await loadPlannedSessionPrintData(client, row, freshContext.id, false, false, false, false)), memoryMeta: { session_date: row.session_date, session_number: row.session_number, minutes: row.minutes } });
-      }
+      const printedSessions = selectedChapters.includes('sessions')
+        ? await loadSeasonMemoryTrainingPrintData(client, freshTraining?.sessions || [], freshContext.id) : null;
       const pdf = composeSeasonMemoryPdfSelected({ context: freshContext, rosterData: freshRoster, training: freshTraining, model: freshModel, crestDataUrl, playerImages, trainingCards: printedSessions ? seasonMemoryTrainingCards(printedSessions) : null, selectedChapters, includeCover, includeIndex });
       reportExportProgress({ phase: 'composition', label: 'Componiendo documento', current: null, total: null });
       if (printedSessions) { await fillSeasonMemoryTrainingPages({ pdf, sessions: printedSessions, context: freshContext, pageMap: pdf.seasonMemoryTrainingPageMap, leagueLogoUrl, signal: run.controller.signal, beforeDownload: () => revalidateExport(run, freshContext), onProgress: reportExportProgress }); } else { await revalidateExport(run, freshContext); }

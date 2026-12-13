@@ -19,7 +19,7 @@ export const plannedSessionExportFileName = (fromDate, toDate) =>
   `Sesiones_${fromDate}_a_${toDate}.pdf`;
 
 export const loadPlannedSessionPrintData = async (client, row, clubTeamSeasonId, v12Supported,
-  guestsSupported = false, rosterSyncReady = false, maySync = false) => {
+  guestsSupported = false, rosterSyncReady = false, maySync = false, { recordedSpaceOnly = false } = {}) => {
   let data = await loadPlannedSession(client, row.id, clubTeamSeasonId);
   const localNow = new Date();
   const today = `${localNow.getFullYear()}-${String(localNow.getMonth() + 1).padStart(2, '0')}-${String(localNow.getDate()).padStart(2, '0')}`;
@@ -53,7 +53,7 @@ export const loadPlannedSessionPrintData = async (client, row, clubTeamSeasonId,
   const savedDistribution = distributionRow ? normalizeDistribution(distributionRow) : emptyDistribution();
   const distribution = {
     ...savedDistribution,
-    space_zones: reconcileSpaceZones(savedDistribution.space_zones, editor.slots),
+    space_zones: recordedSpaceOnly ? savedDistribution.space_zones : reconcileSpaceZones(savedDistribution.space_zones, editor.slots),
   };
   const positions = mergeSpecificPositionSnapshots(distribution.specific_positions_snapshot,
     rosterSnapshotPositions(players.roster));

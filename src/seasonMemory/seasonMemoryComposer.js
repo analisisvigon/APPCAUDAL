@@ -289,9 +289,24 @@ function addDistributionCompactLegacy(pdf, context, state, title, rows, denomina
 function addEvolutionCompact(pdf, state, sessions) {
   if (!sessions?.length) return state;
   const grouped = sessions.length > 12 ? [...sessions.reduce((map, row) => map.set(String(row.session_date || '').slice(0, 7), [...(map.get(String(row.session_date || '').slice(0, 7)) || []), row]), new Map())].map(([label, rows]) => ({ label, minutes: rows.reduce((sum, row) => sum + (Number(row.minutes) || 0), 0) })) : sessions.map((row) => ({ label: trainingDate(row.session_date), minutes: Number(row.minutes) || 0 }));
-  const top = state.cursor + 10; const chartH = 43; const chartW = 170; const chartX = M + 7; const max = Math.max(1, ...grouped.map((row) => row.minutes)); const step = chartW / grouped.length; const barW = Math.min(12, step * .62);
+  const top = state.cursor + 13; const chartH = 40; const chartW = 168; const chartX = M + 13;
+  const tick = Math.ceil(Math.max(1, ...grouped.map(row => row.minutes)) / 4);
+  const max = tick * 4; const step = chartW / grouped.length; const barW = Math.min(13, step * .62);
   text(pdf, grouped.length > 12 ? 'Evolución mensual del volumen' : 'Evolución del volumen', M, state.cursor + 5, { size: 7, bold: true }); text(pdf, 'Minutos acreditados · actividades simultáneas no duplican volumen', M + 60, state.cursor + 5, { size: 5.5, color: C.muted });
-  pdf.setDrawColor(...C.line); pdf.line(chartX, top + chartH, chartX + chartW, top + chartH); grouped.forEach((row, index) => { const height = row.minutes / max * chartH; const x = chartX + index * step + (step - barW) / 2; rect(pdf, x, top + chartH - height, barW, height, C.accent, 1); text(pdf, String(row.minutes), x + barW / 2, Math.max(state.cursor + 9, top + chartH - height - 2), { size: 4.2, align: 'center', color: C.ink }); if (grouped.length <= 12) text(pdf, row.label.slice(0, 10), x + barW / 2, top + chartH + 7, { size: 4.2, align: 'center', color: C.muted }); });
+  pdf.setDrawColor(...C.line);
+  for (let index = 0; index <= 4; index++) {
+    const y = top + chartH - chartH * index / 4;
+    pdf.line(chartX, y, chartX + chartW, y);
+    text(pdf, String(tick * index), chartX - 2, y + 1, { size: 6, align: 'right', color: C.muted });
+  }
+  grouped.forEach((row, index) => {
+    const height = row.minutes / max * chartH;
+    const x = chartX + index * step + (step - barW) / 2;
+    if (height) rect(pdf, x, top + chartH - height, barW, height, [34, 123, 164]);
+    text(pdf, String(row.minutes), x + barW / 2, top + chartH - height - 1.1, { size: 6, align: 'center' });
+    const label = row.label.length === 7 && /^\d{4}-/.test(row.label) ? row.label.slice(5) + '/' + row.label.slice(2, 4) : row.label.slice(0, 5);
+    text(pdf, label, x + barW / 2, top + chartH + 5.5, { size: 6, align: 'center', color: C.muted });
+  });
   state.cursor += 65; return state;
 }
 function addDistributionCompact(pdf, context, state, title, rows, denominator, totalActivities, columns = 1) {
@@ -453,29 +468,128 @@ function addMicrocycleComparisonCards(pdf, context, state, analysis) {
   const metadata = new Map((analysis?.microcycles || []).map((item) => [String(item.key), item]));
   const rows = (analysis?.microcycleBreakdown || []).map((row) => ({ ...(metadata.get(String(row.key)) || {}), ...row }));
   for (const row of rows) {
-    const categories = [[`Tipolog${String.fromCharCode(237)}as`, row.types || []], ['Fases', row.phases || []], ['Momentos', row.moments || []]];
-    const maxRows = Math.max(1, ...categories.map(([, values]) => values.filter((item) => item.count > 0).length));
-    const height = 30 + maxRows * 7;
-    state = groupNeed(pdf, context, state, height, 'Comparativa por microciclo');
-    rect(pdf, M, state.cursor, 182, height - 3, C.soft, 2);
     const period = row.from === row.to ? memoryDate(row.from) : `${memoryDate(row.from) || '—'} – ${memoryDate(row.to) || '—'}`;
-    text(pdf, row.key === 'none' ? 'Sin microciclo' : `Microciclo ${row.key}`, M + 5, state.cursor + 7, { size: 7.5, bold: true });
-    text(pdf, `${period} · ${plural(row.sessions, 'sesion', 'sesiones')} · ${row.count ?? '—'} tareas · media ${formatTrainingDuration(Math.round((row.minutes || 0) / Math.max(1, row.sessions || 0)))}/sesion`, M + 5, state.cursor + 14, { size: 5.2, color: C.muted, maxWidth: 172 });
-    categories.forEach(([label, values], column) => {
-      const x = M + column * 61; const visible = values.filter((item) => item.count > 0); const max = Math.max(1, ...visible.map((item) => item.count));
-      text(pdf, label, x + 2, state.cursor + 22, { size: 5.3, bold: true, color: C.muted });
-      visible.forEach((item, index) => { const y = state.cursor + 26 + index * 7; text(pdf, item.label, x + 2, y + 3.8, { size: 3.9, maxWidth: 25 }); rect(pdf, x + 28, y, 22, 4, [226, 232, 240], 1); rect(pdf, x + 28, y, 22 * item.count / max, 4, pdfColor(item.color), 1); text(pdf, String(item.count), x + 58, y + 3.7, { size: 4.2, bold: true, align: 'right' }); });
-    });
-    state.cursor += height;
+    const categories = [['Tipología', row.types || [], 'type'], ['Fase', row.phases || [], 'phase'], ['Momento', row.moments || [], 'moment']];
+    const max = Math.max(1, ...categories.flatMap(([, values]) => values.map(item => item.count)));
+    const rows = categories.flatMap(([label, values, category]) => values.filter(item => item.count > 0).map(item => ({
+      cells: [item.label, label, { fraction: item.count / max, color: trainingChartColor(item, category) }, String(item.count)],
+    })));
+    const note = `${period || '—'} · ${plural(row.sessions, 'sesión', 'sesiones')} · ${row.count ?? '—'} tareas · media ${formatTrainingDuration(Math.round((row.minutes || 0) / Math.max(1, row.sessions || 0)))}/sesión`;
+    state = addTrainingTable(pdf, context, state, `Comparativa · ${row.label || (row.key === 'none' ? 'Sin microciclo' : `Microciclo ${row.key}`)}`,
+      [{ label: 'Contenido', width: 73 }, { label: 'Clasificación', width: 30 }, { label: 'Frecuencia', width: 62 }, { label: 'Act.', width: 17 }],
+      rows.length ? rows : [{ cells: ['Sin clasificaciones acreditadas', '—', '—', '—'] }], { note });
   }
   return state;
 }
 
-function addTrainingObjectives(pdf, context, state, objectives) {
+const groupNumber = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 1 });
+const graphValue = value => value == null ? '—' : groupNumber.format(value);
+const phaseChartColors = { offensive: '#38bdf8', defensive: '#f59e0b', transition: '#22c55e', set_piece: '#a78bfa' };
+const momentChartColors = {
+  build_up: '#38bdf8', creation: '#818cf8', finishing: '#f472b6', high_block: '#f59e0b', mid_block: '#fbbf24',
+  low_block: '#d97706', offensive_transition: '#22c55e', defensive_transition: '#84cc16',
+  offensive_set_piece: '#a78bfa', defensive_set_piece: '#c084fc',
+};
+const trainingChartColor = (row, category) => row.color || (category === 'phase' ? phaseChartColors[row.key]
+  : category === 'moment' ? momentChartColors[row.key?.split(':').at(-1)] : null) || '#64748b';
+
+function addTrainingTable(pdf, context, state, title, columns, rows, { note } = {}) {
+  const leading = 3.5;
+  pdf.setFont('helvetica', 'normal');
+  pdf.setFontSize(7.5);
+  const heights = rows.map(row => Math.max(8, ...row.cells.map((cell, index) =>
+    3.5 + pdf.splitTextToSize(normalizePdfText(cell?.text ?? cell), columns[index].width - 4).length * leading)));
+  const headingHeight = note ? 20 : 15;
+  const heading = () => {
+    text(pdf, title, M, state.cursor + 4, { size: 9, bold: true });
+    if (note) text(pdf, note, M, state.cursor + 9, { size: 6.2, color: C.muted });
+    let x = M;
+    for (const column of columns) {
+      rect(pdf, x, state.cursor + headingHeight - 8, column.width, 7, C.dark);
+      text(pdf, column.label, x + 2, state.cursor + headingHeight - 3.2, { size: 6.2, bold: true, color: C.paper });
+      x += column.width;
+    }
+    state.cursor += headingHeight;
+  };
+  state = groupNeed(pdf, context, state, headingHeight + (heights[0] || 8), title);
+  heading();
+  for (const [index, row] of rows.entries()) {
+    if (state.cursor + heights[index] > state.bottom) {
+      state = groupNeed(pdf, context, state, headingHeight + heights[index], title);
+      heading();
+    }
+    let x = M;
+    for (const [columnIndex, column] of columns.entries()) {
+      const cell = row.cells[columnIndex];
+      rect(pdf, x, state.cursor, column.width, heights[index] - .35, cell?.fill || (index % 2 ? C.soft : [249, 250, 252]));
+      if (cell?.fraction != null) {
+        const width = column.width - 4;
+        const y = state.cursor + (heights[index] - 3) / 2;
+        rect(pdf, x + 2, y, width, 3, C.line, .6);
+        if (cell.fraction > 0) rect(pdf, x + 2, y, width * cell.fraction, 3, pdfColor(cell.color), .6);
+      } else {
+        wrap(pdf, cell?.text ?? cell, x + 2, state.cursor + 4.5, column.width - 4,
+          { size: 7.5, leading, bold: columnIndex === 0, color: cell?.ink || C.ink });
+      }
+      x += column.width;
+    }
+    state.cursor += heights[index];
+  }
+  state.cursor += 5;
+  return state;
+}
+
+function addFrequencyChart(pdf, context, state, title, rows, { note, sessions = false } = {}) {
+  const ordered = [...rows].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'es'));
+  const max = ordered[0]?.count || 1;
+  const columns = [
+    { label: 'Nombre', width: 63 }, { label: 'Frecuencia', width: sessions ? 41 : 61 },
+    { label: 'Act.', width: 16 }, { label: '%', width: 18 }, { label: 'Min asociados', width: 24 },
+    ...(sessions ? [{ label: 'Sesiones', width: 20 }] : []),
+  ];
+  return addTrainingTable(pdf, context, state, title, columns, ordered.map(row => ({
+    cells: [row.name, { fraction: row.count / max, color: row.color }, graphValue(row.count),
+      formatSeasonMemoryPercentage(row.percentage), graphValue(row.minutes), ...(sessions ? [graphValue(row.sessions)] : [])],
+  })), { note });
+}
+
+const objectiveCycleKey = key => key == null || ['unassigned', 'none'].includes(String(key)) ? 'none' : String(key).replace(/^mc:/, '');
+
+function addObjectiveHeatmaps(pdf, context, state, rows, cycles) {
+  const byKey = new Map(cycles.map(row => [objectiveCycleKey(row.key), { label: row.label, covered: row.count > 0 }]));
+  for (const row of rows) for (const mc of row.microcycles) {
+    const key = objectiveCycleKey(mc.key);
+    if (!byKey.has(key)) byKey.set(key, { label: mc.label, covered: true });
+  }
+  const keys = [...byKey.keys()];
+  const byObjective = new Map(rows.map(row => [row.id, new Map(row.microcycles.map(mc => [objectiveCycleKey(mc.key), mc]))]));
+  for (const metric of ['count', 'minutes']) {
+    const minutes = metric === 'minutes';
+    const max = rows.reduce((value, row) => row.microcycles.reduce((maximum, mc) => Math.max(maximum, mc[metric] || 0), value), 1);
+    for (let offset = 0; offset < keys.length; offset += 7) {
+      const part = keys.slice(offset, offset + 7);
+      const columns = [{ label: 'Objetivo', width: 54 },
+        ...part.map(key => ({ label: key === 'none' ? 'Sin MC' : `MC ${key}`, width: 91 / part.length })),
+        { label: 'Total', width: 17 }, { label: 'Último MC', width: 20 }];
+      state = addTrainingTable(pdf, context, state,
+        minutes ? 'Minutos asociados por microciclo' : 'Intensidad de objetivos por microciclo',
+        columns, rows.map(row => ({
+          cells: [row.name, ...part.map(key => {
+            const cell = byObjective.get(row.id).get(key);
+            const value = cell ? cell[metric] : byKey.get(key).covered ? 0 : null;
+            const strength = (value || 0) / max;
+            return { text: graphValue(value), fill: value == null ? C.soft : [239, 249, 253].map((c, i) => Math.round(c * (1 - strength) + [20, 90, 139][i] * strength)),
+              ink: strength > .58 ? C.paper : C.ink };
+          }), graphValue(row[metric]), row.lastMicrocycle || '—'],
+        })), { note: '0 · Sin registros   /   — · Sin datos acreditados   /   Total y último microciclo del periodo' });
+    }
+  }
+  return state;
+}
+
+function addTrainingObjectives(pdf, context, state, objectives, cycles) {
   if (!objectives) return state;
   const heading = 'Objetivos de entrenamiento';
-  const number = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 1 });
-  const stats = row => `${row.count} act. · ${row.minutes == null ? '—' : number.format(row.minutes)} min asociados · ${row.sessions} ses.`;
   state = groupNeed(pdf, context, state, objectives.classified ? 38 : 17, heading);
   text(pdf, heading, M, state.cursor + 5, { size: 8, bold: true });
   text(pdf, `${objectives.classified} de ${objectives.total} actividades con objetivos · ${objectives.objectiveCount} objetivos · ${objectives.familyCount} familias`, M, state.cursor + 11, { size: 6.5 });
@@ -483,27 +597,14 @@ function addTrainingObjectives(pdf, context, state, objectives) {
   if (!objectives.classified) return state;
   text(pdf, 'Minutos de actividades etiquetadas. Una actividad puede contribuir a varios objetivos.', M, state.cursor + 4, { size: 6 });
   state.cursor += 8;
-  const line = (label, value, color, indent = 0) => {
-    pdf.setFont('helvetica', 'normal'); pdf.setFontSize(6.5);
-    const lines = pdf.splitTextToSize(normalizePdfText(label), 95 - indent);
-    const height = 4 + lines.length * 3.2;
-    state = groupNeed(pdf, context, state, height, heading);
-    if (color) rect(pdf, M, state.cursor + 1, 2, 2, pdfColor(color), .3);
-    wrap(pdf, label, M + 4 + indent, state.cursor + 3, 95 - indent, { size: 6.5, leading: 3.2 });
-    text(pdf, value, 196, state.cursor + 3, { size: 6, color: C.muted, align: 'right' });
-    state.cursor += height;
-  };
-  line('Familias trabajadas', '');
-  for (const row of objectives.familyRows) line(row.name, `${stats(row)} · ${number.format(row.percentage)} %`,
-    trainingObjectiveFamilyColor(null, row.id, row.name));
-  line('Objetivos y evolución por microciclos', '');
   const rows = [...objectives.rows].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'es'));
-  for (const row of rows) {
-    state = groupNeed(pdf, context, state, 23, heading);
-    line(row.name, `${stats(row)} · ${number.format(row.percentage)} %`, trainingObjectiveFamilyColor(null, row.familyId, row.familyName));
-    for (const mc of row.microcycles) line(`${row.name} · ${mc.label}${mc.label === row.lastMicrocycle ? ' (último)' : ''}`, stats(mc), null, 3);
-  }
-  return state;
+  state = addFrequencyChart(pdf, context, state, 'Ranking de objetivos', rows.map(row => ({
+    ...row, color: trainingObjectiveFamilyColor(null, row.familyId, row.familyName),
+  })), { sessions: true, note: `Porcentaje sobre ${objectives.total} actividades realizadas` });
+  state = addFrequencyChart(pdf, context, state, 'Familias trabajadas', objectives.familyRows.map(row => ({
+    ...row, color: trainingObjectiveFamilyColor(null, row.id, row.name),
+  })), { sessions: true });
+  return addObjectiveHeatmaps(pdf, context, state, rows, cycles);
 }
 
 function addGroupChapterV2(pdf, context, training, model) {
@@ -517,18 +618,30 @@ function addGroupChapterV2(pdf, context, training, model) {
   if (dates.length) { const period = dates[0] === dates[dates.length - 1] ? memoryDate(dates[0]) : `${memoryDate(dates[0])} – ${memoryDate(dates[dates.length - 1])}`; text(pdf, `Periodo analizado: ${period} · franjas sumadas una vez`, M, state.cursor - 2, { size: 5.5, color: C.muted }); }
   const microRows = analysis.microcycles || [];
   if (microRows.length) {
-    state = groupNeed(pdf, context, state, 17 + microRows.length * 8, '05.1 · Entrenamientos');
-    text(pdf, 'Resumen por microciclo', M, state.cursor + 6, { size: 7, bold: true });
-    microRows.forEach((row, index) => { const y = state.cursor + 13 + index * 8; const period = row.from === row.to ? memoryDate(row.from) : `${memoryDate(row.from) || '—'} – ${memoryDate(row.to) || '—'}`; const average = formatTrainingDuration(Math.round((row.minutes || 0) / Math.max(1, row.sessions || 0))); text(pdf, row.label, M, y, { size: 5.3, bold: true }); text(pdf, `${period} · ${plural(row.sessions, 'sesión', 'sesiones')} · ${row.count} tareas · media ${average}/sesión`, M + 35, y, { size: 5, color: C.muted, maxWidth: 130 }); text(pdf, formatTrainingDuration(row.minutes), 196, y, { size: 5.2, bold: true, align: 'right' }); });
-    state.cursor += 17 + microRows.length * 8;
+    state = addTrainingTable(pdf, context, state, 'Resumen por microciclo', [
+      { label: 'Microciclo', width: 32 }, { label: 'Periodo', width: 56 }, { label: 'Sesiones', width: 20 },
+      { label: 'Tareas', width: 16 }, { label: 'Volumen', width: 26 }, { label: 'Media por sesión', width: 32 },
+    ], microRows.map(row => ({ cells: [
+      row.label, row.from === row.to ? memoryDate(row.from) : `${memoryDate(row.from) || '—'} – ${memoryDate(row.to) || '—'}`,
+      graphValue(row.sessions), graphValue(row.count), formatTrainingDuration(row.minutes),
+      row.sessions ? formatTrainingDuration(Math.round(row.minutes / row.sessions)) : '—',
+    ] })));
   }
-  const typeDenominator = (analysis.types || []).reduce((sum, row) => sum + row.count, 0);
-  state = groupNeed(pdf, context, state, 55, '05.1 · Entrenamientos');
+  state = groupNeed(pdf, context, state, 34, '05.1 · Entrenamientos');
   text(pdf, 'Distribución metodológica', M, state.cursor + 6, { size: 8, bold: true }); state.cursor += 9;
-  state = addDistributionCompact(pdf, context, state, 'Tipologías de tareas', analysis.types, typeDenominator, analysis.activityCount, 2);
-  state = addTrainingObjectives(pdf, context, state, training?.objectives);
-  state = addDistributionCompact(pdf, context, state, 'Fases del juego', analysis.phases, analysis.phaseActivityCount, analysis.activityCount, 2);
-  state = addDistributionCompact(pdf, context, state, 'Momentos del juego', analysis.moments, analysis.momentActivityCount, analysis.activityCount, 2);
+  for (const [title, values, denominator, category] of [
+    ['Tipologías de tareas', analysis.types, (analysis.types || []).reduce((sum, row) => sum + row.count, 0), 'type'],
+    ['Fases del juego', analysis.phases, analysis.phaseActivityCount, 'phase'],
+    ['Momentos del juego', analysis.moments, analysis.momentActivityCount, 'moment'],
+  ]) {
+    const rows = (values || []).filter(row => row.count > 0).map(row => ({
+      ...row, name: row.label, color: trainingChartColor(row, category), percentage: denominator ? row.count / denominator * 100 : null,
+    }));
+    state = addFrequencyChart(pdf, context, state, title, rows, {
+      note: rows.length ? `Denominador: ${denominator || 0} de ${analysis.activityCount} actividades` : 'Sin datos clasificables acreditados',
+    });
+  }
+  state = addTrainingObjectives(pdf, context, state, training?.objectives, microRows);
   state = addMicrocycleComparisonCards(pdf, context, state, analysis);
   const quality = analysis.quality || {}; state = groupNeed(pdf, context, state, 28, '05.1 · Entrenamientos');
   rect(pdf, M, state.cursor, 182, 20, C.soft, 2); text(pdf, 'Calidad del registro', M + 5, state.cursor + 7, { size: 6.5, bold: true, color: C.muted }); text(pdf, `Sin tipologia ${quality.missingType || 0} · Sin fase ${quality.missingPhase || 0} · Sin momento ${quality.missingMoment || 0} · Minutos indeterminados ${quality.indeterminate || 0}`, M + 5, state.cursor + 15, { size: 5.1, color: C.muted, maxWidth: 172 }); state.cursor += 26;

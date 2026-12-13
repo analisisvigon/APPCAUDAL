@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { listPlannedSessionsForExport } from './plannedSessionsStore.js';
 import { loadPlannedSessionPrintData, plannedSessionExportFileName } from '../utils/plannedSessionBatchExport.js';
+import { loadSeasonMemoryTrainingPrintData } from '../seasonMemory/seasonMemoryTrainingPrintData.js';
 
 const all = [
   { id: 'old', club_team_season_id: 'cts-a', session_date: '2026-10-19', starts_at: '09:00', session_number: 1 },
@@ -87,6 +88,7 @@ const detailClient = {
       select() { return this; },
       eq(key, value) { filters.push([key, value]); return this; },
       in(key, values) { filters.push([key, { includes: values }]); return this; },
+      limit() { return this; },
       order() { return this; },
       single() { const response = result(); return Promise.resolve({ ...response, data: response.data[0] }); },
       maybeSingle() { const response = result(); return Promise.resolve({ ...response, data: response.data[0] || null }); },
@@ -108,6 +110,20 @@ assert.equal(printed.positionById.get('player-id'), 'right_back',
 assert.equal(printed.distribution.space_zones.length, 1,
   'la exportación reconstruye una zona de una sesión legacy sin cambiar Supabase');
 assert.equal(printed.distribution.space_zones[0].slot_id, 'slot-id');
+const [emptyCard] = await loadSeasonMemoryTrainingPrintData(detailClient, [rows[0]], 'cts-a');
+assert.deepEqual(emptyCard.distribution.space_zones, [], 'Memoria conserva la ausencia de distribución registrada');
+detailRows.planned_session_slots.push(
+  { id: 's2', session_id: 'first', phase: 'main', sort_order: 2, duration_minutes: 12 },
+  { id: 's3', session_id: 'first', phase: 'main', sort_order: 3, duration_minutes: 12 });
+const storedZones = [{ slot_id: 's2', x: 14, y: 29, w: 25, h: 20, color: 'red', provisional: false },
+  { slot_id: 's3', x: 49, y: 36, w: 20, h: 15, color: 'blue', provisional: false }];
+detailRows.planned_session_distributions[0].space_zones = storedZones;
+detailRows.planned_session_exercise_dimensions_v12 = [{ session_id: 'first', slot_id: 's2', length_m: 25, width_m: 20 },
+  { session_id: 'first', slot_id: 's3', length_m: 20, width_m: 15 }];
+const [memoryCard] = await loadSeasonMemoryTrainingPrintData(detailClient, [rows[0]], 'cts-a');
+assert.deepEqual(memoryCard.distribution.space_zones, storedZones);
+assert.deepEqual(memoryCard.fieldDimensions, { length_m: 105, width_m: 68 });
+assert.deepEqual(memoryCard.exerciseDimensions, { s2: { length_m: 25, width_m: 20 }, s3: { length_m: 20, width_m: 15 } });
 await assert.rejects(loadPlannedSessionPrintData(detailClient,
   { id: 'first', session_date: '2026-10-21' }, 'cts-a', false), /no coinciden/,
   'si cambia la fecha durante la preparación no se imprime un lote obsoleto');
