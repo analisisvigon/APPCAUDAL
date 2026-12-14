@@ -7,7 +7,7 @@ import { DEMO_ACTIVE_CTS_ID, DEMO_ARCHIVE_CTS_ID, createDemoClient } from './dem
 const client = createDemoClient();
 const coreSections = ['Inicio', 'Plantilla', 'Partidos'];
 const pendingSections = [
-  'PRE', 'POST', 'Dossier', 'Rendimiento', 'Análisis', 'Lito', 'Sesiones',
+  'PRE', 'POST', 'Dossier', 'Rendimiento', 'Análisis', 'Sesiones',
   'Perfiles', 'Equipos', 'Fisio', 'Multas', 'Registro Delegado', 'Análisis Grupal',
 ];
 const personalSections = ['Biblioteca de Tareas', 'Biblioteca ABP'];

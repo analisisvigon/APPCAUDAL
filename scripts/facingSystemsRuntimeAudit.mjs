@@ -87,6 +87,16 @@ const clickButton = async (label, contextExpression = 'document') => {
 };
 
 await waitFor(`[...document.querySelectorAll('button')].some((item) => item.innerText.trim() === 'Partidos')`, 'La aplicacion no termino de cargar.');
+const assistantMissing = `![...document.querySelectorAll('button')].some(button =>
+  /\\bLito\\b/i.test([button.textContent, button.getAttribute('aria-label'), button.title].join(' ')))`;
+assert.equal(await evaluate(assistantMissing), true, 'El asistente sigue montado en la aplicación.');
+if (viewport.width < 768) {
+  await evaluate(`document.querySelector('[aria-label="Abrir menú de módulos"]').click()`);
+  await waitFor(`document.querySelector('[role="dialog"][aria-label="Menú de NEXO CLUB"]')`, 'No se abrió el menú móvil.');
+  assert.equal(await evaluate(assistantMissing), true, 'El menú móvil todavía ofrece el asistente.');
+  await evaluate(`document.querySelector('[aria-label="Cerrar menú"]').click()`);
+  await waitFor(`!document.querySelector('[role="dialog"][aria-label="Menú de NEXO CLUB"]')`, 'No se cerró el menú móvil.');
+}
 exceptions.length = 0;
 consoleErrors.length = 0;
 await clickButton('Partidos');

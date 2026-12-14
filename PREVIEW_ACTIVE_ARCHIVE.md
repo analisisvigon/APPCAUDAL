@@ -16,7 +16,7 @@ La vista abre directamente el **Equipo de Libia · DEMO**. El botón **Ver
 histórico Caudal** muestra un archivo simulado; **Cambiar espacio** abre el
 selector compartido con la aplicación. Inicio, Plantilla y Partidos reutilizan
 `CtsCoreApp` y reciben solo filas ficticias del CTS elegido. PRE, POST,
-Dossier, Rendimiento, Análisis, Lito y Sesiones muestran su lugar en la
+Dossier, Rendimiento, Análisis y Sesiones muestran su lugar en la
 navegación y explican por qué siguen pendientes. Las bibliotecas de Tareas y
 ABP aparecen en **Mis recursos permanentes**: sus ejemplos no cambian al
 elegir otro club, y se pueden abrir para ver su ficha. Esa permanencia es una

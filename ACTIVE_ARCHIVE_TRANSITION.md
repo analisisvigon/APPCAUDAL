@@ -77,7 +77,7 @@ almacenamiento deben seguir el mismo CTS que el registro padre.
    No crear aún el equipo ni sobrescribir filas del Caudal.
 3. **Escrituras cerradas por fila.** Adaptar las rutas de `App.jsx` por grupos:
    Plantilla y Partidos con sus hijos/RPC; después PRE/POST, Dossier,
-   Rendimiento, Análisis, Lito y Sesiones. Cada lectura debe tener autorización
+   Rendimiento, Análisis y Sesiones. Cada lectura debe tener autorización
    de CTS en backend. Cada escritura, importación, documento y operación
    derivada debe comprobar el CTS del registro concreto y el estado operativo;
    una petición que cambie su CTS no debe poder trasladar datos. Resolver las

@@ -5,7 +5,7 @@
 El módulo `src/sports/ctsSportsData.js` prepara lecturas y verificaciones de
 escritura por CTS. Con `VITE_MULTICLUB_03_CTS_ENABLED=true` y exactamente un
 CTS autorizado, la aplicación ya lo usa para las cargas principales de
-Plantilla y Partidos, sus eventos principales, el contexto de Lito, las
+Plantilla y Partidos, sus eventos principales, las
 evidencias competitivas y el alta de partidos/jugadores.
 La variable está desactivada por defecto. La aplicación **todavía no lo invoca
 desde todas sus pestañas**, así que el corte RLS de la fase C **no está

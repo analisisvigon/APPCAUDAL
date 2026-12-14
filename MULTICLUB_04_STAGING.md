@@ -32,7 +32,7 @@ verifica la URL efectiva y la compara con el proyecto de producción.
 ## Pendiente antes de abrir `StaffApp` para un segundo club
 
 - Sustituir las cargas globales y guardados de Inicio, Plantilla, Partidos,
-  PRE, POST, Dossier, Rendimiento, Análisis, Lito, Sesiones y vistas derivadas
+  PRE, POST, Dossier, Rendimiento, Análisis, Sesiones y vistas derivadas
   por consultas/RPC con autorización CTS en el servidor. Verificar también
   importaciones, documentos, estadísticas y tablas hijas de partidos.
 - Invalidar todas las cachés y operaciones en curso al cambiar CTS. Las

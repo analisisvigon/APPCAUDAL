@@ -130,7 +130,7 @@ export default function PlayerDatabaseForm({
         <div>
           <p className="text-xs font-black uppercase tracking-[0.2em] text-caudal-electric">Base de datos de jugadores</p>
           <h3 className="mt-1 text-xl font-black text-white">{mode === 'edit' ? 'Editar jugador global' : 'Nuevo jugador global'}</h3>
-          <p className="mt-1 text-xs font-semibold text-slate-500">El mismo perfil se utiliza en Equipos, Sistemas Enfrentados, PRE y Lito.</p>
+          <p className="mt-1 text-xs font-semibold text-slate-500">El mismo perfil se utiliza en Equipos, Sistemas Enfrentados y PRE.</p>
         </div>
         <button type="button" onClick={onCancel} className="min-h-11 shrink-0 rounded-xl border border-white/10 bg-white/[0.05] px-3 py-2 text-sm font-bold text-slate-300">Cerrar</button>
       </div>
