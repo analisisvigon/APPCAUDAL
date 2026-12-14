@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'vite';
 import { readFileSync } from 'node:fs';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 
 const vite = await createServer({ configFile: false, esbuild: { jsx: 'automatic' }, server: { middlewareMode: true }, appType: 'custom' });
 try {
@@ -13,6 +15,25 @@ try {
   assert.equal(seasonMemoryTrainingCardPageCount(short), 1, 'una ficha breve ocupa una página');
   assert.equal(seasonMemoryTrainingCardPageCount(long), 2, 'una ficha larga mantiene el máximo de dos páginas');
   assert.deepEqual(seasonMemoryTrainingCards([short, long]), [{ id: 'short', pageCount: 1 }, { id: 'long', pageCount: 2 }]);
+  const { PlannedSessionPrintPages } = await vite.ssrLoadModule('/src/components/training/PlannedSessionPrint.jsx');
+  const spaceZones = [
+    { slot_id: 'main-0', x: 8, y: 12, w: 25, h: 20, color: 'blue' },
+    { slot_id: 'main-1', x: 44, y: 32, w: 20, h: 28, color: 'red' },
+  ];
+  const renderSpace = (space_zones) => renderToStaticMarkup(React.createElement(PlannedSessionPrintPages, {
+    editor: { ...long.editor, session_date: '2026-12-13', header: {} },
+    selected: { team_name: 'Equipo', label: '2026/27' },
+    roster: [], availability: {}, positionById: new Map(),
+    distribution: { formation_key: null, player_layout: [], space_zones },
+    fieldDimensions: { length_m: 105, width_m: 60 },
+    exerciseDimensions: { 'main-0': { length_m: 25, width_m: 12 }, 'main-1': { length_m: 21, width_m: 17 } },
+  }));
+  const withSpace = renderSpace(spaceZones);
+  assert.match(withSpace, /planned-distribution-space-summary">2 ejercicios/);
+  assert.match(withSpace, /105 × 60 m/);
+  assert.match(withSpace, /planned-distribution-zone-blue[^>]*left:8%;top:12%;width:25%;height:20%[^>]*><span>E2<\/span>/);
+  assert.match(withSpace, /planned-distribution-zone-red[^>]*left:44%;top:32%;width:20%;height:28%[^>]*><span>E3<\/span>/);
+  assert.match(renderSpace([]), /planned-distribution-space-summary">0 ejercicios/);
   const printCss = readFileSync(new URL('../components/training/plannedSessionPrint.css', import.meta.url), 'utf8');
   const adapterSource = readFileSync(new URL('./seasonMemoryTrainingPdf.jsx', import.meta.url), 'utf8');
   assert.match(adapterSource, /leagueLogoUrl/,
