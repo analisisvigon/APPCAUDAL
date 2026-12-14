@@ -36,6 +36,24 @@ async function waitForImages(container) {
   if (broken.length) throw new Error('No se pudieron cargar todos los recursos gráficos de una ficha de Sesiones.');
 }
 
+// Check snapshot references in the same CORS mode used by the PDF rasterizer.
+// A failed original is rendered through the shared card's unavailable state.
+export async function loadMemoryLibraryArtwork(libraryTaskImages, canCapture) {
+  return Object.fromEntries(await Promise.all(Object.entries(libraryTaskImages || {}).map(async ([itemId, images]) =>
+    [itemId, await Promise.all(images.map(async image => {
+      if (!image.signedUrl || await canCapture(image.signedUrl)) return image;
+      return { ...image, signedUrl: '', unavailable: true };
+    }))])));
+}
+
+async function canCaptureLibraryImage(url) {
+  const image = new Image();
+  image.crossOrigin = 'anonymous';
+  image.src = url;
+  try { await image.decode(); return image.naturalWidth > 0; }
+  catch { return false; }
+}
+
 function addLinks(pdf, sheet, renderBox) {
   const bounds = sheet.getBoundingClientRect();
   if (!bounds.width || !bounds.height) return;
@@ -89,9 +107,12 @@ export async function fillSeasonMemoryTrainingPages({ pdf, sessions = [], contex
       const session = sessions[sessionIndex];
       onProgress?.({ phase: 'training', label: `Generando sesión ${sessionIndex + 1} de ${sessions.length}`, current: sessionIndex, total: sessions.length });
       if (signal?.aborted) throw new Error('La exportación de sesiones se canceló.');
+      const libraryTaskImages = await loadMemoryLibraryArtwork(session.libraryTaskImages, canCaptureLibraryImage);
+      if (signal?.aborted) throw new Error('La exportación de sesiones se canceló.');
       const pages = planPlannedSessionPrintSheets(session.editor?.slots || []);
       flushSync(() => root.render(createElement(PlannedSessionPrintPages, {
         ...session,
+        libraryTaskImages,
         key: session.id,
         selected: seasonMemoryTrainingSelectedContext(context),
         leagueLogoUrl,

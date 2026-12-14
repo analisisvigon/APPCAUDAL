@@ -52,7 +52,7 @@ function ActivityObjectives({ item, row, catalog, client, ctsId, onSaved, batchB
 
 export default function RealizedActivityObjectives({
   client, ctsId, activities, canClassify, onClassified, catalog, assignments, focus, onClearFocus,
-  objectivesOnly = false, onClose,
+  objectivesOnly = false, onClose, correctionsSupported = false,
 }) {
   const [filters, setFilters] = useState(() => objectivesOnly ? { status: 'pending' } : {});
   const [selected, setSelected] = useState(new Set());
@@ -131,7 +131,8 @@ export default function RealizedActivityObjectives({
       </label>}
       {objectivesOnly ? <ActivityObjectives item={item} batchBusy={batchBusy} focus={focusedActivity ? focus : null}
         row={rows.get(item.id)} catalog={catalog} client={client} ctsId={ctsId} onSaved={assignments.onSaved} />
-        : <Activity item={item} client={client} ctsId={ctsId} canWrite={canClassify} onSaved={onClassified} />}
+        : <Activity item={item} client={client} ctsId={ctsId} canWrite={canClassify} onSaved={onClassified}
+          correctionsSupported={correctionsSupported} />}
     </div>)}
     {onClose && <button type="button" disabled={batchBusy} className="rounded border border-white/20 px-3 py-2 text-sm"
       onClick={onClose}>Cerrar clasificación</button>}

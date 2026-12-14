@@ -45,7 +45,7 @@ assert.equal(closedStats.quality.reviewedFree, 1);
 assert.equal(closedStats.quality.missingType, 1);
 assert.equal(closedStats.types.length, 1);
 assert.equal(closedStats.types[0].key, 'rondos');
-assert.equal(closedStats.unclassifiedActivities.some(activity => activity.id === 'f' && !activity.readOnly), true);
+assert.equal(closedStats.unclassifiedActivities.some(activity => activity.id === 'f' && activity.kind === 'free'), true);
 assert.equal(aggregateGroupTraining(data, 'other').activityCount, 0);
 const document = readFileSync('src/components/training/PlannedSessionDocument.jsx', 'utf8');
 assert.match(document, /canEdit && <details className="planned-sheet-task-tools" data-statistical-classification/);

@@ -421,7 +421,7 @@ const hydratePlannedLibraryImages = async (client, tasks, media) => {
 
 // Each session copy owns its references. An explicit empty media array must not
 // turn into a newly added thumbnail from the current Library.
-export async function loadPlannedSessionLibraryImages(client, items) {
+export async function loadPlannedSessionLibraryImages(client, items, { snapshotOnly = false } = {}) {
   const saved = items.filter(item => item.kind === 'library_task' && item.snapshot && !item.snapshot.historic_images);
   const legacy = [];
   const sources = new Map();
@@ -429,13 +429,14 @@ export async function loadPlannedSessionLibraryImages(client, items) {
     const source = snapshot.source || {};
     const legacyPath = source.preview_path ||
       (String(source.attachment_mime || '').startsWith('image/') ? source.attachment_path : '');
-    const media = (Array.isArray(snapshot.media) ? snapshot.media : []).filter(image =>
-      image?.kind === 'image' && (image.source === 'upload' ? image.storage_path || image.storagePath
-        : image.source === 'url' && validPlannedHttpsLink(image.original_url || image.originalUrl)));
+    const recordedMedia = Array.isArray(snapshot.media) ? snapshot.media.filter(image => image?.kind === 'image') : [];
+    const media = recordedMedia.filter(image => image.source === 'upload' ? image.storage_path || image.storagePath
+      : image.source === 'url' && validPlannedHttpsLink(image.original_url || image.originalUrl));
     if (media.length) sources.set(id, media);
     else if (legacyPath) sources.set(id, [{ id: `legacy-${id}`, kind: 'image', source: 'upload',
       storage_path: legacyPath, original_name: source.attachment_name || source.name }]);
-    else if (!Object.hasOwn(snapshot, 'media') && sourceTaskId) legacy.push({ id, sourceTaskId });
+    else if (snapshotOnly && recordedMedia.length) sources.set(id, recordedMedia.map(image => ({ id: image.id, title: image.title })));
+    else if (!snapshotOnly && !Object.hasOwn(snapshot, 'media') && sourceTaskId) legacy.push({ id, sourceTaskId });
   }
   const result = {};
   const signedByPath = new Map();
@@ -444,6 +445,7 @@ export async function loadPlannedSessionLibraryImages(client, items) {
       const path = image.storage_path || image.storagePath;
       const data = { id: image.id || `${itemId}-${index}`, originalName: image.original_name || image.originalName || image.title };
       if (image.source === 'url') return { ...data, signedUrl: image.original_url || image.originalUrl };
+      if (!path) return { ...data, signedUrl: '', unavailable: true };
       if (!signedByPath.has(path)) signedByPath.set(path, (async () => {
         try {
           const { data: signed, error } = await client.storage.from(TRAINING_TASK_MEDIA_BUCKET).createSignedUrl(path, 3600);

@@ -6,7 +6,11 @@ import { renderToStaticMarkup } from 'react-dom/server';
 
 const vite = await createServer({ configFile: false, esbuild: { jsx: 'automatic' }, server: { middlewareMode: true }, appType: 'custom' });
 try {
-  const { seasonMemoryTrainingCardPageCount, seasonMemoryTrainingCards } = await vite.ssrLoadModule('/src/seasonMemory/seasonMemoryTrainingPdf.jsx');
+  const { seasonMemoryTrainingCardPageCount, seasonMemoryTrainingCards, loadMemoryLibraryArtwork } = await vite.ssrLoadModule('/src/seasonMemory/seasonMemoryTrainingPdf.jsx');
+  const artwork = { activity: [{ id: 'historical', signedUrl: 'original' }, { id: 'gone', signedUrl: 'unavailable' }] };
+  const resolvedArtwork = await loadMemoryLibraryArtwork(artwork, async url => url === 'original');
+  assert.deepEqual(resolvedArtwork.activity, [{ id: 'historical', signedUrl: 'original' }, { id: 'gone', signedUrl: '', unavailable: true }]);
+  assert.equal(artwork.activity[1].signedUrl, 'unavailable', 'la captura no altera los datos de sesión');
   const short = { id: 'short', editor: { slots: [{ id: 'one', phase: 'activation', items: [{ id: 'item', kind: 'free', description: 'Corto' }] }] } };
   const long = { id: 'long', editor: { slots: [
     { id: 'activation', phase: 'activation', items: [{ id: 'a', kind: 'free', description: 'Activación' }] },
@@ -34,6 +38,16 @@ try {
   assert.match(withSpace, /planned-distribution-zone-blue[^>]*left:8%;top:12%;width:25%;height:20%[^>]*><span>E2<\/span>/);
   assert.match(withSpace, /planned-distribution-zone-red[^>]*left:44%;top:32%;width:20%;height:28%[^>]*><span>E3<\/span>/);
   assert.match(renderSpace([]), /planned-distribution-space-summary">0 ejercicios/);
+  const { Activity } = await vite.ssrLoadModule('/src/components/FreeActivityClassificationList.jsx');
+  const renderClassification = (kind, canWrite, correctionsSupported) => renderToStaticMarkup(React.createElement(Activity, {
+    item: { id: 'one', kind, displayName: 'Actividad realizada', effectiveClassification: { task_type: 'rondos' } },
+    canWrite, correctionsSupported,
+  }));
+  for (const kind of ['free', 'library_task']) {
+    assert.match(renderClassification(kind, true, true), /Guardar clasificación/);
+    assert.doesNotMatch(renderClassification(kind, false, true), /Guardar clasificación/);
+  }
+  assert.doesNotMatch(renderClassification('library_task', true, false), /Guardar clasificación/);
   const printCss = readFileSync(new URL('../components/training/plannedSessionPrint.css', import.meta.url), 'utf8');
   const adapterSource = readFileSync(new URL('./seasonMemoryTrainingPdf.jsx', import.meta.url), 'utf8');
   assert.match(adapterSource, /leagueLogoUrl/,

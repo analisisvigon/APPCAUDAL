@@ -9,7 +9,8 @@ export async function loadSeasonMemoryTrainingPrintData(client, sessions, ctsId,
     onProgress?.(cards.length, sessions.length);
     let card;
     try {
-      card = await loadPlannedSessionPrintData(client, row, ctsId, dimensionsSupported, false, false, false, { recordedSpaceOnly: true });
+      card = await loadPlannedSessionPrintData(client, row, ctsId, dimensionsSupported, false, false, false,
+        { recordedSpaceOnly: true, snapshotImagesOnly: true });
     } catch (error) {
       throw new Error(`No se pudo preparar la ficha de la sesión ${row.session_number || row.id}: ${error.message}`, { cause: error });
     }

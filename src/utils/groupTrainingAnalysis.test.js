@@ -45,8 +45,8 @@ assert.equal(legacyAll.types.some(t => t.label.includes('no normalizado')), fals
 assert.equal(legacyAll.quality.missingType, 11);
 assert.equal(legacyAll.quality.unnormalizedType, 1);
 assert.equal(legacyAll.quality.noType, 10);
-assert.equal(legacyAll.unclassifiedActivities.some(activity => activity.rawType === 'Tipo antiguo desconocido' && activity.readOnly), true);
-assert.equal(legacyAll.unclassifiedActivities.filter(activity => !activity.readOnly).length, 10);
+assert.equal(legacyAll.unclassifiedActivities.some(activity => activity.rawType === 'Tipo antiguo desconocido' && activity.kind === 'library_task'), true);
+assert.equal(legacyAll.unclassifiedActivities.filter(activity => activity.kind === 'free').length, 10);
 assert.equal(legacyAll.quality.unclassifiedMinutes, 216);
 const mixedClassifications = structuredClone(data);
 mixedClassifications.items[3].statistical_classification = { task_type: 'rondos', game_phase: 'defensive', game_moment: null };
@@ -67,6 +67,29 @@ const duplicated = { ...data, slots: [...slots, slots[0]], items: [...items, ite
 assert.equal(aggregateGroupTraining(duplicated, 'cts').minutes, 240);
 assert.equal(aggregateGroupTraining(duplicated, 'cts').activityCount, 13);
 const empty = aggregateGroupTraining({ sessions: [], realizations: [], slots: [], items: [] }, 'cts');
+const corrected = structuredClone(legacy);
+const original = structuredClone(corrected.items[1].task_snapshot);
+corrected.items[1].objectiveEntries = [{ id: 'preserved' }];
+corrected.items[1].classificationCorrection = { revision: 1, correction: {
+  task_type: 'finishing', game_phase: 'defensive', game_moment: 'mid_block',
+} };
+corrected.items[2].classificationCorrection = { revision: 1, correction: {
+  task_type: null, game_phase: null, game_moment: null,
+} };
+corrected.items[3].classificationCorrection = { revision: 1, correction: {
+  task_type: 'rondos', game_phase: 'offensive', game_moment: 'creation', reviewed: true,
+} };
+const effective = aggregateGroupTraining(corrected, 'cts');
+assert.equal(effective.minutes, result.minutes);
+assert.equal(effective.activityCount, result.activityCount);
+assert.equal(effective.types.find(row => row.key === 'finishing').count, 1);
+assert.equal(effective.moments.find(row => row.key === 'defensive:mid_block').count, 1);
+assert.equal(effective.microcycleBreakdown.find(row => row.key === '1').types.find(row => row.key === 'finishing').count, 1);
+assert.ok(!effective.unclassifiedActivities.some(row => row.id === 'i1'));
+assert.ok(effective.unclassifiedActivities.some(row => row.id === 'i2'));
+assert.deepEqual(effective.activities.find(row => row.id === 'i1').task_snapshot, original);
+assert.deepEqual(effective.activities.find(row => row.id === 'i1').objectiveEntries, [{ id: 'preserved' }]);
+assert.equal(effective.quality.reviewedFree, 1);
 assert.equal(empty.average, 0); assert.equal(empty.minutes, 0);
 assert.equal(empty.phaseActivityCount, 0); assert.equal(empty.momentActivityCount, 0);
 console.log('groupTrainingAnalysis: OK (inventory, filters, history, simultaneous activities, quality)');

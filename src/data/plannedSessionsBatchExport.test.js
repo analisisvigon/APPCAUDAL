@@ -124,6 +124,12 @@ const [memoryCard] = await loadSeasonMemoryTrainingPrintData(detailClient, [rows
 assert.deepEqual(memoryCard.distribution.space_zones, storedZones);
 assert.deepEqual(memoryCard.fieldDimensions, { length_m: 105, width_m: 68 });
 assert.deepEqual(memoryCard.exerciseDimensions, { s2: { length_m: 25, width_m: 20 }, s3: { length_m: 20, width_m: 15 } });
+snapshot.source.preview_path = 'snapshot-preview.webp';
+const [withImage] = await loadSeasonMemoryTrainingPrintData(detailClient, [rows[0]], 'cts-a');
+assert.equal(withImage.libraryTaskImages['item-id'][0].signedUrl, 'signed:snapshot-preview.webp');
+const unavailableStorage = { ...detailClient, storage: { from: () => ({ createSignedUrl: async () => ({ error: { status: 404 } }) }) } };
+const [withoutImage] = await loadSeasonMemoryTrainingPrintData(unavailableStorage, [rows[0]], 'cts-a');
+assert.equal(withoutImage.libraryTaskImages['item-id'][0].unavailable, true);
 await assert.rejects(loadPlannedSessionPrintData(detailClient,
   { id: 'first', session_date: '2026-10-21' }, 'cts-a', false), /no coinciden/,
   'si cambia la fecha durante la preparación no se imprime un lote obsoleto');

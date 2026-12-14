@@ -6,6 +6,8 @@ import { aggregateGroupTraining } from '../utils/groupTrainingAnalysis.js';
 import { aggregateTrainingObjectives } from '../utils/groupTrainingObjectives.js';
 import { loadSessionObjectives } from '../data/trainingObjectiveAssignments.js';
 import { loadSeasonMemoryPlayers } from './realRosterData.js';
+import { loadGroupTrainingChildren } from '../data/groupTrainingStore.js';
+import { loadActivityClassificationCorrections } from '../data/activityClassificationCorrections.js';
 
 const unwrap = (response, label) => {
   if (response?.error) throw new Error(`No se pudieron leer ${label}.`);
@@ -141,7 +143,8 @@ export async function loadRealTrainingNotebook(client, context) {
     readAll(() => client.from('planned_session_slots').select('id,session_id,duration_minutes,phase').in('session_id', realizedIds), 'franjas de entrenamiento'),
     readAll(() => client.from('planned_session_items').select('id,session_id,slot_id,kind,activity_minutes,task_snapshot,free_title,statistical_classification').in('session_id', realizedIds), 'ejercicios de entrenamiento'),
   ]);
-  return buildTrainingNotebook({ sessions, realizations, slots, items, ctsId: context.id });
+  const corrected = await loadActivityClassificationCorrections(client, items, loadGroupTrainingChildren);
+  return buildTrainingNotebook({ sessions, realizations, slots, items: corrected.items, ctsId: context.id });
 }
 
 export function buildTrainingNotebook({ sessions = [], realizations = [], slots = [], items = [], ctsId = null }) {

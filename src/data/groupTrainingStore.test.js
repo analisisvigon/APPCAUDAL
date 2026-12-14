@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { loadGroupTraining, saveFreeActivityClassification } from './groupTrainingStore.js';
+import { saveActivityClassificationCorrection } from './activityClassificationCorrections.js';
 const calls = [];
 const selections = [];
 const db = {
@@ -10,8 +11,9 @@ const db = {
   planned_session_realizations: [{ session_id: 's0000' }, { session_id: 's0001' }, { session_id: 's0002' }],
   planned_session_slots: [{ id: 'sl', session_id: 's0000', duration_minutes: 10 }],
   planned_session_items: [{ id: 'i', session_id: 's0000', slot_id: 'sl' }],
+  planned_session_item_classification_corrections: [],
 };
-const client = { async rpc() { return { data: true }; }, from(table) {
+const client = { async rpc() { return { data: { canWrite: true } }; }, from(table) {
   assert.ok(Object.hasOwn(db, table), 'Only historical session tables may be read');
   let rows = db[table];
   const query = {
@@ -40,4 +42,21 @@ await saveFreeActivityClassification({ rpc: async (name, args) => { saved = [nam
 assert.equal(saved[0], 'classify_free_activity_v2');
 assert.equal(saved[1].p_value.reviewed, true);
 assert.equal(saved[1].p_expected, null);
+const correction = { task_type: null, game_phase: null, game_moment: null };
+for (const kind of ['free', 'library_task']) {
+  const savedRow = await saveActivityClassificationCorrection({ rpc: async (name, args) => {
+    assert.equal(name, 'correct_planned_activity_classification_v1');
+    assert.deepEqual(args, { p_cts_id: 'cts', p_item_id: 'i', p_expected_revision: 0,
+      p_expected_base: kind === 'free' ? correction : null, p_value: correction });
+    const data = { item_id: 'i', revision: 1, correction };
+    db.planned_session_item_classification_corrections = [data];
+    return { data };
+  } }, 'cts', { id: 'i', kind }, correction, 0, correction);
+  assert.deepEqual((await loadGroupTraining(client, 'cts')).items[0].classificationCorrection, savedRow);
+}
+for (const code of ['PT409', '42501']) {
+  await assert.rejects(saveActivityClassificationCorrection({ rpc: async () => ({ error: { code } }) },
+    'cts', { id: 'i' }, correction, 0), { code });
+}
+assert.equal((await loadGroupTraining({ ...client, rpc: async () => ({ data: { canWrite: false } }) }, 'cts')).canClassify, false);
 console.log('groupTrainingStore: OK (pagination, CTS, realized-only children, errors)');

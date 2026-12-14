@@ -493,15 +493,18 @@ const momentChartColors = {
 const trainingChartColor = (row, category) => row.color || (category === 'phase' ? phaseChartColors[row.key]
   : category === 'moment' ? momentChartColors[row.key?.split(':').at(-1)] : null) || '#64748b';
 
-function addTrainingTable(pdf, context, state, title, columns, rows, { note } = {}) {
+function addTrainingTable(pdf, context, state, title, columns, rows, { note, intro = [] } = {}) {
   const leading = 3.5;
-  pdf.setFont('helvetica', 'normal');
-  pdf.setFontSize(7.5);
-  const heights = rows.map(row => Math.max(8, ...row.cells.map((cell, index) =>
-    3.5 + pdf.splitTextToSize(normalizePdfText(cell?.text ?? cell), columns[index].width - 4).length * leading)));
+  const heights = rows.map(row => Math.max(8, ...row.cells.map((cell, index) => {
+    if (cell?.fraction != null) return 8;
+    pdf.setFont('helvetica', index === 0 ? 'bold' : 'normal');
+    pdf.setFontSize(7.5);
+    return 3.5 + pdf.splitTextToSize(normalizePdfText(cell?.text ?? cell), columns[index].width - 4).length * leading;
+  })));
   const headingHeight = note ? 20 : 15;
-  const heading = () => {
-    text(pdf, title, M, state.cursor + 4, { size: 9, bold: true });
+  const introHeight = intro.reduce((height, line) => height + line.height, 0);
+  const heading = (continuation) => {
+    text(pdf, continuation ? `${title} · continuación` : title, M, state.cursor + 4, { size: 9, bold: true });
     if (note) text(pdf, note, M, state.cursor + 9, { size: 6.2, color: C.muted });
     let x = M;
     for (const column of columns) {
@@ -511,13 +514,16 @@ function addTrainingTable(pdf, context, state, title, columns, rows, { note } = 
     }
     state.cursor += headingHeight;
   };
-  state = groupNeed(pdf, context, state, headingHeight + (heights[0] || 8), title);
-  heading();
-  for (const [index, row] of rows.entries()) {
-    if (state.cursor + heights[index] > state.bottom) {
-      state = groupNeed(pdf, context, state, headingHeight + heights[index], title);
-      heading();
-    }
+  const total = introHeight + headingHeight + heights.reduce((sum, height) => sum + height, 0);
+  const freshCapacity = state.bottom - 31;
+  const initialHeight = total <= freshCapacity ? total
+    : introHeight + headingHeight + heights.slice(0, 3).reduce((sum, height) => sum + height, 0);
+  state = groupNeed(pdf, context, state, Math.min(initialHeight, freshCapacity), title);
+  for (const line of intro) {
+    text(pdf, line.text, M, state.cursor + 5, { size: line.size || 6.5, bold: line.bold });
+    state.cursor += line.height;
+  }
+  const drawRow = (row, index) => {
     let x = M;
     for (const [columnIndex, column] of columns.entries()) {
       const cell = row.cells[columnIndex];
@@ -534,12 +540,32 @@ function addTrainingTable(pdf, context, state, title, columns, rows, { note } = 
       x += column.width;
     }
     state.cursor += heights[index];
-  }
+  };
+  let start = 0;
+  do {
+    if (start > 0) {
+      addFooter(pdf, context);
+      state = beginGroupPage(pdf, context, title);
+    }
+    let remaining = state.bottom - state.cursor - headingHeight;
+    let end = start;
+    while (end < rows.length && heights[end] <= remaining) remaining -= heights[end++];
+    if (end === start && start < rows.length) throw new Error(`Una fila de «${title}» supera el espacio imprimible.`);
+    const tail = rows.length - end;
+    if (tail > 0 && tail < 3 && end - start >= 6 - tail) {
+      const balancedStart = end - (3 - tail);
+      if (heights.slice(balancedStart).reduce((sum, height) => sum + height, headingHeight) <= freshCapacity)
+        end = balancedStart;
+    }
+    heading(start > 0);
+    for (let index = start; index < end; index++) drawRow(rows[index], index);
+    start = end;
+  } while (start < rows.length);
   state.cursor += 5;
   return state;
 }
 
-function addFrequencyChart(pdf, context, state, title, rows, { note, sessions = false } = {}) {
+function addFrequencyChart(pdf, context, state, title, rows, { note, sessions = false, intro } = {}) {
   const ordered = [...rows].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'es'));
   const max = ordered[0]?.count || 1;
   const columns = [
@@ -550,7 +576,7 @@ function addFrequencyChart(pdf, context, state, title, rows, { note, sessions = 
   return addTrainingTable(pdf, context, state, title, columns, ordered.map(row => ({
     cells: [row.name, { fraction: row.count / max, color: row.color }, graphValue(row.count),
       formatSeasonMemoryPercentage(row.percentage), graphValue(row.minutes), ...(sessions ? [graphValue(row.sessions)] : [])],
-  })), { note });
+  })), { note, intro });
 }
 
 const objectiveCycleKey = key => key == null || ['unassigned', 'none'].includes(String(key)) ? 'none' : String(key).replace(/^mc:/, '');
@@ -590,17 +616,22 @@ function addObjectiveHeatmaps(pdf, context, state, rows, cycles) {
 function addTrainingObjectives(pdf, context, state, objectives, cycles) {
   if (!objectives) return state;
   const heading = 'Objetivos de entrenamiento';
-  state = groupNeed(pdf, context, state, objectives.classified ? 38 : 17, heading);
-  text(pdf, heading, M, state.cursor + 5, { size: 8, bold: true });
-  text(pdf, `${objectives.classified} de ${objectives.total} actividades con objetivos · ${objectives.objectiveCount} objetivos · ${objectives.familyCount} familias`, M, state.cursor + 11, { size: 6.5 });
-  state.cursor += 15;
-  if (!objectives.classified) return state;
-  text(pdf, 'Minutos de actividades etiquetadas. Una actividad puede contribuir a varios objetivos.', M, state.cursor + 4, { size: 6 });
-  state.cursor += 8;
+  const summary = `${objectives.classified} de ${objectives.total} actividades con objetivos · ${objectives.objectiveCount} objetivos · ${objectives.familyCount} familias`;
+  if (!objectives.classified) {
+    state = groupNeed(pdf, context, state, 17, heading);
+    text(pdf, heading, M, state.cursor + 5, { size: 8, bold: true });
+    text(pdf, summary, M, state.cursor + 11, { size: 6.5 });
+    state.cursor += 15;
+    return state;
+  }
   const rows = [...objectives.rows].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'es'));
   state = addFrequencyChart(pdf, context, state, 'Ranking de objetivos', rows.map(row => ({
     ...row, color: trainingObjectiveFamilyColor(null, row.familyId, row.familyName),
-  })), { sessions: true, note: `Porcentaje sobre ${objectives.total} actividades realizadas` });
+  })), { sessions: true, note: `Porcentaje sobre ${objectives.total} actividades realizadas`, intro: [
+    { text: heading, height: 7, size: 8, bold: true },
+    { text: summary, height: 6 },
+    { text: 'Minutos de actividades etiquetadas. Una actividad puede contribuir a varios objetivos.', height: 8, size: 6 },
+  ] });
   state = addFrequencyChart(pdf, context, state, 'Familias trabajadas', objectives.familyRows.map(row => ({
     ...row, color: trainingObjectiveFamilyColor(null, row.id, row.name),
   })), { sessions: true });
@@ -627,8 +658,6 @@ function addGroupChapterV2(pdf, context, training, model) {
       row.sessions ? formatTrainingDuration(Math.round(row.minutes / row.sessions)) : '—',
     ] })));
   }
-  state = groupNeed(pdf, context, state, 34, '05.1 · Entrenamientos');
-  text(pdf, 'Distribución metodológica', M, state.cursor + 6, { size: 8, bold: true }); state.cursor += 9;
   for (const [title, values, denominator, category] of [
     ['Tipologías de tareas', analysis.types, (analysis.types || []).reduce((sum, row) => sum + row.count, 0), 'type'],
     ['Fases del juego', analysis.phases, analysis.phaseActivityCount, 'phase'],
@@ -639,6 +668,7 @@ function addGroupChapterV2(pdf, context, training, model) {
     }));
     state = addFrequencyChart(pdf, context, state, title, rows, {
       note: rows.length ? `Denominador: ${denominator || 0} de ${analysis.activityCount} actividades` : 'Sin datos clasificables acreditados',
+      intro: category === 'type' ? [{ text: 'Distribución metodológica', height: 9, size: 8, bold: true }] : undefined,
     });
   }
   state = addTrainingObjectives(pdf, context, state, training?.objectives, microRows);

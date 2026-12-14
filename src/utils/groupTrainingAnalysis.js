@@ -14,8 +14,8 @@ const add = (row, activity) => {
   else row.minutes += activity.minutes;
   if (activity.date > row.lastDate) row.lastDate = activity.date;
 };
-// Classification fields are not in the snapshot's editable working whitelist.
-// Consequently task_type/game_phase/game_moment must come from source.
+// The correction is a complete selection. An explicitly empty field must not
+// fall back to the original snapshot or the planning classification.
 export function aggregateGroupTraining(data, ctsId, filters = {}) {
   const realized = new Set(data.realizations.map(r => r.session_id));
   const sessions = unique(data.sessions).filter(s => s.club_team_season_id === ctsId && realized.has(s.id)
@@ -56,7 +56,8 @@ export function aggregateGroupTraining(data, ctsId, filters = {}) {
     if (derived) quality.derived++;
     if (minutes == null) quality.indeterminate++;
     if (i.activity_minutes != null && !own) quality.invalidDuration++;
-    const source = i.kind === 'library_task' ? i.task_snapshot?.source || {} : i.statistical_classification || {};
+    const original = i.kind === 'library_task' ? i.task_snapshot?.source || {} : i.statistical_classification || {};
+    const source = i.classificationCorrection?.correction ?? original;
     const type = getTrainingTaskTypeDefinition(source.task_type);
     const typeDefinition = taskTypesByKey.get(type.key);
     const rawType = source.task_type == null ? '' : String(source.task_type).trim();
@@ -65,14 +66,14 @@ export function aggregateGroupTraining(data, ctsId, filters = {}) {
     const phase = TRAINING_TASK_PHASES.find(p => p.value && p.value === source.game_phase);
     const moment = TRAINING_TASK_MOMENTS[phase?.value]?.find(m => m.value === source.game_moment);
     if (i.kind === 'free') {
-      const reviewed = classificationIsReviewed(i.statistical_classification);
+      const reviewed = classificationIsReviewed(source);
       freeActivities.push({
         ...i, date: s.session_date, sessionNumber: s.session_number, mc: s.mc_number,
         minutes, hasValidType, typeLabel,
         phaseLabel: phase?.label || 'Sin fase',
         momentLabel: moment?.label || 'Sin momento',
         minuteSource: own ? 'propios' : derived ? 'derivados' : 'indeterminados',
-        complete: classificationIsComplete(i.statistical_classification), reviewed,
+        complete: classificationIsComplete(source), reviewed,
       });
       if (reviewed) quality.reviewedFree++;
       else quality.pendingReview++;
@@ -92,8 +93,9 @@ export function aggregateGroupTraining(data, ctsId, filters = {}) {
       phaseLabel: phase?.label || 'Sin fase',
       momentLabel: moment?.label || 'Sin momento',
       rawType,
-      displayName: i.free_title || source.name || source.title || 'Actividad sin nombre',
-      readOnly: i.kind !== 'free',
+      displayName: i.free_title || original.name || original.title || 'Actividad sin nombre',
+      effectiveClassification: { task_type: typeDefinition?.key ?? null, game_phase: phase?.value ?? null,
+        game_moment: moment?.value ?? null, reviewed: i.kind === 'free' && classificationIsReviewed(source) },
     };
     activities.push(activity);
     if (!hasValidType) {

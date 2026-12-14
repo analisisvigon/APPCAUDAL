@@ -117,14 +117,13 @@ function DistributionDonut({ title, rows, total, colorFor, emptyMessage }) {
 }
 
 function TaskTypesPanel({
-  rows, total, quality, activities, unclassifiedActivities, client, ctsId,
+  rows, total, quality, activities, client, ctsId, correctionsSupported,
   canWrite, permissionError, onSaved, classifying, onToggleClassification, onShowUnclassified,
 }) {
   const [metric, setMetric] = useState('count');
   const sorted = [...rows].sort((a, b) => b[metric] - a[metric] || a.label.localeCompare(b.label));
   const maximum = Math.max(1, ...sorted.map(row => row[metric]));
   const classifiedCount = Math.max(0, total - quality.missingType);
-  const readOnlyUnclassified = unclassifiedActivities.filter(item => item.readOnly);
 
   return <section id="unclassified-activities" className={panel}>
     <div className="flex flex-wrap items-start justify-between gap-3">
@@ -189,24 +188,9 @@ function TaskTypesPanel({
     {classifying && <div className="mt-4 border-t border-white/10 pt-4">
       {permissionError && <p role="alert" className="mb-3 text-sm text-red-200">{permissionError}</p>}
       <RealizedActivityObjectives key={ctsId} client={client} ctsId={ctsId} activities={activities}
-        canClassify={canWrite} onClassified={onSaved} />
+        canClassify={canWrite} onClassified={onSaved} correctionsSupported={correctionsSupported} />
       {!canWrite && <p className="mb-3 rounded-lg border border-amber-300/20 bg-amber-300/[0.06] p-3 text-xs text-amber-100">Consulta de solo lectura: la clasificación requiere permiso vigente y una temporada abierta.</p>}
-      {readOnlyUnclassified.length > 0 && <div className="mt-3 rounded-xl border border-white/10 bg-slate-950/20 p-3">
-        <h4 className="text-sm font-bold">Actividades históricas sin tipología válida</h4>
-        <p className="mt-1 text-xs text-slate-400">Se muestran para localizar los registros. Sus snapshots no son editables desde el mecanismo actual. Corregirlos requeriría un registro de correcciones separado y auditable, sin reescribir el snapshot.</p>
-        <ul className="mt-2 space-y-2 text-xs text-slate-300">
-          {readOnlyUnclassified.map(item => <li key={`${item.sessionId}:${item.id}`}>
-            <details className="rounded-lg bg-white/[0.03] px-3 py-2">
-              <summary className="cursor-pointer font-semibold">{item.date} · {item.sessionNumber == null ? 'Sesión sin número' : `Sesión n.º ${item.sessionNumber}`} · {item.displayName}</summary>
-              <div className="mt-2 space-y-1 text-slate-400">
-                <p>Duración: {item.minutes == null ? `No determinada${item.slotMinutes == null ? '' : ` · franja: ${item.slotMinutes} min`}` : `${item.minutes} min · ${item.minuteSource}`}</p>
-                <p>Clasificación actual: {item.typeLabel} · {item.phaseLabel} · {item.momentLabel}</p>
-                <p>Este registro pertenece a un snapshot histórico y no se modifica desde aquí.</p>
-              </div>
-            </details>
-          </li>)}
-        </ul>
-      </div>}
+      {!correctionsSupported && <p className="text-sm text-slate-400">El servidor todavía no admite correcciones estadísticas de tareas de Biblioteca.</p>}
     </div>}
   </section>;
 }
@@ -287,11 +271,11 @@ export default function GroupTrainingAnalysis({
   const filtersGridColumns = canChangeContext
     ? 'lg:grid-cols-[minmax(170px,1.4fr)_repeat(3,minmax(110px,1fr))_auto_auto] xl:grid-cols-[minmax(220px,1.8fr)_repeat(3,minmax(130px,1fr))_auto_auto]'
     : 'lg:grid-cols-[repeat(3,minmax(110px,1fr))_auto_auto] xl:grid-cols-[repeat(3,minmax(130px,1fr))_auto_auto]';
-  const onSaved = (id, value) => setState(current => current.ctsId === context.id ? ({
+  const onSaved = (id, value, correction) => setState(current => current.ctsId === context.id ? ({
     ...current,
     data: {
       ...current.data,
-      items: current.data.items.map(item => item.id === id ? { ...item, statistical_classification: value } : item),
+      items: current.data.items.map(item => item.id === id ? (correction ? { ...item, classificationCorrection: correction } : { ...item, statistical_classification: value }) : item),
     },
   }) : current);
   const showUnclassified = () => {
@@ -381,7 +365,7 @@ export default function GroupTrainingAnalysis({
 
       <TaskTypesPanel rows={stats.types} total={stats.activityCount} quality={stats.quality}
         activities={stats.activities}
-        unclassifiedActivities={stats.unclassifiedActivities} client={client} ctsId={context.id}
+        correctionsSupported={state.data.classificationCorrectionsSupported} client={client} ctsId={context.id}
         canWrite={state.data.canClassify} permissionError={state.data.classificationPermissionError} onSaved={onSaved}
         classifying={classifying} onToggleClassification={() => setClassifying(value => !value)}
         onShowUnclassified={showUnclassified} />

@@ -19,7 +19,7 @@ export const plannedSessionExportFileName = (fromDate, toDate) =>
   `Sesiones_${fromDate}_a_${toDate}.pdf`;
 
 export const loadPlannedSessionPrintData = async (client, row, clubTeamSeasonId, v12Supported,
-  guestsSupported = false, rosterSyncReady = false, maySync = false, { recordedSpaceOnly = false } = {}) => {
+  guestsSupported = false, rosterSyncReady = false, maySync = false, { recordedSpaceOnly = false, snapshotImagesOnly = false } = {}) => {
   let data = await loadPlannedSession(client, row.id, clubTeamSeasonId);
   const localNow = new Date();
   const today = `${localNow.getFullYear()}-${String(localNow.getMonth() + 1).padStart(2, '0')}-${String(localNow.getDate()).padStart(2, '0')}`;
@@ -46,7 +46,8 @@ export const loadPlannedSessionPrintData = async (client, row, clubTeamSeasonId,
   const objectiveData = await attachSessionObjectives(client, data);
   const editor = hydratePlannedEditor(objectiveData.session, objectiveData.slots, objectiveData.items);
   assertHistoricalImagesReady(editor.slots, activityImages);
-  const libraryTaskImages = await loadPlannedSessionLibraryImages(client, editor.slots.flatMap(slot => slot.items));
+  const libraryTaskImages = await loadPlannedSessionLibraryImages(client, editor.slots.flatMap(slot => slot.items),
+    { snapshotOnly: snapshotImagesOnly });
   // Match the editor's non-persistent reconciliation for legacy rows (or
   // sessions without a distribution row) that do not yet contain a complete
   // zone array. This only affects presentation.

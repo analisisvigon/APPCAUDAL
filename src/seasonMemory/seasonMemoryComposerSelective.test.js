@@ -28,6 +28,15 @@ const withObjectives = { ...training, analysis: { sessionCount: 1, minutes: 40, 
   objectives: aggregateTrainingObjectives(activities, new Map([['a', { effective_selection: entries }],
     ['b', { effective_selection: [entries.at(-1)] }]])) };
 const input = { context, rosterData: { active: [], historical: [] }, training: withObjectives, model };
+const compactTraining = { ...withObjectives, objectives: aggregateTrainingObjectives(activities,
+  new Map([['a', { effective_selection: entries.slice(0, 8) }]])) };
+const compact = composeSeasonMemoryPdfSelected({ ...input, training: compactTraining,
+  selectedChapters: ['group'], includeCover: false });
+const ranking = compact.internal.pages.find(page => page?.some(line => line.includes('(Ranking de objetivos)')));
+assert.ok(ranking?.some(line => line.includes('(Objetivos de entrenamiento)')));
+for (let index = 0; index < 8; index++)
+  assert.ok(ranking.some(line => line.includes(`(Objetivo único ${index})`)), 'todo el ranking corto queda en la misma página');
+assert.ok(!compact.internal.pages.flat().join('\n').includes('Ranking de objetivos · continuación'));
 const selective = composeSeasonMemoryPdfSelected({ ...input, selectedChapters: ['group'], includeCover: false });
 const full = composeSeasonMemoryPdf(input);
 for (const pdf of [selective, full]) {
@@ -38,10 +47,15 @@ for (const pdf of [selective, full]) {
   assert.match(stream, /Minutos asociados por microciclo/);
   assert.match(stream, /Intensidad de objetivos por microciclo/);
   assert.match(stream, /Ranking de objetivos/);
+  assert.match(stream, /Ranking de objetivos · continuación/);
   assert.match(stream, /Último MC/);
   assert.match(stream, /MC 1/);
   assert.match(stream, /MC 9/);
   assert.match(stream, /Sin datos acreditados/);
 }
+const rankedIds = selective.internal.pages.filter(page => page?.some(line => line.includes('(Ranking de objetivos')))
+  .flatMap(page => [...page.join('\n').split(/\(Familias trabajadas\)|\(Intensidad de objetivos por microciclo\)/)[0]
+    .matchAll(/\(Objetivo único (\d+)\)/g)].map(match => Number(match[1])));
+assert.deepEqual([...rankedIds].sort((a, b) => a - b), entries.map((_, index) => index));
 assert.ok(selective.getNumberOfPages() > groupPdf.getNumberOfPages(), 'las filas de objetivos se paginan');
 console.log('seasonMemoryComposerSelective: chapters, optional cover/index and mixed orientation OK');
