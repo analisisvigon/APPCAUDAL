@@ -1,7 +1,7 @@
 const EPSILON_PX = 4;
 const PX_PER_MM = 96 / 25.4;
-const guardedEdges = '.planned-print-exercise,.planned-print-roster,.planned-print-field,.planned-distribution-field,img,svg';
-const guardedContents = '.planned-print-exercise,.planned-print-tasks,.planned-print-task,.planned-print-task-content,.planned-print-development,.planned-print-graphic,.planned-print-task-objectives,.planned-print-video-links';
+const guardedEdges = '.planned-print-external-identity,.planned-print-external-roster,.planned-print-exercise,.planned-print-roster,.planned-print-field,.planned-distribution-field,img,svg';
+const guardedContents = '.planned-print-external-identity,.planned-print-external-roster,.planned-print-exercise,.planned-print-tasks,.planned-print-task,.planned-print-task-content,.planned-print-development,.planned-print-graphic,.planned-print-task-objectives,.planned-print-video-links';
 const detailBlocks = '.planned-print-identity,.planned-print-meta,.planned-print-cover-details,.planned-print-roster,.planned-print-cover-lower,.planned-print-exercise,.planned-print-task-name,.planned-print-task-objectives,.planned-print-development,.planned-print-graphic,.planned-print-video-links';
 
 const cssNumber = (style, property) => parseFloat(style[property]) || 0;
@@ -46,7 +46,7 @@ const printDocuments = (root) => root?.matches?.('.planned-print-pages')
 const documentLabel = (documentNode, index) => {
   const number = documentNode.dataset.sessionNumber;
   const date = documentNode.dataset.sessionDate;
-  return [number !== undefined && number !== '' ? `sesión ${number}` : `sesión ${index + 1}`, date]
+  return [documentNode.dataset.sessionTitle || (number !== undefined && number !== '' ? `sesión ${number}` : `sesión ${index + 1}`), date]
     .filter(Boolean).join(' · ');
 };
 

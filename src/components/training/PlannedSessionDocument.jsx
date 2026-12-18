@@ -3,6 +3,7 @@ import FreeActivityClassification from '../FreeActivityClassification.jsx';
 import TrainingObjectiveSelector from './TrainingObjectiveSelector.jsx';
 import { objectiveSelection } from '../../data/trainingObjectiveAssignments.js';
 import { splitTrainingObjectiveText, trainingObjectiveNames } from '../../utils/trainingObjectiveText.js';
+import { externalItemObjectives } from '../../utils/externalSessions.js';
 import { plannedSessionArtwork } from '../../utils/plannedSessionArtwork.js';
 import { readTrainingTaskEditorPayload } from '../../utils/trainingTaskEditorPayload.js';
 import {
@@ -103,10 +104,10 @@ function VideoLinksEditor({ urls = [], disabled, onChange }) {
 
 function SheetIdentity({ selected, page, leagueLogoUrl, cancelled }) {
   return <header className="planned-sheet-identity">
-    {(selected.team_id === CAUDAL_TEAM_ID || [OWN_CLUB_IDENTITY.name, OWN_CLUB_IDENTITY.shortName].includes(selected.team_name))
+    {(!selected.external && (selected.team_id === CAUDAL_TEAM_ID || [OWN_CLUB_IDENTITY.name, OWN_CLUB_IDENTITY.shortName].includes(selected.team_name)))
       && OWN_CLUB_IDENTITY.crest
       ? <img src={OWN_CLUB_IDENTITY.crest} alt={`Escudo de ${OWN_CLUB_IDENTITY.shortName}`} onError={(event) => { event.currentTarget.style.visibility = 'hidden'; }} />
-      : <div className="planned-sheet-team-crest-pending" aria-label="Espacio reservado para el escudo del equipo"><span className="planned-sheet-reserved-hint">Escudo pendiente</span></div>}
+      : <div className="planned-sheet-team-crest-pending" aria-label="Espacio reservado para el escudo del equipo">{!selected.external && <span className="planned-sheet-reserved-hint">Escudo pendiente</span>}</div>}
     <div><strong>{selected.team_id === CAUDAL_TEAM_ID ? getOwnClubDisplayName(selected.team_name) : selected.team_name}</strong><span>{selected.label} · Hoja {page}</span>
       {cancelled ? <span className="planned-sheet-cancelled">ANULADA</span> : null}</div>
     <div className={`planned-sheet-federation${leagueLogoUrl ? ' planned-sheet-federation-logo' : ''}`} aria-label="Escudo de Liga">
@@ -154,7 +155,7 @@ function ExerciseBlock({ slot, number, phase, canEdit, busy, issue, updateSlot, 
   exerciseDimensionsSupported, exerciseDimensions, onExerciseDimensionChange, exerciseDimensionIssue,
   seriesSupported, contentSupported, libraryVideoLinksSupported, activityImages, persistedItemIds,
   libraryTaskImages, objectiveCatalog, canEditObjectives, openObjectives,
-  onAddActivityImages, onRemoveActivityImage, onReplaceActivityImage, onMoveActivityImage }) {
+  onAddActivityImages, onRemoveActivityImage, onReplaceActivityImage, onMoveActivityImage, external, onSaveAsTask }) {
   if (!slot) return <div className="planned-sheet-exercise planned-sheet-exercise-empty">
     <h3><PhaseName phase={phase} /></h3><p className="planned-sheet-reserved-hint">Sin ejercicio planificado en esta fase.</p>
   </div>;
@@ -171,7 +172,7 @@ function ExerciseBlock({ slot, number, phase, canEdit, busy, issue, updateSlot, 
         const hasFreeImages = task.kind === 'free' && taskActivityImages.length > 0;
         const { payload: boardPayload, boardKind, hasBoard, images, unavailableImages } =
           plannedSessionArtwork(task, taskActivityImages, libraryTaskImages);
-        const boardTeams = task.kind === 'library_task' ? getPlannedSessionBoardTeams(boardPayload) : [];
+        const boardTeams = task.kind === 'library_task' || external ? getPlannedSessionBoardTeams(boardPayload) : [];
         const secondary = [
           ['objective', 'Objetivo'], ['technical_content', 'Contenido técnico'],
           ['tactical_content', 'Contenido táctico general (heredado)'],
@@ -190,7 +191,8 @@ function ExerciseBlock({ slot, number, phase, canEdit, busy, issue, updateSlot, 
         const objectiveEntries = task.objectiveEntries ?? (task.kind === 'library_task' && !task.snapshot
           ? libraryTasks.find(entry => entry.id === task.sourceTaskId)?.objectiveEntries : []);
         const objectives = trainingObjectiveNames(objectiveEntries, task.objectiveSelection, objectiveCatalog?.options);
-        const objectiveLine = (objectives.length > 0 || (objectiveCatalog?.teamId && objectiveEntries && canEditObjectives)) &&
+        const objectiveLine = external ? <SheetField label="Objetivos de entrenamiento (uno por línea)" multiline value={externalItemObjectives(task).join('\n')} disabled={!canEdit || busy}
+          onChange={value => updateTask(slot.id, task.id, 'externalObjectives', value.split('\n'))} /> : (objectives.length > 0 || (objectiveCatalog?.teamId && objectiveEntries && canEditObjectives)) &&
           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 px-2 py-1 text-xs">
             {objectives.length > 0 && <span className="min-w-0 [overflow-wrap:anywhere]"><strong>Objetivos:</strong> {objectives.join(' · ')}</span>}
             {objectiveCatalog?.canWrite && objectiveEntries && canEditObjectives && <button type="button"
@@ -201,6 +203,8 @@ function ExerciseBlock({ slot, number, phase, canEdit, busy, issue, updateSlot, 
         <div className="planned-sheet-task-head">Tarea {String.fromCharCode(65 + index)}{index === 0 ? ' · principal' : ' · simultánea'}</div>
         <LibraryTaskPicker task={task} slotId={slot.id} tasks={libraryTasks} loading={libraryLoading}
           error={libraryError} disabled={!canEdit || busy || hasFreeImages} onSelect={selectLibraryTask} onFree={switchToFreeTask} />
+        {external && canEdit && <div className="planned-sheet-task-tools"><button type="button" disabled={busy} onClick={() => onSaveAsTask(slot, task)}>Guardar como nueva tarea</button></div>}
+        {external && task.kind === 'library_task' && <details className="planned-sheet-task-tools"><summary>Tipología, fase y momento</summary><FreeActivityClassification value={task.statisticalClassification} disabled={!canEdit || busy} onChange={value => updateTask(slot.id, task.id, 'statisticalClassification', value)} /></details>}
         {hasFreeImages ? <small className="planned-activity-image-lock-note">Quita las imágenes antes de sustituir o retirar esta actividad.</small> : null}
         {task.kind === 'library_task' ? <>
           {!task.snapshot ? <p className="planned-sheet-copy-note">Vista previa. La dosificación se personaliza solo para esta sesión al guardar la copia.</p> : null}
@@ -257,6 +261,7 @@ function ExerciseBlock({ slot, number, phase, canEdit, busy, issue, updateSlot, 
               </div> : null}
               {task.snapshot && canEdit && !busy && ['empty', 'v1'].includes(boardKind)
                 ? <button type="button" className="planned-sheet-board-edit" onClick={() => openBoard(task.id)}>Editar pizarra de la copia</button> : null}
+              {external && <ActivityImages task={task} images={taskActivityImages} persisted disabled={!canEdit || busy} onAdd={onAddActivityImages} onRemove={onRemoveActivityImage} onReplace={onReplaceActivityImage} onMove={onMoveActivityImage} />}
               {['unsupported', 'invalid'].includes(boardKind)
                 ? <small>Formato de pizarra no compatible: solo lectura.</small> : null}
             </div>
@@ -281,7 +286,7 @@ function ExerciseBlock({ slot, number, phase, canEdit, busy, issue, updateSlot, 
           </div>
         </> : <>
         {canEdit && <details className="planned-sheet-task-tools" data-statistical-classification>
-          <summary>Clasificación estadística</summary>
+          <summary>{external ? "Tipología, fase y momento" : "Clasificación estadística"}</summary>
           <FreeActivityClassification value={task.statisticalClassification} disabled={busy}
             onChange={value => updateTask(slot.id, task.id, 'statisticalClassification', value)} />
         </details>}
@@ -299,15 +304,18 @@ function ExerciseBlock({ slot, number, phase, canEdit, busy, issue, updateSlot, 
           </div>
           <div className="planned-sheet-representation">
             <b>REPRESENTACIÓN GRÁFICA</b>
+            {external && hasBoard && <TrainingTaskBoardPreview payload={boardPayload} />}
+            {external && canEdit && <button type="button" className="planned-sheet-board-edit" disabled={busy} onClick={() => openBoard(task.id)}>Editar pizarra</button>}
             <ActivityImages task={task} images={taskActivityImages}
-              persisted={persistedItemIds.has(task.id)} disabled={!canEdit || busy}
+              persisted={Boolean(external) || persistedItemIds.has(task.id)} disabled={!canEdit || busy}
               onAdd={onAddActivityImages} onRemove={onRemoveActivityImage}
               onReplace={onReplaceActivityImage} onMove={onMoveActivityImage} />
           </div>
         </div>
         <div className="planned-sheet-task-foot">
+          {external && <><div className="planned-sheet-task-series"><SheetField label="N.º series" type="number" positiveOptionalInteger value={count ?? ''} disabled={!canEdit || busy} onChange={value => updateTask(slot.id, task.id, 'series_count', value)} /><SheetField label="Min/serie" type="number" positiveOptionalInteger value={perSeries ?? ''} disabled={!canEdit || busy} onChange={value => updateTask(slot.id, task.id, 'minutes_per_series', value)} /></div><SheetField label="Material de la actividad" value={getPlannedLibraryValue(task, 'material') || ''} disabled={!canEdit || busy} onChange={value => updateTask(slot.id, task.id, 'material', value)} /></>}
           <SheetField label="Tiempo propio · min (opcional)" type="number" positiveOptionalInteger value={task.minutes}
-            disabled={!canEdit || busy} issue={fieldIssue('minutes', slot.id, task.id)}
+            disabled={!canEdit || busy || Boolean(external && hasSeries)} issue={fieldIssue('minutes', slot.id, task.id)}
             onChange={(value) => updateTask(slot.id, task.id, 'minutes', value)} />
           <div className="planned-sheet-secondary-print-hidden"><span className="planned-sheet-field-label">Vídeos HTTPS</span>
             <VideoLinksEditor urls={getPlannedFreeVideoUrls(task)} disabled={!canEdit || busy}
@@ -385,7 +393,7 @@ export default function PlannedSessionDocument({ editor, selected, canEdit, busy
   locationOptions = [], opponentOptions = [], suggestionsError = '',
   activityImages = {}, persistedItemIds = new Set(), onAddActivityImages = () => {},
   libraryTaskImages = {},
-  onRemoveActivityImage = () => {}, onReplaceActivityImage = () => {}, onMoveActivityImage = () => {} }) {
+  onRemoveActivityImage = () => {}, onReplaceActivityImage = () => {}, onMoveActivityImage = () => {}, external = null, onSaveAsTask = () => {} }) {
   const [zoom, setZoom] = useState(100);
   const [fitZoom, setFitZoom] = useState(100);
   const viewportRef = useRef(null);
@@ -422,7 +430,7 @@ export default function PlannedSessionDocument({ editor, selected, canEdit, busy
   const sheets = planPlannedSessionSheets(editor.slots);
   const printEditor = { ...editor, slots: editor.slots.map(slot => ({
     ...slot, items: slot.items.map(item => ({
-      ...item, printObjectiveNames: trainingObjectiveNames(
+      ...item, printObjectiveNames: external ? externalItemObjectives(item).map(name => name.trim()).filter(Boolean) : trainingObjectiveNames(
         item.objectiveEntries ?? (item.snapshot ? [] : libraryTasks.find(task => task.id === item.sourceTaskId)?.objectiveEntries),
         item.objectiveSelection, objectiveCatalog?.options),
     })),
@@ -535,7 +543,7 @@ export default function PlannedSessionDocument({ editor, selected, canEdit, busy
       activityImages={activityImages} persistedItemIds={persistedItemIds}
       libraryTaskImages={libraryTaskImages}
       onAddActivityImages={onAddActivityImages} onRemoveActivityImage={onRemoveActivityImage}
-      onReplaceActivityImage={onReplaceActivityImage} onMoveActivityImage={onMoveActivityImage} />;
+      onReplaceActivityImage={onReplaceActivityImage} onMoveActivityImage={onMoveActivityImage} external={external} onSaveAsTask={onSaveAsTask} />;
   };
 
   const boardLocation = editor.slots.flatMap((slot) => slot.items.map((item) => ({ slotId: slot.id, item })))
@@ -548,7 +556,7 @@ export default function PlannedSessionDocument({ editor, selected, canEdit, busy
     <div className="planned-document-toolbar" aria-label="Vista de hojas">
       <span>Plantilla de sesión · A4 horizontal · {printSheets.length} hojas para imprimir</span>
       <SessionPitchAppearance value={pitchAppearance} onChange={onPitchAppearanceChange} />
-      <button type="button" onClick={printDocument} disabled={Boolean(boardsError)}
+      <button type="button" onClick={printDocument} disabled={Boolean(boardsError) || Boolean(external && busy)}
         title={boardsError ? 'Recarga las pizarras antes de imprimir' : undefined}>
         Imprimir sesión · A4 horizontal</button>
       <label>Vista <select value={zoom} onChange={(event) => setZoom(event.target.value === 'fit' ? 'fit' : Number(event.target.value))}>
@@ -586,7 +594,17 @@ export default function PlannedSessionDocument({ editor, selected, canEdit, busy
           <SheetIdentity selected={selected} page={index + 1} leagueLogoUrl={leagueLogoUrl}
             cancelled={Boolean(editor.cancelled_at)} />
           {sheet.kind === 'cover' ? <>
-            <div className="planned-sheet-cover-meta">
+            {external ? <div className="planned-sheet-cover-meta">
+              {field('Título', external.title, value => external.onChange('title', value), null, { maxLength: 300 })}
+              {field('Equipo observado', external.observed_team, value => external.onChange('observed_team', value), null)}
+              {field('Categoría', external.category, value => external.onChange('category', value), null)}
+              {field('Entrenador', external.coach, value => external.onChange('coach', value), null)}
+              {field('Día', editor.session_date, value => updateEditor(current => ({ ...current, session_date: value })), null, { type: 'date' })}
+              {field('Hora', editor.header.starts_at, value => updateEditor(current => ({ ...current, header: { ...current.header, starts_at: value } })), null, { type: 'time' })}
+              {field('Lugar', editor.header.location, value => updateEditor(current => ({ ...current, header: { ...current.header, location: value } })), null)}
+              {field('Jugadores', external.player_count, value => external.onChange('player_count', value), null, { type: 'number' })}
+              {field('Porteros', external.goalkeeper_count, value => external.onChange('goalkeeper_count', value), null, { type: 'number' })}
+            </div> : <div className="planned-sheet-cover-meta">
               {field('Día', editor.session_date, (value) => updateEditor((current) => ({ ...current, session_date: value })), fieldIssue('session_date'), { type: 'date' })}
               {field('Hora', editor.header.starts_at, (value) => updateEditor((current) => ({ ...current, header: { ...current.header, starts_at: value } })), fieldIssue('starts_at'), { type: 'time' })}
               {field('Lugar', editor.header.location, (value) => updateEditor((current) => ({ ...current, header: { ...current.header, location: value } })), fieldIssue('location'),
@@ -625,10 +643,10 @@ export default function PlannedSessionDocument({ editor, selected, canEdit, busy
                 { suggestions: opponentOptions.map((row) => row.name), suggestionListId: 'planned-session-opponents',
                   hint: !opponentOptions.length && !suggestionsError ? 'Sin rivales visibles; puedes escribir un nombre.' : '' })}
               <div className="planned-sheet-roster-metric"><b>Lesionados</b><span>{frozen ? playerCounts.injured : '—'}</span></div>
-            </div>
+            </div>}
             <div className="planned-sheet-cover-objectives">
               <div className="planned-sheet-side-metrics">
-                <span>Nº sesión <b>{editor.session_number ?? 'Pendiente'}</b></span>
+                {!external && <span>Nº sesión <b>{editor.session_number ?? 'Pendiente'}</b></span>}
                 <span>Tº sesión <b>{getPlannedDuration(editor.slots)} min</b></span>
               </div>
               <div className="planned-sheet-cover-notes">
@@ -650,7 +668,7 @@ export default function PlannedSessionDocument({ editor, selected, canEdit, busy
                           {pinned ? 'Conservado manualmente' : 'Conservar aunque se retire el ejercicio'}</button></div>;
                     })}
                   </details> : null}
-                  {!materialAvailable && canEdit ? <small>Autocompletado pendiente de instalar; el Material actual se conserva.</small> : null}
+                  {!external && !materialAvailable && canEdit ? <small>Autocompletado pendiente de instalar; el Material actual se conserva.</small> : null}
                   {canEdit && editor.slots.some((slot) => slot.items.some((item) => item.kind === 'free')) ?
                     <small>Material de actividades libres: añádelo aquí.</small> : null}
                 </div>
@@ -658,34 +676,37 @@ export default function PlannedSessionDocument({ editor, selected, canEdit, busy
                   (value) => updateEditor((current) => ({ ...current, header: { ...current.header, staff_observations: value } })),
                   fieldIssue('staff_observations'), { multiline: true })}
               </div>
-              <div className="planned-sheet-side-metrics planned-sheet-value-metric">
+              <div className="planned-sheet-side-metrics planned-sheet-value-metric">{!external && <>
                 <label>VALOR (0–10)
                   <input type="text" inputMode="decimal" autoComplete="off"
                     value={sessionValue ?? ''} disabled={!canEdit || busy || !valueSupported || !editor.id}
                     onChange={(event) => onValueChange(event.target.value)} />
                 </label>
                 {!editor.id ? <small>Guarda primero el borrador.</small>
-                  : !valueSupported ? <small>Disponible tras instalar VALOR.</small> : null}
+                  : !valueSupported ? <small>Disponible tras instalar VALOR.</small> : null}</>}
               </div>
             </div>
-            <PlannedSessionRoster roster={roster} frozen={frozen} selectedIds={selectedMembershipIds}
+            {external ? <div className="planned-sheet-cover-notes planned-sheet-external-roster">
+              {field('Jugadores observados (uno por línea)', external.document.rosterText ?? roster.map(row => row.player_name_snapshot).join('\n'), external.onRosterChange, null, { multiline: true })}
+              {field('Grupos y organización', external.document.groups, external.onGroupsChange, null, { multiline: true })}
+            </div> : <PlannedSessionRoster roster={roster} frozen={frozen} selectedIds={selectedMembershipIds}
               availability={availability} positionById={positionById}
               onSelect={onSelectPlayer} onAvailability={onAvailability}
               guests={guests} onGuestsChange={onGuestsChange}
-              canEdit={canEdit && !busy} canEditGuests={canEditGuests && !busy} />
+              canEdit={canEdit && !busy} canEditGuests={canEditGuests && !busy} />}
             <div className="planned-sheet-cover-lower">
               <SessionPlayerDistribution distribution={distribution} roster={frozen ? roster : []}
                 availability={availability} positionById={positionById}
-                canEdit={canEdit && !busy && !boardsError}
+                external={Boolean(external)} canEdit={canEdit && !busy && !boardsError}
                 onFormationChange={onFormationChange} onPlayerMove={onPlayerMove}
-                onFixDefault={boardV11Enabled ? () => onFixBoardDefault('players') : null}
+                onFixDefault={boardV11Enabled && !external ? () => onFixBoardDefault('players') : null}
                 defaultButtonReason={playerDefaultBlockReason} />
-              <SessionSpaceDistribution zones={distribution.space_zones} slots={editor.slots}
+              <SessionSpaceDistribution external={Boolean(external)} zones={distribution.space_zones} slots={editor.slots}
                 exerciseDimensions={exerciseDimensionsSupported ? exerciseDimensions : null}
                 canEdit={canEdit && !busy && !boardsError}
                 onZoneChange={onZoneChange} fieldDimensions={boardV11Enabled ? fieldDimensions : null}
                 onFieldDimensionsChange={onFieldDimensionsChange} onZoneMetresChange={onZoneMetresChange}
-                onFixDefault={boardV11Enabled ? () => onFixBoardDefault('field') : null}
+                onFixDefault={boardV11Enabled && !external ? () => onFixBoardDefault('field') : null}
                 defaultButtonReason={fieldDefaultBlockReason} />
               <div className="planned-sheet-cover-activation">
                 {sheet.coverOverflow
@@ -709,19 +730,20 @@ export default function PlannedSessionDocument({ editor, selected, canEdit, busy
               {sheet.kind === 'main' && !sheet.cooldown?.length && sheet.slots.length < 4 ?
                 <div className="planned-sheet-cooldown-placeholder"><span className="planned-sheet-reserved-hint">VUELTA A LA CALMA · sin ejercicio planificado</span></div> : null}
             </div>
-            <PendingArea label="Datos POST y valoración final" className="planned-sheet-post-pending" />
+            {!external && <PendingArea label="Datos POST y valoración final" className="planned-sheet-post-pending" />}
             {canEdit ? <div className="planned-sheet-page-tools">
               <button type="button" disabled={busy} onClick={() => addExercise(sheet.kind === 'activation' ? 'activation' : sheet.kind === 'cooldown' ? 'cooldown' : 'main')}>
                 + Añadir ejercicio {sheet.kind === 'main' ? 'principal' : sheet.kind === 'cooldown' ? 'de vuelta a la calma' : 'de activación'}
               </button>
-              {sheet.kind === 'main' ? <button type="button" disabled={busy} onClick={() => addExercise('cooldown')}>+ Añadir vuelta a la calma</button> : null}
+              {external && sheet.kind === 'activation' && index === sheets.length - 1 && <button type="button" disabled={busy} onClick={() => addExercise('main')}>+ Añadir ejercicio principal</button>}
+              {sheet.kind === 'main' || (external && sheet.kind === 'activation' && index === sheets.length - 1) ? <button type="button" disabled={busy} onClick={() => addExercise('cooldown')}>+ Añadir vuelta a la calma</button> : null}
             </div> : null}
           </>}
         </article>)}
       </div>
     </div>
-    <p className="planned-document-note">Vista editorial de 03B. La exportación PDF definitiva y las zonas marcadas como pendientes no están activadas.</p>
-    <PlannedSessionPrint editor={printEditor} selected={selected} pages={printSheets} printRef={printRef} pitchAppearance={pitchAppearance}
+    {!external && <p className="planned-document-note">Vista editorial de 03B. La exportación PDF definitiva y las zonas marcadas como pendientes no están activadas.</p>}
+    <PlannedSessionPrint external={external} editor={printEditor} selected={selected} pages={printSheets} printRef={printRef} pitchAppearance={pitchAppearance}
       activityImages={activityImages}
       libraryTaskImages={libraryTaskImages}
       mcNumber={printedMcNumber}
@@ -741,13 +763,13 @@ export default function PlannedSessionDocument({ editor, selected, canEdit, busy
         disabled={!canEditObjectives || !objectiveCatalog.canWrite || busy}
         onChange={value => updateTask(objectiveLocation.slotId, activeObjectives.id, 'objectiveSelection', value)} />
     </dialog>}
-    {boardLocation?.item.kind === 'library_task' ? <div className="planned-board-dialog-backdrop">
+    {boardLocation && (external || boardLocation.item.kind === 'library_task') ? <div className="planned-board-dialog-backdrop">
       <div className="planned-board-dialog" role="dialog" aria-modal="true" aria-label="Editar pizarra de la copia">
         <div className="planned-board-dialog-head"><strong>Pizarra de la copia de Sesiones</strong>
           <button type="button" onClick={() => setBoardTaskId(null)}>Cerrar pizarra</button></div>
-        <TrainingTaskBoardEditor key={boardLocation.item.id} players={[]}
+        <TrainingTaskBoardEditor key={boardLocation.item.id} players={external ? roster.map(row => ({ id: row.player_id, name: row.player_name_snapshot })) : []}
           payload={plannedSessionArtwork(boardLocation.item).payload}
-          readOnly={!canEdit || busy || !boardLocation.item.snapshot}
+          readOnly={!canEdit || busy || (!external && !boardLocation.item.snapshot)}
           onPayloadChange={(payload) => updateTask(boardLocation.slotId, boardLocation.item.id, 'editor_payload', payload)} />
       </div>
     </div> : null}

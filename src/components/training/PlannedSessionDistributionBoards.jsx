@@ -18,7 +18,7 @@ const statusClass = (status) => status === 'first_team' ? 'planned-distribution-
     ? 'planned-distribution-player-adapted' : '';
 
 export function SessionPlayerDistribution({ distribution, roster, availability, positionById,
-  canEdit = false, onFormationChange, onPlayerMove, onFixDefault, defaultButtonReason = '' }) {
+  external = false, canEdit = false, onFormationChange, onPlayerMove, onFixDefault, defaultButtonReason = '' }) {
   const fieldRef = useRef(null);
   const unplacedRef = useRef(null);
   const dragRef = useRef(null);
@@ -74,7 +74,7 @@ export function SessionPlayerDistribution({ distribution, roster, availability, 
     onPointerCancel: () => { dragRef.current = null; setDragPoint(null); },
   } : {};
   return <div className="planned-distribution-board" aria-label="Distribución de jugadores de la sesión">
-    <strong className="planned-distribution-heading">Distribución jugadores disponibles sesión</strong>
+    <strong className="planned-distribution-heading">{external ? "Distribución jugadores observados" : "Distribución jugadores disponibles sesión"}</strong>
     <div className="planned-distribution-meta">{canEdit ? <label className="planned-distribution-system">Sistema
       <select value={distribution.formation_key || ''} onChange={(event) => onFormationChange(event.target.value || null)}>
         <option value="">Sin sistema</option>
@@ -99,7 +99,7 @@ export function SessionPlayerDistribution({ distribution, roster, availability, 
         style={{ left: `${dragPoint.x}%`, top: `${dragPoint.y}%` }}>
         {labels.get(dragPoint.id)}
       </span> : null}
-      {!distribution.formation_key ? <span className="planned-distribution-empty">Selecciona un sistema para situar la plantilla.</span> : null}
+      {!distribution.formation_key ? <span className="planned-distribution-empty">{external ? "Selecciona un sistema para situar los jugadores observados." : "Selecciona un sistema para situar la plantilla."}</span> : null}
     </div>
     {canEdit && distribution.formation_key ? <button type="button"
       className="planned-distribution-reset" onClick={() => onFormationChange?.(distribution.formation_key)}>
@@ -123,13 +123,13 @@ export function SessionPlayerDistribution({ distribution, roster, availability, 
       <small role="alert">La distribución no contiene toda la plantilla congelada; recarga antes de guardar.</small> : null}
     {canEdit && distribution.formation_key ?
       <small>Arrastra cada nombre a una demarcación o a «Sin ubicación automática» y pulsa «Guardar cambios». Fuera de esas zonas se cancela el movimiento.</small> : null}
-    {!roster.length ? <small>Congela la plantilla de la sesión antes de seleccionar un sistema.</small> : null}
+    {!roster.length ? <small>{external ? "Introduce los jugadores observados." : "Congela la plantilla de la sesión antes de seleccionar un sistema."}</small> : null}
   </div>;
 }
 
 const phaseLabel = (key) => PLANNED_PHASES.find((phase) => phase.key === key)?.label || key;
 
-export function SessionSpaceDistribution({ zones = [], slots = [], canEdit = false, onZoneChange,
+export function SessionSpaceDistribution({ zones = [], slots = [], external = false, canEdit = false, onZoneChange,
   fieldDimensions, onFieldDimensionsChange, onZoneMetresChange, onFixDefault,
   defaultButtonReason = '', exerciseDimensions = null }) {
   const fieldRef = useRef(null);
@@ -139,7 +139,7 @@ export function SessionSpaceDistribution({ zones = [], slots = [], canEdit = fal
   const slotById = new Map(ordered.map((slot, index) => [slot.id, {
     short: `E${index + 1}`, label: `${phaseLabel(slot.phase)} · Ej. ${index + 1}`,
   }]));
-  const drawableSlots = new Set(slots.filter((slot) => !exerciseDimensions || exerciseHasValidSpace(slot, exerciseDimensions)).map((slot) => slot.id));
+  const drawableSlots = new Set(slots.filter((slot) => external || !exerciseDimensions || exerciseHasValidSpace(slot, exerciseDimensions)).map((slot) => slot.id));
   const visibleZones = zones.filter((zone) => slotById.has(zone.slot_id) && drawableSlots.has(zone.slot_id));
   const overlaps = overlappingZonePairs(visibleZones);
   const move = (event) => {

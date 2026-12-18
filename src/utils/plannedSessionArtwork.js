@@ -3,7 +3,7 @@ import { readTrainingTaskEditorPayload } from './trainingTaskEditorPayload.js';
 
 export function plannedSessionArtwork(item, activityImages = [], libraryImages = {}) {
   const library = item.kind === 'library_task';
-  const payload = (library && getPlannedLibraryValue(item, 'editor_payload')) || {};
+  const payload = getPlannedLibraryValue(item, 'editor_payload') || {};
   const parsed = readTrainingTaskEditorPayload(payload);
   const hasBoard = parsed.kind === 'v1' && parsed.scene.board.elements.length > 0;
   const reference = libraryImages[item.snapshot ? item.id : item.sourceTaskId];

@@ -6,7 +6,7 @@ export function PlannedSessionBatchPrintPages({ sessions, selected, leagueLogoUr
   return <>
     {indexData ? <SeasonMemoryTrainingIndex data={indexData} /> : null}
     {sessions.map((session) => <PlannedSessionPrintPages key={session.id}
-      editor={session.editor} selected={selected} pitchAppearance={pitchAppearance}
+      editor={session.editor} selected={session.selected || selected} external={session.external} pitchAppearance={pitchAppearance}
       roster={session.roster} guests={session.guests} availability={session.availability}
       distribution={session.distribution} playerDistribution={session.distribution}
       positionById={session.positionById} leagueLogoUrl={leagueLogoUrl}

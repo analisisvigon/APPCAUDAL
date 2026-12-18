@@ -25,6 +25,10 @@
 .planned-print-identity img, .planned-print-crest-space { width: 18mm; height: 18mm; object-fit: contain; }
 .planned-print-crest-space { border: 1px dashed #bbb; }
 .planned-print-league-crest { border: 0; }
+.planned-print-external-identity .planned-print-crest-space { border: 0; }
+.planned-print-external-identity strong, .planned-print-external-identity span { overflow-wrap: anywhere; }
+.planned-print-external-roster { grid-template-rows: auto !important; }
+.planned-print-external-roster .planned-print-field { min-height: 8mm; }
 .planned-print-crest-space img { width: 100%; height: 100%; object-fit: contain; }
 .planned-print-identity strong { display: block; font-size: 15pt; text-transform: uppercase; }
 .planned-print-identity span { display: block; font-size: 7.5pt; }

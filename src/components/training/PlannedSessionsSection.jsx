@@ -88,6 +88,7 @@ import { BOARD_V11_ENABLED, applySessionBoardSeed, initialBoardFromDefaults,
   validMetres, zoneFromMetres, metresFromZone, normalizeExerciseDimensions,
   exerciseDimensionsKey, exerciseDimensionsPayload } from '../../utils/plannedSessionFieldScale';
 import PlannedSessionDocument from './PlannedSessionDocument';
+import ExternalSessionsSection from './ExternalSessionsSection';
 import { attachSessionObjectives, loadTaskObjectives, plannedObjectiveChanges, readObjectiveScope, verifyPlannedObjectiveChanges } from '../../data/trainingObjectiveAssignments.js';
 import { useObjectiveCatalog } from './useObjectiveCatalog.js';
 import { checkPlannedSessionDeletion, canDeletePlannedSessionContext, deletePlannedSession } from '../../data/plannedSessionDeletionStore';
@@ -138,7 +139,50 @@ async function loadPlannedSession(client, sessionId, ctsId) {
   return attachSessionObjectives(client, await loadPlannedSessionBase(client, sessionId, ctsId));
 }
 
-export default function PlannedSessionsSection({ client, membership, userId, onDirtyChange, leagueLogoUrl = '', openSessionRequest = null, fixedContextId = '', readOnly = false }) {
+export default function PlannedSessionsSection(props) {
+  const [tab, setTab] = useState('team');
+  const [teamRequest, setTeamRequest] = useState(props.openSessionRequest);
+  const [tabBusy, setTabBusy] = useState(false);
+  const dirtyRef = useRef(false);
+  const busyRef = useRef(false);
+  const calendarRef = useRef(props.openSessionRequest);
+  const updateDirty = useCallback(value => { dirtyRef.current = value; props.onDirtyChange?.(value); }, [props.onDirtyChange]);
+  const updateBusy = useCallback(value => { busyRef.current = value; setTabBusy(value); }, []);
+  const switchTab = next => {
+    if (next === tab || busyRef.current) return;
+    if (dirtyRef.current && !window.confirm('Hay cambios sin guardar. ¿Descartarlos?')) return;
+    setTeamRequest(null);
+    setTab(next);
+  };
+  useEffect(() => {
+    if (calendarRef.current === props.openSessionRequest) return;
+    calendarRef.current = props.openSessionRequest;
+    if (props.openSessionRequest && tab === 'external') {
+      if (busyRef.current || (dirtyRef.current && !window.confirm('Hay cambios sin guardar. ¿Descartarlos?'))) return;
+      setTab('team');
+    }
+    setTeamRequest(props.openSessionRequest);
+  }, [props.openSessionRequest]);
+  return <div className="space-y-4">
+    <nav aria-label="Tipo de sesiones" className="flex flex-wrap gap-2" role="tablist">
+      {[['team', 'Sesiones del equipo'], ['external', 'Sesiones externas']].map(([key, label]) =>
+        <button key={key} type="button" role="tab" id={`sessions-tab-${key}`} aria-controls="sessions-tabpanel" aria-selected={tab === key} disabled={tabBusy}
+          className={`${button} ${tab === key ? 'bg-caudal-electric text-slate-950' : 'border border-white/15 text-slate-200'}`}
+          onClick={() => switchTab(key)}>{label}</button>)}
+    </nav>
+    <div id="sessions-tabpanel" role="tabpanel" aria-labelledby={`sessions-tab-${tab}`}>
+    {tab === 'team' ? <TeamPlannedSessionsSection {...props} onDirtyChange={updateDirty} onBusyChange={updateBusy}
+      openSessionRequest={teamRequest} /> :
+      <ExternalSessionsSection key={props.userId} client={props.client} membership={props.membership} userId={props.userId} onDirtyChange={updateDirty}
+        onBusyChange={updateBusy} onOpenTeamDraft={request => {
+          if (props.fixedContextId && props.fixedContextId !== request.contextId) return;
+          setTeamRequest(request); setTab('team');
+        }} />}
+    </div>
+  </div>;
+}
+
+function TeamPlannedSessionsSection({ client, membership, userId, onDirtyChange, onBusyChange, leagueLogoUrl = '', openSessionRequest = null, fixedContextId = '', readOnly = false }) {
   const [contexts, setContexts] = useState([]);
   const [contextId, setContextId] = useState('');
   const [contextsLoading, setContextsLoading] = useState(true);
@@ -320,6 +364,7 @@ export default function PlannedSessionsSection({ client, membership, userId, onD
     ? `appcaudal-planned-cts:${membership.club_id}:${userId}` : '';
 
   useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
+  useEffect(() => { onBusyChange?.(busy || exportBusy); }, [busy, exportBusy, onBusyChange]);
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
   useEffect(() => {
     microcycleExpansionSeededRef.current = false;

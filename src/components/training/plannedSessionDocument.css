@@ -34,6 +34,7 @@
 .planned-sheet-cover-meta > .planned-sheet-pending { min-height: 13mm; border-right: 1px solid #222; border-bottom: 1px solid #222; }
 .planned-sheet-cover-objectives { display: grid; grid-template-columns: 19mm minmax(0, 1fr) 19mm; min-height: 24mm; }
 .planned-sheet-cover-notes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); border-left: 1px solid #222; }
+.planned-sheet-external-roster { grid-template-rows: auto; }
 .planned-sheet-cover-notes .planned-sheet-field { display: grid; grid-template-columns: minmax(0, 30mm) minmax(0, 1fr); align-items: center; padding: 1mm 2mm; }
 .planned-sheet-cover-notes .planned-sheet-field input, .planned-sheet-cover-notes .planned-sheet-field textarea { min-height: 7mm; }
 .planned-sheet-material-field { position: relative; display: flex; min-width: 0; min-height: 0; flex-direction: column; }
