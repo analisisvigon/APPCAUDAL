@@ -169,7 +169,7 @@ import {
   getMatchCalendarEventPriority,
   getMatchCalendarGoalVideoUrl,
 } from './utils/matchCalendarCard';
-import HomeOperations, { HomeQuickLinks, homeTeamCategory } from './components/home/HomeOperations.jsx';
+import HomeOperations, { HomeQuickLinks, HomeNextMatchCard, homeTeamCategory } from './components/home/HomeOperations.jsx';
 import {
   buildOfficialPlayerTotals,
   compareHabitualPlayerEvidence,
@@ -634,7 +634,7 @@ function SearchIcon() {
 function TeamLogo({ src, alt, teamName = '', size = 'md', className = '' }) {
   const [imageFailed, setImageFailed] = useState(false);
   useEffect(() => setImageFailed(false), [src]);
-  const sizeClass = { xs: 'h-8 w-8', sm: 'h-12 w-12', md: 'h-14 w-14', lg: 'h-20 w-20', xl: 'h-24 w-24', '2xl': 'h-28 w-28' }[size] || 'h-14 w-14';
+  const sizeClass = { xs: 'h-8 w-8', sm: 'h-12 w-12', md: 'h-14 w-14', lg: 'h-20 w-20', xl: 'h-24 w-24', '2xl': 'h-28 w-28', 'match-preview': 'aspect-square w-16 max-w-full sm:w-[108px]' }[size] || 'h-14 w-14';
   const initials = String(teamName || alt || 'Equipo').split(/\s+/).filter(Boolean).map((part) => part[0]).join('').slice(0, 2).toUpperCase();
   return (
     <span className={`flex shrink-0 items-center justify-center overflow-hidden rounded-[14px] border border-slate-200/80 bg-white p-2 font-black text-slate-950 shadow-[0_6px_18px_rgba(0,0,0,0.16)] ${sizeClass} ${className}`}>
@@ -30171,21 +30171,12 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
               onCreateMatch={homeCanWrite ? () => goToTab('Partidos', () => openMatchForm(null, 'PRE', homeContext.id)) : null}
               onMatch={(match) => goToTab('Partidos', () => openMatchPage(match, getMatchStatus(match) === 'played' ? 'POST' : 'PRE'))}
               onTasks={() => goToTab('Tareas')}
-              matchCard={homeDashboard.nextMatch && <section className="flex flex-wrap items-center gap-4 rounded-[1.35rem] border border-caudal-electric/25 bg-[#091428] p-4 sm:p-5">
-                <TeamLogo src={homeDashboard.nextMatch.opponentCrest || homeDashboard.nextOpponentTeam?.crest} alt="Escudo rival" teamName={homeDashboard.nextMatch.opponent} size="lg" />
-                <div className="min-w-0 flex-1 basis-40">
-                  <p className="text-xs font-bold uppercase tracking-wider text-caudal-electric">Partido en preparación</p>
-                  <h3 className="mt-1 break-words text-2xl font-black text-white">{homeDashboard.nextMatch.opponent || 'Rival pendiente'}</h3>
-                  <p className="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-sm text-slate-300">
-                    <span>{matchDisplayDate(homeDashboard.nextMatch.date)}</span>
-                    {homeDashboard.nextMatch.time && <span>{homeDashboard.nextMatch.time}</span>}
-                    {homeDashboard.nextMatch.isHome != null && <span>{homeDashboard.nextMatch.isHome ? 'Local' : 'Visitante'}</span>}
-                    <span>{getCompetitionFromCatalog(homeDashboard.nextMatch).label}</span>
-                  </p>
-                </div>
-                <button type="button" className="rounded-xl bg-caudal-electric px-4 py-2.5 text-sm font-black text-slate-950 hover:bg-white"
-                  onClick={() => goToTab('Partidos', () => openMatchPage(homeDashboard.nextMatch, 'PRE'))}>{homeCanWrite ? 'Abrir PRE' : 'Consultar PRE'}</button>
-              </section>}
+              matchCard={homeDashboard.nextMatch && <HomeNextMatchCard match={homeDashboard.nextMatch}
+                ownName={homeContext?.teamName || homeClubName} ownCrest={homeContext?.teamCrest || homeClubCrest}
+                opponentCrest={homeDashboard.nextMatch.opponentCrest || homeDashboard.nextOpponentTeam?.crest}
+                competition={homeDashboard.nextMatch.type || homeDashboard.nextMatch.competitionId || (homeDashboard.nextMatch.competitionKey && homeDashboard.nextMatch.competitionKey !== 'other') ? getCompetitionFromCatalog(homeDashboard.nextMatch).label : ''}
+                Logo={TeamLogo} actionLabel={homeCanWrite ? 'Abrir PRE' : 'Consultar PRE'}
+                onOpen={() => goToTab('Partidos', () => openMatchPage(homeDashboard.nextMatch, 'PRE'))} />}
               leagueCard={homeDashboard.leagueResults.played > 0 && <LeagueResultsDistribution compact results={homeDashboard.leagueResults}
                 onViewStats={() => goToTab('Análisis Grupal')} />}
               quickLinks={<HomeQuickLinks players={homeDashboard.playerCount} played={homeDashboard.balance.played} onNavigate={goToTab} />}
@@ -37831,17 +37822,12 @@ function CtsWorkspace({ controlledSession, identity, selectedCtsId, availableCon
             <HomeOperations client={supabase} context={context} userId={controlledSession?.user?.id} matches={homeMatches}
               directMatch={false} quickLinks={<HomeQuickLinks players={players.length} onNavigate={selectTab}
                 destinations={['Plantilla', 'Sesiones', 'Partidos', 'Análisis Grupal']} />}
-              matchCard={nextMatch && <section className="flex flex-wrap items-center gap-3 rounded-[1.35rem] border border-caudal-electric/25 bg-[#091428] p-4">
-                <TeamLogo src={nextMatch.opponentCrest} teamName={nextMatch.opponent} alt="Escudo rival" size="lg" />
-                <div className="min-w-0 flex-1 basis-40"><p className="text-xs font-bold uppercase text-caudal-electric">Partido en preparación</p>
-                  <h3 className="break-words text-xl font-black">{nextMatch.opponent || 'Rival pendiente'}</h3>
-                  <p className="text-sm text-slate-300">{[matchDisplayDate(nextMatch.date), nextMatch.time, nextMatch.type,
-                    nextMatch.isHome == null ? '' : nextMatch.isHome ? 'Local' : 'Visitante'].filter(Boolean).join(' · ')}</p></div>
-                <button type="button" className="rounded-xl bg-caudal-electric px-3 py-2 text-sm font-bold text-slate-950" onClick={() => {
+              matchCard={nextMatch && <HomeNextMatchCard match={nextMatch} ownName={context.teamName}
+                ownCrest={context.teamCrest} competition={nextMatch.type} Logo={TeamLogo}
+                actionLabel={snapshot.canWrite ? 'Abrir PRE' : 'Ver partidos'} onOpen={() => {
                   selectTab('Partidos');
                   if (snapshot.canWrite) openEditor('match', matches.find((match) => match.id === nextMatch.id));
-                }}>{snapshot.canWrite ? 'Abrir PRE' : 'Ver partidos'}</button>
-              </section>}
+                }} />}
               leagueCard={leagueResults.played > 0 && <LeagueResultsDistribution compact results={leagueResults} />}
               onSession={(id) => { setHomeSessionRequest({ id, contextId: context.id }); selectTab('Sesiones'); }}
               onSessions={() => selectTab('Sesiones')}

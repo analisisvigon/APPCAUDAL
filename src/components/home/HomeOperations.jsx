@@ -68,6 +68,52 @@ export function homeMatchActivity(matches, now = new Date()) {
 
 const readableDate = (date) => new Date(`${date}T12:00:00`).toLocaleDateString('es-ES', { day: 'numeric', month: 'long' });
 
+export function homeMatchCountdown(date, now = new Date()) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date || '')) return '';
+  const days = Math.round((Date.parse(date) - Date.parse(getLocalSessionDateKey(now))) / 86400000);
+  return days === 0 ? 'Hoy' : days === 1 ? 'Mañana' : days > 1 ? `En ${days} días` : '';
+}
+
+export function HomeNextMatchCard({ match, ownName, ownCrest, opponentCrest, competition, Logo, onOpen, actionLabel = 'Abrir PRE' }) {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 60000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const clean = value => String(value ?? '').trim();
+  const own = { name: ownName, crest: ownCrest };
+  const opponent = { name: match.opponent, crest: opponentCrest || match.opponentCrest };
+  const local = match.isHome === true ? own : match.isHome === false ? opponent : { name: match.homeTeam };
+  const visitor = match.isHome === true ? opponent : match.isHome === false ? own : { name: match.awayTeam };
+  const countdown = homeMatchCountdown(match.date, now);
+  const round = clean(match.round);
+  const details = [clean(competition), round && (/^\d+$/.test(round) ? `Jornada ${round}` : round), clean(match.stadium),
+    match.isHome == null ? '' : match.isHome ? 'Nuestro equipo · Local' : 'Nuestro equipo · Visitante'].filter(value => value && value !== '-');
+  const renderTeam = (team, side) => <div className="flex min-w-0 flex-col items-center gap-2 text-center">
+    <Logo src={team.crest} teamName={team.name || side} size="match-preview" />
+    <h3 className="max-w-full break-words text-base font-black leading-tight text-white [overflow-wrap:anywhere] sm:text-xl">{team.name || side}</h3>
+  </div>;
+  return <section aria-label="Próximo partido" className="flex min-w-0 flex-col justify-between gap-3 rounded-[1.35rem] border border-caudal-electric/25 bg-[#091428] p-4 sm:p-5">
+    <header className="flex flex-wrap items-center justify-between gap-2">
+      <h2 className="text-xs font-black uppercase tracking-wider text-caudal-electric">Próximo partido</h2>
+      {countdown && <span className="rounded-full border border-caudal-electric/30 bg-caudal-electric/10 px-2.5 py-1 text-xs font-bold text-caudal-electric">{countdown}</span>}
+    </header>
+    <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,auto)_minmax(0,1fr)] items-center gap-2 sm:gap-4">
+      {renderTeam(local, 'Local')}
+      <div className="flex min-w-0 flex-col items-center gap-1 text-center">
+        <strong className="text-xl font-black tracking-tight text-slate-400 sm:text-3xl">VS</strong>
+        {match.date && <time dateTime={match.date} className="text-xs font-bold text-slate-200 sm:text-sm">{readableDate(match.date)}</time>}
+        {match.time && <span className="text-base font-black text-white sm:text-xl">{match.time.slice(0, 5)}</span>}
+      </div>
+      {renderTeam(visitor, 'Visitante')}
+    </div>
+    <footer className="flex flex-wrap items-end justify-end gap-3 border-t border-white/10 pt-3">
+      {details.length > 0 && <div className="mr-auto flex min-w-0 flex-1 basis-40 flex-wrap gap-x-3 gap-y-1 text-xs font-semibold text-slate-300 [overflow-wrap:anywhere]">{details.map((detail, index) => <span key={index}>{detail}</span>)}</div>}
+      <button type="button" className={primary} onClick={onOpen}>{actionLabel}</button>
+    </footer>
+  </section>;
+}
+
 export default function HomeOperations({ client, context, userId, ...view }) {
   const [snapshot, setSnapshot] = useState(null);
   const coordinator = useRef(createAuthenticatedDataLoadCoordinator());

@@ -59,11 +59,27 @@ assert.ok(calls.every(({ table }) => !['training_tasks', 'planned_session_slots'
 
 const vite = await createServer({ configFile: false, esbuild: { jsx: 'automatic' }, server: { middlewareMode: true }, appType: 'custom' });
 try {
-  const { HomeOperationsView, HomeQuickLinks, homeTeamCategory } = await vite.ssrLoadModule('/src/components/home/HomeOperations.jsx');
+  const { HomeOperationsView, HomeQuickLinks, HomeNextMatchCard, homeMatchCountdown, homeTeamCategory } = await vite.ssrLoadModule('/src/components/home/HomeOperations.jsx');
   assert.equal(homeTeamCategory('Deportivo Norte', 'DEPORTIVO NORTE SUB-23'), 'SUB-23');
   assert.equal(homeTeamCategory('A.C. Norte', 'A.C. Norte - Juvenil'), 'Juvenil');
   assert.equal(homeTeamCategory('Norte', 'Norteño B'), 'Norteño B');
+  assert.equal(homeMatchCountdown('2026-12-12', now), 'Hoy');
+  assert.equal(homeMatchCountdown('2026-12-13', now), 'Mañana');
+  assert.equal(homeMatchCountdown('2026-12-15', now), 'En 3 días');
+  assert.equal(homeMatchCountdown('2026-12-11', now), '');
+  assert.equal(homeMatchCountdown('', now), '');
   const noop = () => {};
+  const match = { opponent: 'Rival Norte', opponentCrest: '/rival.png', date: '2026-12-15', time: '18:30:00', round: '12', stadium: 'Campo Norte' };
+  const preview = (isHome, fields = match) => renderToStaticMarkup(React.createElement(HomeNextMatchCard, {
+    match: { ...fields, isHome }, ownName: 'Club propio', ownCrest: '/own.png', competition: fields === match ? 'Liga' : '',
+    Logo: ({ src, teamName }) => React.createElement('span', { 'data-crest': src }, teamName), onOpen: noop,
+  }));
+  const local = preview(true), away = preview(false);
+  assert.ok(local.indexOf('Club propio') < local.indexOf('VS') && local.indexOf('VS') < local.indexOf('Rival Norte'));
+  assert.ok(away.indexOf('Rival Norte') < away.indexOf('VS') && away.indexOf('VS') < away.indexOf('Club propio'));
+  for (const label of ['Próximo partido', 'Jornada 12', 'Campo Norte', '18:30', 'Liga', 'Abrir PRE', '/own.png', '/rival.png']) assert.ok(local.includes(label), label);
+  assert.match(away, /Nuestro equipo · Visitante/);
+  assert.doesNotMatch(preview(true, { opponent: 'Rival' }), /Jornada|Campo Norte|18:30|Invalid Date/);
   const render = (props) => renderToStaticMarkup(React.createElement(HomeOperationsView, {
     seasonStatus: 'open', matches: [], current: { data }, onSession: noop,
     quickLinks: React.createElement('span', null, 'Accesos rápidos'), ...props,
