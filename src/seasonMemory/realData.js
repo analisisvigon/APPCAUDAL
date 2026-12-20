@@ -3,6 +3,7 @@ import { loadRealIndividualSnapshot } from './realIndividualData.js';
 import { loadRealPerformanceSnapshot } from './realPerformanceData.js';
 import { SESSION_RETIREMENT_BACKEND_VERIFIED } from '../data/plannedSessionsStore.js';
 import { aggregateGroupTraining } from '../utils/groupTrainingAnalysis.js';
+import { buildMicrocycleMethodology } from '../utils/microcycleMethodology.js';
 import { aggregateTrainingObjectives } from '../utils/groupTrainingObjectives.js';
 import { loadSessionObjectives } from '../data/trainingObjectiveAssignments.js';
 import { loadSeasonMemoryPlayers } from './realRosterData.js';
@@ -106,17 +107,19 @@ export async function loadRealSeasonMemorySnapshot(client, context, {
  */
 export async function loadRealTrainingSummary(client, context, { includeObjectives = false } = {}) {
   const notebook = await loadRealTrainingNotebook(client, context);
-  let objectives;
+  let objectives, methodology;
   if (includeObjectives && notebook.analysis) {
     const activities = notebook.analysis.activities;
     try {
-      objectives = aggregateTrainingObjectives(activities, await loadSessionObjectives(client, activities.map(item => item.id)));
+      const assignments = await loadSessionObjectives(client, activities.map(item => item.id));
+      objectives = aggregateTrainingObjectives(activities, assignments);
+      methodology = buildMicrocycleMethodology(notebook.analysis, assignments);
     } catch (error) {
       if (!['PGRST205', '42P01'].includes(error?.code)) throw error;
     }
   }
   return { status: notebook.status, realizedCount: notebook.realizedCount, minutes: notebook.minutes,
-    microcycles: notebook.microcycles.length, sessions: notebook.sessions, groups: notebook.groups, analysis: notebook.analysis, objectives };
+    microcycles: notebook.microcycles.length, sessions: notebook.sessions, groups: notebook.groups, analysis: notebook.analysis, objectives, methodology: methodology || (notebook.analysis ? buildMicrocycleMethodology(notebook.analysis) : null) };
 }
 
 /**

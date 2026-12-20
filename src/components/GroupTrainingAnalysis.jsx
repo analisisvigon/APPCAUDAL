@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { loadGroupTraining } from '../data/groupTrainingStore.js';
 import { aggregateGroupTraining } from '../utils/groupTrainingAnalysis.js';
+import MicrocycleMethodology from './MicrocycleMethodology.jsx';
 import RealizedActivityObjectives from './training/RealizedActivityObjectives.jsx';
 import TrainingObjectivesAnalysis from './training/TrainingObjectivesAnalysis.jsx';
 import { useObjectiveCatalog } from './training/useObjectiveCatalog.js';
@@ -362,6 +363,10 @@ export default function GroupTrainingAnalysis({
           </div>
         </details>
       </section>
+
+      <MicrocycleMethodology key={context.id} stats={stats} client={client} ctsId={context.id}
+        assignments={objectiveAssignments} catalog={objectiveCatalog} canClassify={state.data.canClassify}
+        correctionsSupported={state.data.classificationCorrectionsSupported} onClassified={onSaved} />
 
       <TaskTypesPanel rows={stats.types} total={stats.activityCount} quality={stats.quality}
         activities={stats.activities}

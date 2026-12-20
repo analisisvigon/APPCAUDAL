@@ -52,9 +52,9 @@ function ActivityObjectives({ item, row, catalog, client, ctsId, onSaved, batchB
 
 export default function RealizedActivityObjectives({
   client, ctsId, activities, canClassify, onClassified, catalog, assignments, focus, onClearFocus,
-  objectivesOnly = false, onClose, correctionsSupported = false,
+  objectivesOnly = false, onClose, correctionsSupported = false, initialStatus = 'pending',
 }) {
-  const [filters, setFilters] = useState(() => objectivesOnly ? { status: 'pending' } : {});
+  const [filters, setFilters] = useState(() => objectivesOnly ? { status: initialStatus } : {});
   const [selected, setSelected] = useState(new Set());
   const [batch, setBatch] = useState(null);
   const [batchBusy, setBatchBusy] = useState(false);

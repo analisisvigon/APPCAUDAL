@@ -1,6 +1,6 @@
 // Las duraciones y los ejercicios de este modelo proceden del análisis de sesiones realizadas.
 // effective_selection resuelve la precedencia de la corrección, incluido el caso de [].
-export function aggregateTrainingObjectives(activities, assignments, { familyId, priority } = {}) {
+export function aggregateTrainingObjectives(activities, assignments, { familyId, priority, includeFamilyActivities = false } = {}) {
   const families = new Map();
   const familyRows = new Map();
   const allObjectives = new Set();
@@ -48,7 +48,7 @@ export function aggregateTrainingObjectives(activities, assignments, { familyId,
     total, classified, objectiveCount: allObjectives.size, familyCount: families.size,
     families: [...families.values()].sort((a, b) => a.name.localeCompare(b.name, 'es')),
     familyRows: [...familyRows.values()].map(({ id, activities: matches }) => ({
-      id, name: families.get(id).name, ...summarizeObjectiveOccurrences(matches), percentage: matches.length * 100 / total,
+      id, name: families.get(id).name, ...(includeFamilyActivities ? { activities: matches } : {}), ...summarizeObjectiveOccurrences(matches), percentage: matches.length * 100 / total,
     })),
     rows: [...rows.values()].map(({ sessions, ...row }) => ({
       ...row,

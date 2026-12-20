@@ -1,3 +1,4 @@
+import { methodologyMatrix, METHODOLOGY_VIEWS } from '../utils/microcycleMethodology.js';
 import { jsPDF } from 'jspdf';
 import { formatTrainingDuration } from './seasonMemoryTrainingUtils.js';
 import { orderSeasonMemoryPlayers } from './seasonMemoryPlayerOrdering.js';
@@ -613,7 +614,7 @@ function addObjectiveHeatmaps(pdf, context, state, rows, cycles) {
   return state;
 }
 
-function addTrainingObjectives(pdf, context, state, objectives, cycles) {
+function addTrainingObjectives(pdf, context, state, objectives, cycles, includeHeatmaps = true) {
   if (!objectives) return state;
   const heading = 'Objetivos de entrenamiento';
   const summary = `${objectives.classified} de ${objectives.total} actividades con objetivos · ${objectives.objectiveCount} objetivos · ${objectives.familyCount} familias`;
@@ -635,7 +636,52 @@ function addTrainingObjectives(pdf, context, state, objectives, cycles) {
   state = addFrequencyChart(pdf, context, state, 'Familias trabajadas', objectives.familyRows.map(row => ({
     ...row, color: trainingObjectiveFamilyColor(null, row.id, row.name),
   })), { sessions: true });
-  return addObjectiveHeatmaps(pdf, context, state, rows, cycles);
+  return includeHeatmaps ? addObjectiveHeatmaps(pdf, context, state, rows, cycles) : state;
+}
+
+function addMethodologyComparisons(pdf, context, state, methodology) {
+  if (!methodology.profiles.length) return state;
+  state = addTrainingTable(pdf, context, state, 'Perfil metodológico por microciclo', [
+    { label: 'MC / periodo', width: 36 }, { label: 'Volumen / sesiones', width: 28 },
+    { label: 'Tipología', width: 28 }, { label: 'Fase / momento', width: 40 }, { label: 'Objetivos principales', width: 50 },
+  ], methodology.profiles.map(profile => ({ cells: [
+    `${profile.label}\n${memoryDate(profile.from)} – ${memoryDate(profile.to)}`,
+    `${graphValue(profile.minutes)} min\n${profile.sessions} ses. / ${profile.count} act.`,
+    profile.views.types.rows[0]?.label || '—',
+    [profile.views.phases.rows[0]?.label, profile.views.moments.rows[0]?.label].filter(Boolean).join(' / ') || '—',
+    [profile.views.objectives.rows.slice(0, 3).map(row => row.label).join(', ') || '—', profile.status && `${profile.status.classified} clas. / ${profile.status.pending} pend. / ${profile.status.omitted} omit.`].filter(Boolean).join('\n'),
+  ] })), { note: 'Predominio por frecuencia de actividades. Volumen de franjas contado una sola vez.' });
+  for (const [view, title] of METHODOLOGY_VIEWS) {
+    const { columns, rows } = methodologyMatrix(methodology, view, 'count');
+    const minutes = new Map(methodologyMatrix(methodology, view, 'minutes').rows.map(row => [row.key, row]));
+    const percentages = new Map(methodologyMatrix(methodology, view, 'percentage').rows.map(row => [row.key, row]));
+    if (!rows.length) {
+      state = addTrainingTable(pdf, context, state, title, [{ label: 'Contenido', width: 182 }], [{ cells: ['Sin registros válidos'] }]);
+      continue;
+    }
+    const maximum = Math.max(1, ...rows.flatMap(row => row.values.map(value => value || 0)));
+    const format = (min, count, pct, partial = false) => [
+      `${min == null ? '—' : graphValue(min) + (partial ? '*' : '')} m / ${count == null ? '—' : graphValue(count)} a`,
+      pct == null ? '— %' : `${graphValue(pct)} %`,
+    ].join('\n');
+    for (let offset = 0; offset < columns.length; offset += 4) {
+      const part = columns.slice(offset, offset + 4);
+      state = addTrainingTable(pdf, context, state, `Comparativa · ${title}`, [
+        { label: 'Contenido', width: 62 }, ...part.map(column => ({ label: column.label, width: 80 / part.length })),
+        { label: 'Total', width: 20 }, { label: 'Media', width: 20 },
+      ], rows.map(row => {
+        const time = minutes.get(row.key), pct = percentages.get(row.key);
+        return { cells: [row.label, ...row.values.slice(offset, offset + part.length).map((value, index) => {
+          const strength = (value || 0) / maximum;
+          const incomplete = part[index].views[view].rows.find(item => item.key === row.key)?.unknownMinutes > 0;
+          return { text: format(time.values[offset+index], value, pct.values[offset+index], incomplete),
+            fill: value == null ? C.soft : [239,249,253].map((color,i) => Math.round(color * (1-strength) + [20,90,139][i]*strength)),
+            ink: strength > .58 ? C.paper : C.ink };
+        }), format(time.total, row.total, pct.total, row.unknownMinutes > 0), format(time.average, row.average, pct.average)] };
+      }), { note: 'm: minutos / a: actividades / 0: sin ocurrencias / —: sin datos / *: minutos parciales. Intensidad por actividades.' });
+    }
+  }
+  return state;
 }
 
 function addGroupChapterV2(pdf, context, training, model) {
@@ -659,7 +705,7 @@ function addGroupChapterV2(pdf, context, training, model) {
     ] })));
   }
   for (const [title, values, denominator, category] of [
-    ['Tipologías de tareas', analysis.types, (analysis.types || []).reduce((sum, row) => sum + row.count, 0), 'type'],
+    ['Tipologías de tareas', analysis.types, analysis.activityCount, 'type'],
     ['Fases del juego', analysis.phases, analysis.phaseActivityCount, 'phase'],
     ['Momentos del juego', analysis.moments, analysis.momentActivityCount, 'moment'],
   ]) {
@@ -671,11 +717,12 @@ function addGroupChapterV2(pdf, context, training, model) {
       intro: category === 'type' ? [{ text: 'Distribución metodológica', height: 9, size: 8, bold: true }] : undefined,
     });
   }
-  state = addTrainingObjectives(pdf, context, state, training?.objectives, microRows);
-  state = addMicrocycleComparisonCards(pdf, context, state, analysis);
+  state = addTrainingObjectives(pdf, context, state, training?.objectives, microRows, !training?.methodology);
+  if (!training?.methodology) state = addMicrocycleComparisonCards(pdf, context, state, analysis);
   const quality = analysis.quality || {}; state = groupNeed(pdf, context, state, 28, '05.1 · Entrenamientos');
   rect(pdf, M, state.cursor, 182, 20, C.soft, 2); text(pdf, 'Calidad del registro', M + 5, state.cursor + 7, { size: 6.5, bold: true, color: C.muted }); text(pdf, `Sin tipologia ${quality.missingType || 0} · Sin fase ${quality.missingPhase || 0} · Sin momento ${quality.missingMoment || 0} · Minutos indeterminados ${quality.indeterminate || 0}`, M + 5, state.cursor + 15, { size: 5.1, color: C.muted, maxWidth: 172 }); state.cursor += 26;
   const totals = model?.totals; state = groupNeed(pdf, context, state, 24, '05.2 · Competicion'); rect(pdf, M, state.cursor, 182, 20, totals?.played ? C.soft : [249, 250, 251], 2); text(pdf, '05.2 · Competicion', M + 5, state.cursor + 7, { size: 6.5, bold: true, color: C.muted }); const competitionLabel = totals?.played ? `${totals.played} partidos · ${totals.wins} V · ${totals.draws} E · ${totals.losses} D` : 'Sin partidos acreditados'; text(pdf, competitionLabel, M + 5, state.cursor + 15, { size: 5.5, color: C.muted });
+  if (training?.methodology) { state.cursor += 25; state = addMethodologyComparisons(pdf, context, state, training.methodology); }
   addFooter(pdf, context);
 }
 

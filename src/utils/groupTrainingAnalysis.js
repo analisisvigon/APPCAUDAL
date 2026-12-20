@@ -19,6 +19,7 @@ const add = (row, activity) => {
 export function aggregateGroupTraining(data, ctsId, filters = {}) {
   const realized = new Set(data.realizations.map(r => r.session_id));
   const sessions = unique(data.sessions).filter(s => s.club_team_season_id === ctsId && realized.has(s.id)
+    && (!s.planning_state || s.planning_state === 'confirmed') && !s.cancelled_at && !s.retired_at
     && (!filters.from || s.session_date >= filters.from) && (!filters.to || s.session_date <= filters.to)
     && (!filters.mc || (filters.mc === 'none' ? s.mc_number == null : String(s.mc_number) === filters.mc)));
   const sessionMap = new Map(sessions.map(s => [s.id, s]));
