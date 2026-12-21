@@ -35,6 +35,6 @@ export default function GroupTrainingContext({ client, membership, userId, prefe
     try { if (storageKey) window.localStorage.setItem(storageKey, id); } catch { /* Optional preference. */ }
   };
   return <GroupTrainingAnalysis key={selected.id} client={client}
-    context={{ id: selected.id, teamName: selected.team_name, seasonLabel: selected.label }}
+    context={{ id: selected.id, teamName: selected.team_name, seasonLabel: selected.label, seasonStatus: selected.status }}
     contextOptions={state.rows} selectedContextId={selected.id} onContextChange={selectContext} />;
 }

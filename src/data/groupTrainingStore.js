@@ -37,7 +37,9 @@ export async function loadGroupTraining(client, ctsId) {
   const corrected = await loadActivityClassificationCorrections(client, items, loadGroupTrainingChildren);
   const { data: canClassify, error } = await client.rpc(corrected.supported
     ? 'training_objectives_phase2_scope_v1' : 'can_classify_free_activities_v2', { p_cts_id: ctsId });
-  return { sessions: realized, realizations, slots, items: corrected.items, classificationCorrectionsSupported: corrected.supported,
+  return { sessions: realized, realizations, slots, items: corrected.items,
+    microcycleSchedule: sessions.filter(s => s.planning_state === 'confirmed' && !s.cancelled_at && !s.retired_at && s.mc_number != null)
+      .map(s => ({ date: s.session_date, mc: s.mc_number })), classificationCorrectionsSupported: corrected.supported,
     canClassify: !error && (corrected.supported ? canClassify?.canWrite === true : canClassify === true),
     classificationPermissionError: error ? 'No se pudo verificar el permiso de clasificación. Pulsa Actualizar para reintentar.' : '' };
 }
