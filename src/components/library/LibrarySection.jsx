@@ -265,6 +265,6 @@ export function ExerciseLibrarySection({ players = [] }) {
   );
 }
 
-export default function LibrarySection() {
-  return <SetPieceLaboratory />;
+export default function LibrarySection({ clubId }) {
+  return <SetPieceLaboratory clubId={clubId} />;
 }

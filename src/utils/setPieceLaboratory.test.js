@@ -481,7 +481,7 @@ const toolbar = fs.readFileSync(new URL('../components/print/SetPieceDiagramTool
 const canvas = fs.readFileSync(new URL('../components/print/SetPieceDiagramCanvas.jsx', import.meta.url), 'utf8');
 const library = fs.readFileSync(new URL('../components/library/LibrarySection.jsx', import.meta.url), 'utf8');
 const matchPrint = fs.readFileSync(new URL('../components/print/MatchPrintTab.jsx', import.meta.url), 'utf8');
-['Abrir', 'Duplicar', 'Archivar', 'Eliminar', 'Vista previa', 'Imprimir'].forEach((action) => assert.ok(component.includes(`>${action}<`) || component.includes(`'${action}'`), `acción ${action} disponible`));
+['Abrir', 'Duplicar', 'Archivar', 'Eliminar', 'Vista previa', 'Imprimir / Exportar PDF'].forEach((action) => assert.ok(component.includes(`>${action}<`) || component.includes(`'${action}'`), `acción ${action} disponible`));
 assert.ok(component.includes('players={[]}') && component.includes('roleOnly'), 'el Laboratorio usa participantes por roles, no jugadores reales');
 assert.ok(component.includes('window.confirm'), 'el borrado exige confirmación');
 assert.ok(component.includes('.filter(isSetPieceLibraryItem)'), 'ABP usa el clasificador central sobre la fuente compartida');
@@ -489,7 +489,7 @@ assert.ok(library.includes('partitionTrainingLibraryItems') && library.includes(
 assert.equal(component.includes(".eq('categoria'"), false, 'ABP no depende de una única etiqueta de categoría');
 assert.equal(component.includes("from('match_"), false, 'el Laboratorio no escribe en datos de partidos');
 assert.equal(matchPrint.includes(SET_PIECE_LAB_CATEGORY), false, 'las plantillas maestras de esta fase no aparecen en el consumidor de partido');
-assert.match(library, /export default function LibrarySection\(\)\s*\{\s*return <SetPieceLaboratory/);
+assert.match(library, /export default function LibrarySection\(\{ clubId \}\)\s*\{\s*return <SetPieceLaboratory clubId=\{clubId\}/);
 const tasks = fs.readFileSync(new URL('../components/training/TrainingTasksSection.jsx', import.meta.url), 'utf8');
 assert.match(tasks, /Ejercicios anteriores[\s\S]*<ExerciseLibrarySection/);
 assert.match(tasks, /Gestionar objetivos[\s\S]*<TrainingObjectivesCatalog/);
@@ -503,7 +503,7 @@ assert.ok(editor.includes('overflow-auto rounded-[28px]') && editor.includes("mi
 assert.ok(editor.includes("xl:grid-cols-[minmax(0,6.6fr)_minmax(320px,3.4fr)]"), 'a 1366/1920 el panel ABP se coloca junto al campo y en anchos menores queda debajo');
 assert.ok(component.includes('renderMode="abp"') && component.includes('renderMode="thumbnail"'), 'ABP aplica escala específica en editor y miniatura');
 assert.ok(component.includes('createSetPieceThumbnailLayers(meta.displayLayers)'), 'la miniatura conserva estructura y simplifica etiquetas secundarias');
-assert.ok(component.includes('SetPieceDiagramPrintSheet') && component.includes('dos por hoja'), 'ABP reutiliza la impresión profesional a dos jugadas por hoja');
+assert.ok(component.includes('AbpLaboratoryPrintSheet') && component.includes('Incluir vídeos de referencia'), 'ABP imprime fichas individuales con referencias opcionales');
 assert.ok(component.includes('Tipo de golpeo') && component.includes('SET_PIECE_DELIVERY_TYPES') && component.includes('deliveryType'), 'Laboratorio permite Sin definir, Abierto y Cerrado desde tactical_meta');
 assert.ok(component.includes('getSetPieceDeliveryTypeLabel(meta.deliveryType)'), 'la tarjeta y preview muestran el golpeo solo cuando está definido');
 assert.ok(component.includes('const defensive = getSetPiecePhase(draft) === SET_PIECE_PHASES.DEFENSIVE') && component.includes('Tipo de defensa'), 'la ficha de Biblioteca reutiliza la fase normalizada');

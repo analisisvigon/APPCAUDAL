@@ -33071,7 +33071,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
         ) : null}
 
         {activeTab === 'Biblioteca' ? (
-          <LibrarySection key={session?.user?.id} />
+          <LibrarySection key={`${session?.user?.id}:${identity?.membership?.club_id || ''}`} clubId={identity?.membership?.club_id} />
         ) : null}
         {activeTab === 'Tareas' ? (
           <TrainingTasksSection legacyExercises membership={identity?.membership} userId={session?.user?.id || ''}

@@ -36,10 +36,14 @@ alter table public.abp_video_assets enable row level security;
 alter table public.abp_video_revisions enable row level security;
 revoke all on public.abp_video_assets, public.abp_video_revisions from public, anon, authenticated;
 grant select on public.abp_video_assets, public.abp_video_revisions to authenticated;
+grant insert (club_id,action_id,action_revision,references_json) on public.abp_video_revisions to authenticated;
 create policy abp_assets_read on public.abp_video_assets for select to authenticated using (
   public.can_edit_club_data(club_id) and (state = 'published' or author_user_id = auth.uid())
 );
 create policy abp_revisions_read on public.abp_video_revisions for select to authenticated using (public.can_edit_club_data(club_id));
+create policy abp_revisions_insert on public.abp_video_revisions for insert to authenticated with check (
+  public.can_edit_club_data(club_id) and exists(select 1 from public.training_library l where l.id=action_id and l.updated_at=action_revision)
+);
 
 insert into storage.buckets (id,name,public,file_size_limit,allowed_mime_types)
 values ('abp-private-videos','abp-private-videos',false,52428800,array['video/mp4','video/webm']);
@@ -81,13 +85,14 @@ begin
   return result;
 end $$;
 
-create function public.abp_append_video_revision_v1(p_club uuid,p_action uuid,p_revision timestamptz,p_refs jsonb)
-returns void language plpgsql security definer set search_path = pg_catalog as $$
+create function public.abp_validate_video_revision_v1()
+returns trigger language plpgsql security definer set search_path = pg_catalog as $$
 declare ref jsonb; asset public.abp_video_assets; actual_revision timestamptz; ref_id uuid; seen uuid[] := '{}';
+  p_club uuid := new.club_id; p_action uuid := new.action_id; p_revision timestamptz := new.action_revision; p_refs jsonb := new.references_json;
 begin
   if auth.uid() is null or not public.can_edit_club_data(p_club) then raise exception 'Acceso denegado' using errcode='42501'; end if;
   select updated_at into actual_revision from public.training_library where id=p_action
-    and (lower(coalesce(categoria,'')) in ('abp laboratorio','laboratorio abp','abp ofensiva','abp defensiva','abp ofensivo','abp defensivo','balón parado','accion a balon parado','acciones a balon parado') or tipo in ('corner_ofensivo','corner_defensivo','falta_lateral_ofensiva','falta_lateral_defensiva','saque_banda_ofensivo','saque_banda_defensivo','saque_inicio_ofensivo','abp')) for update;
+    and (trim(regexp_replace(translate(lower(coalesce(categoria,'')),'áéíóú','aeiou'),'[^a-z0-9]+',' ','g')) in ('abp laboratorio','laboratorio abp','abp ofensiva','abp defensiva','abp ofensivo','abp defensivo','balon parado','accion a balon parado','acciones a balon parado') or trim(regexp_replace(translate(lower(coalesce(tipo,'')),'áéíóú','aeiou'),'[^a-z0-9]+',' ','g')) in ('corner ofensivo','corner defensivo','falta lateral ofensiva','falta lateral defensiva','saque banda ofensivo','saque banda defensivo','saque inicio ofensivo','abp','abp ofensiva','abp defensiva','abp ofensivo','abp defensivo','accion a balon parado','acciones a balon parado','balon parado')) for update;
   if not found or actual_revision is distinct from p_revision then raise exception 'La jugada cambió o no está disponible' using errcode='PT409'; end if;
   if p_refs is null or jsonb_typeof(p_refs) <> 'array' or jsonb_array_length(p_refs)>100 or octet_length(p_refs::text)>262144 then raise exception 'Referencias inválidas'; end if;
   for ref in select value from jsonb_array_elements(p_refs) loop
@@ -107,8 +112,9 @@ begin
     else raise exception 'Origen de vídeo inválido'; end if;
     if ref - array['id','source','title','description','startSeconds','assetId','url'] <> '{}'::jsonb then raise exception 'Campos de referencia inválidos'; end if;
   end loop;
-  insert into public.abp_video_revisions(club_id,action_id,action_revision,references_json) values(p_club,p_action,p_revision,p_refs);
+  return new;
 end $$;
+create trigger abp_revision_guard before insert on public.abp_video_revisions for each row execute function public.abp_validate_video_revision_v1();
 
 -- SECURITY INVOKER conserva las políticas y permisos de escritura vigentes de
 -- training_library. Una excepción en referencias revierte también la ficha.
@@ -126,7 +132,10 @@ begin
       where id=incoming.id and updated_at is not distinct from p_expected returning * into saved;
     if not found then raise exception 'La jugada cambió o no está disponible' using errcode='PT409'; end if;
   end if;
-  perform public.abp_append_video_revision_v1(p_club,saved.id,saved.updated_at,p_refs);
+  if p_refs is null or jsonb_typeof(p_refs)<>'array' then raise exception 'Referencias inválidas'; end if;
+  if jsonb_array_length(p_refs)>0 or exists(select 1 from public.abp_video_revisions r where r.club_id=p_club and r.action_id=saved.id) then
+    insert into public.abp_video_revisions(club_id,action_id,action_revision,references_json) values(p_club,saved.id,saved.updated_at,p_refs);
+  end if;
   return saved;
 end $$;
 
@@ -137,9 +146,9 @@ returns table(action_id uuid, references_json jsonb) language sql stable securit
     order by r.action_id,r.action_revision desc;
 $$;
 
-revoke all on function public.abp_video_storage_allowed(text,text),public.abp_reserve_video_v1(uuid,uuid,text,bigint),public.abp_abandon_video_v1(uuid),public.abp_append_video_revision_v1(uuid,uuid,timestamptz,jsonb),public.abp_save_action_v1(uuid,jsonb,timestamptz,boolean,jsonb),public.abp_list_video_refs_v1(uuid) from public,anon,authenticated;
+revoke all on function public.abp_video_storage_allowed(text,text),public.abp_reserve_video_v1(uuid,uuid,text,bigint),public.abp_abandon_video_v1(uuid),public.abp_validate_video_revision_v1(),public.abp_save_action_v1(uuid,jsonb,timestamptz,boolean,jsonb),public.abp_list_video_refs_v1(uuid) from public,anon,authenticated;
 -- Guard may be evaluated on unrelated anonymous Storage operations; boolean
 -- helper never returns true without an authenticated club permission.
 grant execute on function public.abp_video_storage_allowed(text,text) to anon,authenticated;
-grant execute on function public.abp_reserve_video_v1(uuid,uuid,text,bigint),public.abp_abandon_video_v1(uuid),public.abp_append_video_revision_v1(uuid,uuid,timestamptz,jsonb),public.abp_save_action_v1(uuid,jsonb,timestamptz,boolean,jsonb),public.abp_list_video_refs_v1(uuid) to authenticated;
+grant execute on function public.abp_reserve_video_v1(uuid,uuid,text,bigint),public.abp_abandon_video_v1(uuid),public.abp_save_action_v1(uuid,jsonb,timestamptz,boolean,jsonb),public.abp_list_video_refs_v1(uuid) to authenticated;
 commit;

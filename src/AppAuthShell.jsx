@@ -8,6 +8,7 @@ import TeamSelector from './sports/TeamSelector';
 import { supabase } from './lib/supabase';
 
 const StaffApp = lazy(() => import('./App'));
+const AbpVideoAccessPage = lazy(() => import('./components/library/AbpVideoReferences').then(module => ({ default: module.AbpVideoAccessPage })));
 const ENABLE_CTS_FRONTEND = import.meta.env.VITE_MULTICLUB_03_CTS_ENABLED === 'true';
 const PREFERRED_ACTIVE_CTS_ID = import.meta.env.VITE_MULTICLUB_PRIMARY_CTS_ID || '';
 
@@ -410,6 +411,14 @@ function AppAuthShell() {
         signingOut={signingOut}
       />
     );
+  }
+  const abpParams = new URLSearchParams(window.location.search);
+  if (abpParams.has('abpVideo') && RESOLVED_STATUSES.has(authState.status)) {
+    const allowed = authState.status === 'staff' || (authState.status === 'multiple_memberships' && authState.identity.memberships.every(row => ['owner','admin','staff'].includes(row.role)));
+    if (!allowed) return <AccessMessage title="Acceso denegado" message="No tienes permisos para consultar este vídeo ABP." onSignOut={handleSignOut} signingOut={signingOut} />;
+    const rawStart = abpParams.get('start');
+    const startSeconds = rawStart !== null && /^\d{1,7}$/.test(rawStart) ? Number(rawStart) : null;
+    return <Suspense fallback={<LoadingScreen message="Comprobando vídeo…" />}><AbpVideoAccessPage assetId={abpParams.get('abpVideo')} startSeconds={startSeconds} onSignOut={handleSignOut} /></Suspense>;
   }
   if (authState.status === 'multiple_memberships') {
     if (ENABLE_CTS_FRONTEND && authState.identity.memberships.some((row) => row.role === 'owner')

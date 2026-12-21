@@ -36,7 +36,9 @@ import {
 } from '../../utils/setPieceProfessional';
 import SetPieceDiagramCanvas from '../print/SetPieceDiagramCanvas';
 import SetPieceDiagramEditor from '../print/SetPieceDiagramEditor';
-import SetPieceDiagramPrintSheet from '../print/SetPieceDiagramPrintSheet';
+import AbpLaboratoryPrintSheet from './AbpLaboratoryPrintSheet';
+import AbpVideoReferences from './AbpVideoReferences';
+import { cleanupAbpVideoUploads, discardAbpVideo, listAbpVideoRefs, saveAbpActionWithVideos } from '../../utils/abpVideos';
 import { areSetPieceLabelsEquivalent } from '../../utils/setPiecePrintModel';
 import { createSetPieceThumbnailLayers } from '../../utils/setPieceRenderLayout';
 
@@ -96,7 +98,7 @@ function LaboratoryPreview({ item, onClose }) {
           </div>
           <button ref={closeButtonRef} type="button" onClick={onClose} className={`min-h-11 rounded-xl bg-white/10 px-5 text-sm font-black text-white ${buttonFocus}`}>Cerrar</button>
         </header>
-        <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(300px,0.6fr)]">
+        {!item.videosOnly && <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(300px,0.6fr)]">
           <div className="rounded-3xl bg-white p-3 text-black">
             <SetPieceDiagramCanvas elements={item.elements || []} players={[]} readOnly printOptimized visibleLayers={meta.displayLayers} fullField={String(item.tipo).includes('saque_inicio')} />
           </div>
@@ -107,7 +109,8 @@ function LaboratoryPreview({ item, onClose }) {
             <section className="rounded-2xl bg-white/[0.05] p-4"><h3 className="text-[10px] font-black uppercase tracking-[0.16em] text-caudal-electric">Consigna</h3><p className="mt-2 leading-6">{meta.generalInstruction || 'Sin consigna definida.'}</p></section>
             {meta.displayLayers.chronology ? <section className="rounded-2xl bg-white/[0.05] p-4"><h3 className="text-[10px] font-black uppercase tracking-[0.16em] text-caudal-electric">Cronología</h3>{chronology.length ? <ol className="mt-2 space-y-2">{chronology.map((step) => <li key={step.id} className="grid grid-cols-[28px_1fr] gap-2"><b className="flex h-7 w-7 items-center justify-center rounded-full bg-caudal-electric text-slate-950">{step.order}</b><span><strong className="text-white">{step.playerName}</strong>{meta.displayLayers.roles && step.role ? ` · ${step.role}` : ''}{step.instruction ? ` — ${step.instruction}` : ''}</span></li>)}</ol> : <p className="mt-2 text-slate-500">Sin pasos definidos.</p>}</section> : null}
           </div>
-        </div>
+        </div>}
+        {item.videoReferences?.length > 0 && <div className="mt-5"><AbpVideoReferences references={item.videoReferences} readOnly /></div>}
       </div>
     </div>,
     document.body
@@ -116,12 +119,7 @@ function LaboratoryPreview({ item, onClose }) {
 
 function LaboratoryPrintPreview({ items, onClose }) {
   const closeButtonRef = useRef(null);
-  const printDiagrams = items.map((item, index) => ({
-    ...item,
-    titulo: item.titulo || item.nombre,
-    consigna: item.consigna ?? getSetPieceLaboratoryMeta(item).generalInstruction,
-    orden: index + 1,
-  }));
+  const [includeVideos, setIncludeVideos] = useState(true);
   useEffect(() => {
     closeButtonRef.current?.focus();
     const close = (event) => { if (event.key === 'Escape') onClose(); };
@@ -136,26 +134,31 @@ function LaboratoryPrintPreview({ items, onClose }) {
     window.setTimeout(cleanup, 1000);
   };
   return createPortal(
-    <div className="set-piece-preview-overlay fixed inset-0 z-[140] overflow-auto bg-slate-950/95 p-3 sm:p-6" role="dialog" aria-modal="true" aria-label="Impresión de jugadas ABP">
+    <div className="set-piece-preview-overlay abp-library-print-overlay fixed inset-0 z-[140] overflow-auto bg-slate-950/95 p-3 sm:p-6" role="dialog" aria-modal="true" aria-label="Impresión de jugadas ABP">
       <div className="print-hidden sticky top-0 z-10 mx-auto mb-4 flex max-w-[297mm] flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-[#0b1629]/95 p-3 shadow-2xl backdrop-blur">
-        <div><p className="text-xs font-black uppercase tracking-[0.18em] text-caudal-electric">Impresión ABP</p><p className="mt-1 text-xs text-slate-400">{items.length} {items.length === 1 ? 'jugada' : 'jugadas'} · dos por hoja</p></div>
+        <div><p className="text-xs font-black uppercase tracking-[0.18em] text-caudal-electric">Impresión ABP</p><p className="mt-1 text-xs text-slate-400">{items.length} {items.length === 1 ? 'jugada' : 'jugadas'} · A4</p></div>
+        <label className="flex items-center gap-2 text-sm text-white"><input type="checkbox" checked={includeVideos} onChange={event => setIncludeVideos(event.target.checked)} /> Incluir vídeos de referencia</label>
         <div className="flex gap-2"><button type="button" onClick={printPreview} className={`min-h-11 rounded-xl bg-caudal-electric px-4 text-xs font-black text-slate-950 ${buttonFocus}`}>Imprimir / PDF</button><button ref={closeButtonRef} type="button" onClick={onClose} className={`min-h-11 rounded-xl bg-white/10 px-4 text-xs font-black text-white ${buttonFocus}`}>Cerrar</button></div>
       </div>
-      <div className="mx-auto w-fit shadow-2xl"><SetPieceDiagramPrintSheet title="Laboratorio ABP" diagrams={printDiagrams} players={[]} preview /></div>
+      <div className="mx-auto w-fit shadow-2xl"><AbpLaboratoryPrintSheet items={items} includeVideos={includeVideos} /></div>
     </div>,
     document.body
   );
 }
 
-export default function SetPieceLaboratory() {
+export default function SetPieceLaboratory({ clubId }) {
   const [items, setItems] = useState([]);
   const [view, setView] = useState('gallery');
   const [draft, setDraft] = useState(null);
   const [previewItem, setPreviewItem] = useState(null);
   const [printPreviewItems, setPrintPreviewItems] = useState([]);
   const [selectedPrintIds, setSelectedPrintIds] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [videosReady, setVideosReady] = useState(false);
+  const [videoError, setVideoError] = useState('');
+  const pendingAssets = useRef(new Set());
   const [error, setError] = useState('');
   const [status, setStatus] = useState('');
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -173,7 +176,15 @@ export default function SetPieceLaboratory() {
         .select('*')
         .order('updated_at', { ascending: false });
       if (loadError) throw loadError;
-      setItems((data || []).filter(isSetPieceLibraryItem).map(prepareSetPieceLaboratoryItem));
+      let references = new Map();
+      setVideosReady(false);
+      setVideoError('');
+      try {
+        if (!clubId) throw new Error('No hay un club autorizado.');
+        references = await listAbpVideoRefs(supabase, clubId);
+        setVideosReady(true);
+      } catch (failure) { setVideoError('Vídeos de referencia no disponibles. Comprueba la instalación y los permisos.'); }
+      setItems((data || []).filter(isSetPieceLibraryItem).map(item => ({ ...prepareSetPieceLaboratoryItem(item), videoReferences: references.get(item.id) || [] })));
     } catch (loadError) {
       console.error('Error cargando Laboratorio ABP:', loadError);
       setError(loadError.message || 'No se pudo cargar el Laboratorio ABP.');
@@ -182,7 +193,7 @@ export default function SetPieceLaboratory() {
     }
   };
 
-  useEffect(() => { loadItems(); }, []);
+  useEffect(() => { loadItems(); }, [clubId]);
 
   useEffect(() => {
     if (!menuItemId) return undefined;
@@ -197,7 +208,7 @@ export default function SetPieceLaboratory() {
     };
   }, [menuItemId]);
 
-  const visibleItems = useMemo(() => filterAndSortSetPieceLaboratoryItems(items, controls), [items, controls]);
+  const visibleItems = useMemo(() => filterAndSortSetPieceLaboratoryItems(items, controls).filter(item => !controls.videos || (controls.videos === 'with' ? item.videoReferences?.length > 0 : !item.videoReferences?.length)), [items, controls]);
   const phaseCounts = useMemo(() => ({
     [SET_PIECE_PHASES.ALL]: items.length,
     [SET_PIECE_PHASES.OFFENSIVE]: items.filter((item) => getSetPiecePhase(item) === SET_PIECE_PHASES.OFFENSIVE).length,
@@ -218,6 +229,25 @@ export default function SetPieceLaboratory() {
     setDraft(null);
     setError('');
     window.setTimeout(() => window.scrollTo({ top: galleryScrollRef.current, behavior: 'auto' }), 0);
+  };
+
+  const discardPendingAsset = async assetId => {
+    if (!pendingAssets.current.has(assetId)) return;
+    await discardAbpVideo(supabase, assetId);
+    pendingAssets.current.delete(assetId);
+  };
+  const cancelDraft = async () => {
+    if (saving || uploading) return;
+    if (pendingAssets.current.size && !window.confirm('¿Descartar los vídeos nuevos de esta jugada?')) return;
+    try { for (const id of pendingAssets.current) await discardPendingAsset(id); returnToGallery(); }
+    catch (failure) { setError(failure.message || 'No se pudo limpiar el archivo pendiente.'); }
+  };
+  const cleanupUploads = async () => {
+    if (!window.confirm('¿Limpiar tus subidas canceladas y reservas sin guardar de hace más de 24 horas?')) return;
+    setSaving(true); setError('');
+    try { const count = await cleanupAbpVideoUploads(supabase, clubId); setStatus(`${count} reservas temporales comprobadas. Los archivos publicados se conservan.`); }
+    catch (failure) { setError(failure.message || 'Limpieza pendiente.'); }
+    finally { setSaving(false); }
   };
 
   const startNew = () => {
@@ -244,7 +274,7 @@ export default function SetPieceLaboratory() {
   });
 
   const saveDraft = async () => {
-    if (!draft) return;
+    if (!draft || saving || uploading) return;
     const meta = getSetPieceLaboratoryMeta(draft);
     const missing = validateSetPieceLaboratoryMeta(meta, draft.tipo);
     if (missing.length) {
@@ -254,7 +284,11 @@ export default function SetPieceLaboratory() {
     setSaving(true);
     setError('');
     try {
-      const { inserted, saved } = await saveSetPieceLaboratoryDraft(supabase, draft);
+      const references = draft.videoReferences || [];
+      const { inserted, saved } = videosReady
+        ? { inserted: draft.isNew, saved: { ...prepareSetPieceLaboratoryItem(await saveAbpActionWithVideos(supabase, clubId, buildSetPieceLaboratoryPayload(draft), draft.updated_at, draft.isNew, references)), videoReferences: references } }
+        : await saveSetPieceLaboratoryDraft(supabase, draft);
+      pendingAssets.current.clear();
       setItems((current) => upsertSetPieceLaboratoryItem(current, saved, inserted));
       setStatus(inserted ? 'Jugada creada en el Laboratorio ABP.' : 'Jugada actualizada.');
       returnToGallery();
@@ -272,7 +306,7 @@ export default function SetPieceLaboratory() {
     const meta = { ...getSetPieceLaboratoryMeta(item), ...patch, libraryUpdatedAt: now, libraryVersion: now, linkStatus: 'master' };
     const elements = setSetPieceTacticalMeta(item.elements, meta);
     const data = await updateTrainingLibraryItem(supabase, item.id, { elements }, item.updated_at);
-    const saved = prepareSetPieceLaboratoryItem(data);
+    const saved = { ...prepareSetPieceLaboratoryItem(data), videoReferences: item.videoReferences || [] };
     setItems((current) => current.map((entry) => entry.id === saved.id ? saved : entry));
     setStatus(message);
     return saved;
@@ -304,9 +338,12 @@ export default function SetPieceLaboratory() {
     try {
       const duplicate = duplicateSetPieceLaboratoryItem(item);
       const payload = buildSetPieceLaboratoryPayload(duplicate);
-      const { data, error: duplicateError } = await supabase.from('training_library').insert(payload).select('*').single();
-      if (duplicateError) throw duplicateError;
-      setItems((current) => [prepareSetPieceLaboratoryItem(data), ...current]);
+      const references = (item.videoReferences || []).map(reference => ({ ...reference, id: crypto.randomUUID() }));
+      const result = videosReady
+        ? { data: await saveAbpActionWithVideos(supabase, clubId, payload, null, true, references) }
+        : await supabase.from('training_library').insert(payload).select('*').single();
+      if (result.error) throw result.error;
+      setItems((current) => [{ ...prepareSetPieceLaboratoryItem(result.data), videoReferences: references }, ...current]);
       setStatus('Jugada duplicada con identidad independiente.');
     } catch (duplicateError) {
       console.error('Error duplicando ABP:', duplicateError);
@@ -320,8 +357,11 @@ export default function SetPieceLaboratory() {
     if (!window.confirm(`¿Eliminar definitivamente “${item.nombre}”? Esta acción no se puede deshacer.`)) return;
     setError('');
     try {
-      const { error: deleteError } = await supabase.from('training_library').delete().eq('id', item.id);
+      let deletion = supabase.from('training_library').delete().eq('id', item.id);
+      deletion = item.updated_at == null ? deletion.is('updated_at', null) : deletion.eq('updated_at', item.updated_at);
+      const { data: deleted, error: deleteError } = await deletion.select('id').maybeSingle();
       if (deleteError) throw deleteError;
+      if (!deleted) throw new Error('La jugada cambió o ya no está disponible. Actualiza la biblioteca.');
       setItems((current) => current.filter((entry) => entry.id !== item.id));
       setSelectedPrintIds((current) => current.filter((id) => id !== item.id));
       setStatus('Jugada eliminada.');
@@ -340,7 +380,7 @@ export default function SetPieceLaboratory() {
         <header className="rounded-[28px] bg-[#071327]/95 p-4 shadow-[0_18px_50px_rgba(0,0,0,0.22)] backdrop-blur sm:p-5 xl:sticky xl:top-2 xl:z-30">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
             <div className="min-w-0 flex-1"><p className="text-[9px] font-black uppercase tracking-[0.22em] text-caudal-electric">Laboratorio ABP · Editor</p><label className="mt-1 block min-w-0"><span className="sr-only">Nombre de la jugada</span><input id="laboratory-editor-title" value={draft.nombre} onChange={(event) => setDraft((current) => ({ ...current, nombre: event.target.value }))} className="w-full min-w-0 max-w-full border-0 bg-transparent p-0 text-2xl font-black text-white outline-none placeholder:text-slate-600 focus-visible:ring-2 focus-visible:ring-caudal-electric sm:text-3xl" placeholder={draft.isNew ? 'Nueva jugada' : 'Nombre de la jugada'} /></label><p className="mt-1 text-xs text-slate-500">Plantilla maestra · participantes por roles</p></div>
-            <div className="flex flex-wrap gap-2"><button type="button" onClick={() => setPreviewItem(draft)} className={`min-h-11 rounded-xl bg-white/[0.07] px-4 text-xs font-black text-white ${buttonFocus}`}>Vista previa</button><button type="button" onClick={returnToGallery} className={`min-h-11 rounded-xl bg-white/[0.07] px-4 text-xs font-black text-white ${buttonFocus}`}>Cancelar</button><button type="button" onClick={saveDraft} disabled={saving} className={`min-h-11 rounded-xl bg-caudal-electric px-5 text-xs font-black text-slate-950 disabled:opacity-50 ${buttonFocus}`}>{saving ? 'Guardando…' : 'Guardar y volver'}</button></div>
+            <div className="flex flex-wrap gap-2"><button type="button" onClick={() => setPreviewItem(draft)} className={`min-h-11 rounded-xl bg-white/[0.07] px-4 text-xs font-black text-white ${buttonFocus}`}>Vista previa</button><button type="button" onClick={cancelDraft} disabled={saving || uploading} className={`min-h-11 rounded-xl bg-white/[0.07] px-4 text-xs font-black text-white ${buttonFocus}`}>Cancelar</button><button type="button" onClick={saveDraft} disabled={saving || uploading} className={`min-h-11 rounded-xl bg-caudal-electric px-5 text-xs font-black text-slate-950 disabled:opacity-50 ${buttonFocus}`}>{saving ? 'Guardando…' : 'Guardar y volver'}</button></div>
           </div>
           {error ? <p role="alert" className="mt-3 rounded-xl bg-red-500/10 p-3 text-sm font-bold text-red-100">{error}</p> : null}
           <div className="mt-4 grid min-w-0 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-[1.15fr_repeat(4,minmax(0,1fr))_0.85fr_auto]">
@@ -362,6 +402,8 @@ export default function SetPieceLaboratory() {
           renderMode="abp"
           onChange={(next) => setDraft((current) => mergeSetPieceLaboratoryEditorChange(current, next))}
         />
+        {videoError && <p className="text-sm text-amber-200">{videoError}</p>}
+        <AbpVideoReferences references={draft.videoReferences || []} onChange={references => setDraft(current => ({ ...current, videoReferences: references }))} clubId={clubId} onPending={id => pendingAssets.current.add(id)} onDiscard={discardPendingAsset} onUploading={setUploading} disabled={!videosReady || saving} />
         {previewItem ? <LaboratoryPreview item={previewItem} onClose={() => setPreviewItem(null)} /> : null}
       </section>
     );
@@ -372,9 +414,9 @@ export default function SetPieceLaboratory() {
       <header className="rounded-3xl border border-white/10 bg-[#071327] p-5 shadow-glow sm:p-7">
         <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
           <div><h2 id="set-piece-laboratory-title" className="text-3xl font-black text-white">Laboratorio ABP</h2><p className="mt-2 text-sm text-slate-400">Acciones a balón parado del club.</p></div>
-          <div className="flex flex-wrap gap-2"><button type="button" onClick={() => setPrintPreviewItems(selectedPrintItems.length ? selectedPrintItems : visibleItems)} disabled={!visibleItems.length && !selectedPrintItems.length} className={`min-h-11 rounded-2xl bg-white/10 px-5 text-sm font-black text-white disabled:opacity-40 ${buttonFocus}`}>Imprimir {selectedPrintItems.length ? `seleccionadas (${selectedPrintItems.length})` : 'visibles'}</button><button type="button" onClick={startNew} className={`min-h-11 rounded-2xl bg-caudal-electric px-5 text-sm font-black text-slate-950 ${buttonFocus}`}>+ Nueva jugada</button></div>
+          <div className="flex flex-wrap gap-2"><button type="button" onClick={() => setPrintPreviewItems(selectedPrintItems.length ? selectedPrintItems : visibleItems)} disabled={!visibleItems.length && !selectedPrintItems.length} className={`min-h-11 rounded-2xl bg-white/10 px-5 text-sm font-black text-white disabled:opacity-40 ${buttonFocus}`}>Imprimir {selectedPrintItems.length ? `seleccionadas (${selectedPrintItems.length})` : 'visibles'}</button><button type="button" onClick={startNew} disabled={loading || saving} className={`min-h-11 rounded-2xl bg-caudal-electric px-5 text-sm font-black text-slate-950 ${buttonFocus}`}>+ Nueva jugada</button></div>
         </div>
-        <div className="mt-5 grid gap-3 xl:grid-cols-[minmax(240px,1fr)_auto_auto_auto]">
+        <div className="mt-5 grid gap-3 xl:grid-cols-[minmax(200px,1fr)_auto_auto_auto_auto]">
           <label className="relative"><span className="sr-only">Buscar jugadas</span><input value={controls.search} onChange={(event) => updateControls({ search: event.target.value })} placeholder="Buscar por nombre, objetivo o consigna" className={darkControlClass} /></label>
           <div className="grid min-h-11 grid-cols-3 overflow-hidden rounded-xl border border-white/10 bg-white/[0.04] p-1" aria-label="Filtrar por fase">
             {[
@@ -385,6 +427,7 @@ export default function SetPieceLaboratory() {
           </div>
           <button type="button" aria-expanded={filtersOpen} onClick={() => setFiltersOpen((value) => !value)} className={`min-h-11 rounded-xl bg-white/10 px-5 text-sm font-black text-white ${buttonFocus}`}>Filtros{activeSecondaryFilterCount ? ` (${activeSecondaryFilterCount})` : ''}</button>
           <label><span className="sr-only">Ordenar jugadas</span><select value={controls.sort} onChange={(event) => updateControls({ sort: event.target.value })} className={controlClass}><option value="updated">Última modificación</option><option value="name">Nombre</option><option value="type">Tipo</option><option value="favorites">Favoritas</option></select></label>
+          <label><span className="sr-only">Filtrar por vídeos</span><select disabled={!videosReady} value={controls.videos || ''} onChange={event => updateControls({ videos: event.target.value })} className={controlClass}><option value="">Todas (vídeos)</option><option value="with">Con vídeos</option><option value="without">Sin vídeos</option></select></label>
         </div>
         {filtersOpen ? (
           <div className="mt-3 rounded-2xl border border-white/10 bg-black/15 p-3">
@@ -396,12 +439,14 @@ export default function SetPieceLaboratory() {
             <label><span className="sr-only">Filtrar por estado</span><select value={controls.status} onChange={(event) => updateControls({ status: event.target.value })} className={controlClass}><option value="">Todos los estados</option>{SET_PIECE_LAB_STATUSES.map((entry) => <option key={entry.id} value={entry.id}>{entry.id === 'ready' ? 'Lista' : entry.label}</option>)}</select></label>
             <label className="flex min-h-11 items-center gap-3 rounded-xl border border-white/10 bg-white/[0.05] px-3 text-sm font-bold text-white"><input type="checkbox" checked={controls.favorites} onChange={(event) => updateControls({ favorites: event.target.checked })} className="h-5 w-5 accent-[#4f8cff]" /> Solo favoritas</label>
             </div>
+            {videosReady && <button type="button" disabled={saving} onClick={cleanupUploads} className="mt-3 rounded-lg bg-white/10 px-3 py-2 text-xs font-bold text-slate-300">Limpiar subidas temporales</button>}
           </div>
         ) : null}
       </header>
 
       {loading ? <p className="rounded-2xl bg-white/[0.04] p-5 text-sm text-slate-400">Cargando Laboratorio ABP…</p> : null}
       {error ? <p role="alert" className="rounded-2xl bg-red-500/10 p-4 text-sm font-bold text-red-100">{error}</p> : null}
+      {videoError && <p className="text-sm text-amber-200">{videoError}</p>}
       {status ? <p role="status" className="rounded-2xl bg-emerald-400/10 p-4 text-sm font-bold text-emerald-100">{status}</p> : null}
 
       {!loading && visibleItems.length ? (
@@ -430,13 +475,13 @@ export default function SetPieceLaboratory() {
                     </>}
                   </div>
                   <p className="mt-3 line-clamp-2 min-h-10 text-xs leading-5 text-slate-400">{meta.objective || item.objetivo || meta.generalInstruction || item.descripcion || 'Sin objetivo definido.'}</p>
-                  <p className="mt-3 text-[10px] font-bold uppercase tracking-[0.12em] text-slate-500">Actualizada {formatDate(item.updated_at || meta.libraryUpdatedAt)}</p>
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2"><p className="text-[10px] font-bold uppercase tracking-[0.12em] text-slate-500">Actualizada {formatDate(item.updated_at || meta.libraryUpdatedAt)}</p>{item.videoReferences?.length > 0 && <button type="button" className="text-xs font-bold text-caudal-electric" onClick={() => setPreviewItem({ ...item, videosOnly: true })}>▶ {item.videoReferences.length} {item.videoReferences.length === 1 ? 'vídeo' : 'vídeos'}</button>}</div>
                   <div className="mt-4 flex items-center gap-2">
                     <button type="button" onClick={() => editItem(item)} className={`min-h-11 flex-1 rounded-xl bg-caudal-electric px-4 text-xs font-black text-slate-950 ${buttonFocus}`}>Abrir</button>
                     <button type="button" onClick={() => setPreviewItem(item)} className={`min-h-11 rounded-xl bg-white/10 px-4 text-xs font-black text-white ${buttonFocus}`}>Vista previa</button>
                     <div className="relative" ref={menuItemId === item.id ? menuRef : undefined}>
                       <button type="button" aria-label={`Más acciones para ${item.nombre}`} aria-haspopup="menu" aria-expanded={menuItemId === item.id} onClick={() => setMenuItemId((current) => current === item.id ? '' : item.id)} className={`flex h-11 w-11 items-center justify-center rounded-xl bg-white/10 text-xl font-black text-white ${buttonFocus}`}>⋯</button>
-                      {menuItemId === item.id ? <div role="menu" aria-label={`Acciones de ${item.nombre}`} className="absolute bottom-12 right-0 z-20 min-w-44 overflow-hidden rounded-xl bg-[#101d31] p-1.5 shadow-2xl ring-1 ring-white/10"><button type="button" role="menuitem" onClick={() => { setMenuItemId(''); setPrintPreviewItems([item]); }} className={`flex min-h-11 w-full items-center rounded-lg px-3 text-left text-xs font-bold text-white hover:bg-white/10 ${buttonFocus}`}>Imprimir</button><button type="button" role="menuitem" onClick={() => { setMenuItemId(''); duplicateItem(item); }} disabled={saving} className={`flex min-h-11 w-full items-center rounded-lg px-3 text-left text-xs font-bold text-white hover:bg-white/10 disabled:opacity-50 ${buttonFocus}`}>Duplicar</button><button type="button" role="menuitem" onClick={() => { setMenuItemId(''); toggleArchived(item); }} className={`flex min-h-11 w-full items-center rounded-lg px-3 text-left text-xs font-bold text-white hover:bg-white/10 ${buttonFocus}`}>{archived ? 'Restaurar' : 'Archivar'}</button><button type="button" role="menuitem" onClick={() => { setMenuItemId(''); deleteItem(item); }} className={`flex min-h-11 w-full items-center rounded-lg px-3 text-left text-xs font-bold text-red-200 hover:bg-red-500/15 ${buttonFocus}`}>Eliminar</button></div> : null}
+                      {menuItemId === item.id ? <div role="menu" aria-label={`Acciones de ${item.nombre}`} className="absolute bottom-12 right-0 z-20 min-w-44 overflow-hidden rounded-xl bg-[#101d31] p-1.5 shadow-2xl ring-1 ring-white/10"><button type="button" role="menuitem" onClick={() => { setMenuItemId(''); setPrintPreviewItems([item]); }} className={`flex min-h-11 w-full items-center rounded-lg px-3 text-left text-xs font-bold text-white hover:bg-white/10 ${buttonFocus}`}>Imprimir / Exportar PDF</button><button type="button" role="menuitem" onClick={() => { setMenuItemId(''); duplicateItem(item); }} disabled={saving} className={`flex min-h-11 w-full items-center rounded-lg px-3 text-left text-xs font-bold text-white hover:bg-white/10 disabled:opacity-50 ${buttonFocus}`}>Duplicar</button><button type="button" role="menuitem" onClick={() => { setMenuItemId(''); toggleArchived(item); }} className={`flex min-h-11 w-full items-center rounded-lg px-3 text-left text-xs font-bold text-white hover:bg-white/10 ${buttonFocus}`}>{archived ? 'Restaurar' : 'Archivar'}</button><button type="button" role="menuitem" onClick={() => { setMenuItemId(''); deleteItem(item); }} className={`flex min-h-11 w-full items-center rounded-lg px-3 text-left text-xs font-bold text-red-200 hover:bg-red-500/15 ${buttonFocus}`}>Eliminar</button></div> : null}
                     </div>
                   </div>
                 </div>
@@ -445,7 +490,7 @@ export default function SetPieceLaboratory() {
           })}
         </div>
       ) : null}
-      {!loading && !visibleItems.length ? <div className="rounded-3xl border border-dashed border-white/10 bg-white/[0.03] p-8 text-center"><p className="text-lg font-black text-white">No hay jugadas que coincidan</p><p className="mt-2 text-sm text-slate-500">Crea la primera jugada o limpia los filtros activos.</p><button type="button" onClick={startNew} className={`mt-5 min-h-11 rounded-xl bg-caudal-electric px-5 text-sm font-black text-slate-950 ${buttonFocus}`}>+ Nueva jugada</button></div> : null}
+      {!loading && !visibleItems.length ? <div className="rounded-3xl border border-dashed border-white/10 bg-white/[0.03] p-8 text-center"><p className="text-lg font-black text-white">No hay jugadas que coincidan</p><p className="mt-2 text-sm text-slate-500">Crea la primera jugada o limpia los filtros activos.</p><button type="button" onClick={startNew} disabled={loading || saving} className={`mt-5 min-h-11 rounded-xl bg-caudal-electric px-5 text-sm font-black text-slate-950 ${buttonFocus}`}>+ Nueva jugada</button></div> : null}
       {previewItem ? <LaboratoryPreview item={previewItem} onClose={() => setPreviewItem(null)} /> : null}
       {printPreviewItems.length ? <LaboratoryPrintPreview items={printPreviewItems} onClose={() => setPrintPreviewItems([])} /> : null}
     </section>

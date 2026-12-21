@@ -27,8 +27,8 @@ export function normalizeAbpVideo(reference) {
   if (reference.source !== 'url') throw new Error('Origen de vídeo inválido.');
   const { originalUrl } = analyzeTrainingTaskMediaUrl(reference.url);
   const url = new URL(originalUrl);
-  if (url.username || url.password || /\/storage\/v1\/object\//i.test(url.pathname) || [...url.searchParams.keys()].some(key => /^(token|access_token|signature|x-amz-signature|x-goog-signature|key)$/i.test(key))) throw new Error('Utiliza un enlace HTTPS estable, sin credenciales ni firmas temporales.');
-  return { ...base, url: originalUrl };
+  if (url.username || url.password || new TextEncoder().encode(url.href).length > 2048 || /\/storage\/v1\/object\//i.test(url.pathname) || [...url.searchParams.keys()].some(key => /^(token|access_token|signature|x-amz-signature|x-goog-signature|key)$/i.test(key))) throw new Error('Utiliza un enlace HTTPS estable, sin credenciales ni firmas temporales (máximo 2048 bytes).');
+  return { ...base, url: url.href };
 }
 
 export function abpVideoLink(reference, baseUrl = globalThis.location?.href) {
@@ -67,8 +67,9 @@ export async function listAbpVideoRefs(client, clubId) {
 export async function saveAbpActionWithVideos(client, clubId, payload, expected, isNew, references) {
   const { data, error } = await client.rpc('abp_save_action_v1', { p_club: clubId, p_action: payload, p_expected: isNew ? null : expected, p_new: isNew, p_refs: references.map(normalizeAbpVideo) });
   if (error) throw error;
-  if (data?.id !== payload.id) throw new Error('No se pudo confirmar la jugada guardada. Comprueba la biblioteca antes de reintentar.');
-  return data;
+  const saved = Array.isArray(data) ? (data.length === 1 ? data[0] : null) : data;
+  if (saved?.id !== payload.id) throw new Error('No se pudo confirmar la jugada guardada. Comprueba la biblioteca antes de reintentar.');
+  return saved;
 }
 
 export async function discardAbpVideo(client, assetId) {
@@ -79,12 +80,24 @@ export async function discardAbpVideo(client, assetId) {
   if (result.error) throw result.error;
 }
 
+export async function cleanupAbpVideoUploads(client, clubId) {
+  const { data: sessionData, error: sessionError } = await client.auth.getSession();
+  if (sessionError || !sessionData.session) throw new Error('La sesión ha caducado.');
+  const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const { data, error } = await client.from('abp_video_assets').select('id').eq('club_id', clubId).eq('author_user_id', sessionData.session.user.id).or(`state.eq.abandoned,and(state.eq.pending,created_at.lt.${cutoff})`);
+  if (error) throw error;
+  for (const asset of data || []) await discardAbpVideo(client, asset.id);
+  return data?.length || 0;
+}
+
 export async function uploadAbpVideo(client, clubId, file, { signal, onProgress = () => {} } = {}) {
   validateAbpVideoFile(file);
   const assetId = crypto.randomUUID();
-  const { data: asset, error } = await client.rpc('abp_reserve_video_v1', { p_club: clubId, p_id: assetId, p_mime: file.type, p_size: file.size });
+  const { data: reserved, error } = await client.rpc('abp_reserve_video_v1', { p_club: clubId, p_id: assetId, p_mime: file.type, p_size: file.size });
   if (error) throw error;
+  const asset = Array.isArray(reserved) ? (reserved.length === 1 ? reserved[0] : null) : reserved;
   try {
+    if (asset?.id !== assetId || !asset.storage_path) throw new Error('No se pudo confirmar la reserva del vídeo.');
     const { data, error: sessionError } = await client.auth.getSession();
     if (sessionError || !data.session) throw new Error('La sesión ha caducado.');
     if (signal?.aborted) throw new Error('Subida cancelada.');
@@ -92,7 +105,7 @@ export async function uploadAbpVideo(client, clubId, file, { signal, onProgress 
       const request = new XMLHttpRequest();
       const cancel = () => request.abort();
       const finish = callback => event => { signal?.removeEventListener('abort', cancel); callback(event); };
-      request.open('POST', `${client.supabaseUrl}/storage/v1/object/${ABP_VIDEO_BUCKET}/${asset.storage_path}`);
+      request.open('POST', `${client.supabaseUrl.replace(/\/$/, '')}/storage/v1/object/${ABP_VIDEO_BUCKET}/${asset.storage_path}`);
       request.setRequestHeader('Authorization', `Bearer ${data.session.access_token}`);
       request.setRequestHeader('apikey', client.supabaseKey);
       request.setRequestHeader('Content-Type', file.type);
