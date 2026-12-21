@@ -43,5 +43,8 @@ assert.match(sql,/state='published'[\s\S]*state='pending'/);
 assert.match(sql,/state = 'abandoned' and a.author_user_id = auth.uid\(\)/);
 assert.match(sql,/as restrictive for select to public/);
 assert.match(sql,/public\.can_edit_club_data\(a\.club_id\)/);
+assert.match(sql,/abp_assets_catalog_guard[\s\S]*?as restrictive for all to authenticated[\s\S]*?public\.security_2a_shared_catalog\(\)/);
+assert.match(sql,/abp_revisions_catalog_guard[\s\S]*?as restrictive for all to authenticated[\s\S]*?public\.security_2a_shared_catalog\(\)/);
+assert.match(sql,/function public\.abp_video_storage_allowed[\s\S]*?public\.security_2a_shared_catalog\(\) is true/);
 assert.match(sql,/revoke all on public\.abp_video_assets, public\.abp_video_revisions from public, anon, authenticated/);
 console.log('ABP vídeo: validaciones, enlaces permanentes, revisión, privacidad simulada y conservación de archivos correctas');

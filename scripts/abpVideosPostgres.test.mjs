@@ -7,13 +7,14 @@ assert.ok(modulePath,'Indica ABP_PGLITE_MODULE con la ruta de dist/index.js de P
 const {PGlite}=await import(pathToFileURL(modulePath).href);
 const pg=new PGlite();
 const club='10000000-0000-4000-8000-000000000001', otherClub='10000000-0000-4000-8000-000000000002';
-const staff='20000000-0000-4000-8000-000000000001', colleague='20000000-0000-4000-8000-000000000002', outsider='20000000-0000-4000-8000-000000000003', player='20000000-0000-4000-8000-000000000004';
+const staff='20000000-0000-4000-8000-000000000001', colleague='20000000-0000-4000-8000-000000000002', outsider='20000000-0000-4000-8000-000000000003', player='20000000-0000-4000-8000-000000000004', unscoped='20000000-0000-4000-8000-000000000005';
 const asset='30000000-0000-4000-8000-000000000001', action='40000000-0000-4000-8000-000000000001', duplicate='40000000-0000-4000-8000-000000000002';
 const objectPath=`${club}/${asset}.mp4`;
 try {
   await pg.exec(`create role anon; create role authenticated; create schema auth; create schema storage;
     create table auth.users(id uuid primary key); create table public.clubs(id uuid primary key);
     create table public.club_memberships(user_id uuid, club_id uuid,role text,is_active boolean);
+    create table public.fixture_cts_scope(user_id uuid primary key);
     create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
     grant usage on schema auth,storage to anon,authenticated;
     create function public.can_edit_club_data(c uuid) returns boolean language sql stable security definer set search_path=pg_catalog as $$ select exists(select 1 from public.club_memberships where user_id=auth.uid() and club_id=c and is_active and role in ('owner','admin','staff')) $$;
@@ -21,12 +22,22 @@ try {
     create table storage.objects(id uuid primary key default gen_random_uuid(),bucket_id text,name text,metadata jsonb); alter table storage.objects enable row level security;
     grant all on storage.objects to anon,authenticated;
     create policy legacy_broad_storage on storage.objects for all to public using(true) with check(true);
-    insert into public.clubs values('${club}'),('${otherClub}'); insert into auth.users values('${staff}'),('${colleague}'),('${outsider}'),('${player}');
-    insert into public.club_memberships values('${staff}','${club}','owner',true),('${colleague}','${club}','staff',true),('${outsider}','${otherClub}','owner',true),('${player}','${club}','player',true);`);
+    create function public.current_membership() returns setof public.club_memberships language sql stable security definer set search_path=pg_catalog as $$ select * from public.club_memberships where user_id=auth.uid() and is_active $$;
+    create function public.has_authorized_staff_scope() returns boolean language sql stable security definer set search_path=pg_catalog as $$ select exists(select 1 from public.current_membership() m join public.fixture_cts_scope s on s.user_id=m.user_id where m.role in ('owner','admin','staff')) $$;
+    insert into public.clubs values('${club}'); insert into auth.users values('${staff}'),('${colleague}'),('${outsider}'),('${player}'),('${unscoped}');
+    insert into public.club_memberships values('${staff}','${club}','owner',true),('${colleague}','${club}','staff',true),('${player}','${club}','player',true),('${unscoped}','${club}','staff',true);
+    insert into public.fixture_cts_scope values('${staff}'),('${colleague}');`);
   await pg.exec(readFileSync(new URL('../supabase_training_library.sql',import.meta.url),'utf8'));
   await pg.exec('grant select,insert,update,delete on public.training_library to authenticated');
+  const catalogHelper=readFileSync(new URL('../supabase_security_hardening_2a_close.sql',import.meta.url),'utf8').match(/create function public\.security_2a_shared_catalog\(\)[\s\S]*?\$fn\$;/)?.[0];
+  assert.ok(catalogHelper,'usar la definición exacta del catálogo compartido 2A');
+  await pg.exec(catalogHelper);
+  await pg.exec(`revoke all on function public.security_2a_shared_catalog() from public,anon,authenticated;
+    grant execute on function public.security_2a_shared_catalog() to authenticated;
+    create policy security_2a_catalog on public.training_library as restrictive for all to authenticated using ((select public.security_2a_shared_catalog())) with check ((select public.security_2a_shared_catalog()));`);
   const migration = readFileSync(new URL('../supabase_abp_videos_MANUAL.sql',import.meta.url),'utf8');
   const rollback = readFileSync(new URL('../supabase_abp_videos_rollback_MANUAL.sql',import.meta.url),'utf8');
+  const originalCatalogPolicy=(await pg.query("select pg_get_expr(polqual,polrelid) as qual,pg_get_expr(polwithcheck,polrelid) as check_expr from pg_policy where polrelid='public.training_library'::regclass and polname='security_2a_catalog'")).rows[0];
   await pg.exec(migration);
   const asUser=async(user,role='authenticated')=>{await pg.exec(`reset role; set request.jwt.claim.sub='${user}'; set role ${role}`);};
   const query=async(sql,params=[]) => (await pg.query(sql,params)).rows;
@@ -34,6 +45,7 @@ try {
   assert.equal((await query("select to_regclass('public.abp_video_assets') as assets"))[0].assets,null,'reversión limpia del contrato vacío');
   assert.equal((await query("select count(*)::int as n from storage.buckets where id='abp-private-videos'"))[0].n,0,'reversión del bucket vacío');
   await pg.exec(migration);
+  assert.deepEqual((await query("select pg_get_expr(polqual,polrelid) as qual,pg_get_expr(polwithcheck,polrelid) as check_expr from pg_policy where polrelid='public.training_library'::regclass and polname='security_2a_catalog'"))[0],originalCatalogPolicy,'la política de la biblioteca se conserva íntegra');
   await pg.exec("insert into storage.buckets values ('existing-bucket','existing-bucket',false,1000,array['image/png']); insert into storage.objects(bucket_id,name,metadata) values ('existing-bucket','existing.png','{}')");
   await asUser(staff);
   const canceledAsset=crypto.randomUUID();
@@ -58,6 +70,8 @@ try {
   assert.equal((await query('select count(*)::int as n from public.training_library where id=$1',[duplicate]))[0].n,0,'rollback de la ficha si falla la referencia');
   await asUser(colleague);
   assert.equal((await query('select count(*)::int as n from storage.objects where name=$1',[objectPath]))[0].n,1);
+  const colleaguePending=crypto.randomUUID();
+  const pendingPath=(await query('select (public.abp_reserve_video_v1($1,$2,$3,$4)).storage_path as path',[club,colleaguePending,'video/mp4',123]))[0].path;
   await save({...payload,id:duplicate,nombre:'Duplicada'},club,null,true,[{...ref,id:crypto.randomUUID(),title:'Copia independiente'}]);
   const updated=await save({...payload,nombre:'Editada'},club,saved.revision,false,[]);
   assert.equal(updated.nombre,'Editada');
@@ -66,13 +80,36 @@ try {
   assert.equal((await query('select count(*)::int as n from storage.objects where name=$1',[objectPath]))[0].n,1);
   await query('delete from storage.objects where name=$1',[objectPath]);
   assert.equal((await query('select count(*)::int as n from storage.objects where name=$1',[objectPath]))[0].n,1,'la política restrictiva impide borrar archivos publicados pese a otra política permisiva');
-  for(const user of [outsider,player]){
+  for(const user of [outsider,player,unscoped]){
     await asUser(user);
+    if(user===unscoped){
+      assert.equal((await query('select public.can_edit_club_data($1) as club,public.security_2a_shared_catalog() as catalog',[club]))[0].club,true);
+      assert.equal((await query('select public.security_2a_shared_catalog() as allowed'))[0].allowed,false);
+      assert.equal((await query('select count(*)::int as n from public.training_library'))[0].n,0);
+    }
     assert.equal((await query('select count(*)::int as n from public.abp_video_assets'))[0].n,0);
     assert.equal((await query('select count(*)::int as n from public.abp_video_revisions'))[0].n,0);
     assert.equal((await query('select count(*)::int as n from storage.objects where name=$1',[objectPath]))[0].n,0);
+    assert.equal((await query('select public.abp_video_storage_allowed($1,\'read\') as allowed',[objectPath]))[0].allowed,false);
+    assert.equal((await query('select * from public.abp_list_video_refs_v1($1)',[club])).length,0);
+    await assert.rejects(query('select public.abp_reserve_video_v1($1,$2,$3,$4)',[club,crypto.randomUUID(),'video/mp4',123]),/Acceso denegado/);
+    await assert.rejects(query('select public.abp_abandon_video_v1($1)',[asset]),/Acceso denegado/);
     await assert.rejects(save({...payload,id:crypto.randomUUID()},club,null,true,[ref]),/Acceso denegado/);
   }
+  await pg.exec(`reset role; delete from public.fixture_cts_scope where user_id='${colleague}'`);
+  await asUser(colleague);
+  assert.equal((await query('select public.can_edit_club_data($1) as allowed',[club]))[0].allowed,true);
+  assert.equal((await query('select count(*)::int as n from public.abp_video_assets where id=$1',[asset]))[0].n,0,'enlace histórico por ID denegado tras perder CTS');
+  assert.equal((await query('select count(*)::int as n from public.abp_video_revisions where action_id=$1',[action]))[0].n,0,'histórico de acción eliminada denegado');
+  assert.equal((await query('select public.abp_video_storage_allowed($1,\'read\') as allowed',[objectPath]))[0].allowed,false);
+  assert.equal((await query('select public.abp_video_storage_allowed($1,\'upload\') as allowed',[pendingPath]))[0].allowed,false);
+  await assert.rejects(query('insert into storage.objects(bucket_id,name,metadata) values($1,$2,$3)',['abp-private-videos',pendingPath,{mimetype:'video/mp4',size:123}]),/row-level security/);
+  await assert.rejects(query('select public.abp_abandon_video_v1($1)',[colleaguePending]),/Acceso denegado/);
+  await assert.rejects(query('insert into public.abp_video_revisions(club_id,action_id,action_revision,references_json) values($1,$2,$3,$4)',[club,duplicate,updated.revision,JSON.stringify([ref])]),/Acceso denegado|row-level security/);
+  await pg.exec(`reset role; insert into public.fixture_cts_scope values('${colleague}')`);
+  await asUser(colleague);
+  assert.equal((await query('select count(*)::int as n from public.abp_video_assets where id=$1',[asset]))[0].n,1,'recupera acceso al recuperar CTS autorizado');
+  assert.equal((await query('select count(*)::int as n from public.abp_video_revisions where action_id=$1',[action]))[0].n,2);
   await asUser('','anon');
   assert.equal((await query('select count(*)::int as n from storage.objects where name=$1',[objectPath]))[0].n,0);
   assert.equal((await query("select count(*)::int as n from storage.objects where bucket_id='existing-bucket'"))[0].n,1,'las políticas ABP conservan el acceso previamente permitido a otros buckets');
@@ -80,7 +117,13 @@ try {
   await pg.exec('reset role');
   await pg.exec(readFileSync(new URL('../supabase_abp_videos_privacy_test_LOCAL.sql',import.meta.url),'utf8'));
   await pg.exec(readFileSync(new URL('../supabase_abp_videos_verify_READONLY.sql',import.meta.url),'utf8'));
+  await pg.exec(`insert into public.clubs values('${otherClub}'); insert into public.club_memberships values('${outsider}','${otherClub}','owner',true); insert into public.fixture_cts_scope values('${outsider}')`);
+  await asUser(staff);
+  assert.equal((await query('select public.security_2a_shared_catalog() as allowed'))[0].allowed,false,'perímetro catálogo cerrado en multiclub');
+  assert.equal((await query('select count(*)::int as n from public.abp_video_assets'))[0].n,0);
+  assert.equal((await query('select public.abp_video_storage_allowed($1,\'read\') as allowed',[objectPath]))[0].allowed,false);
+  await pg.exec('reset role');
   await assert.rejects(pg.exec(rollback),/Reversión física detenida/);
   await pg.exec('rollback');
-  console.log('ABP PostgreSQL local: migración, revisión atómica, duplicación, históricos, RLS de clubs, rol PLAYER, anon, limpieza y reversión segura OK');
+  console.log('ABP PostgreSQL local: catálogo 2A exacto, STAFF sin CTS, revocación y recuperación, multiclub, históricos, Storage, RLS y reversión segura OK');
 } finally { await pg.close(); }
