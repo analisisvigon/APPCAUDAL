@@ -29,7 +29,7 @@ function Bars({ title, view, metric, onSelect, ranking = false }) {
     {ranking && rows.length > 10 && <button className={control} onClick={() => setExpanded(value => !value)}>{expanded ? 'Mostrar 10' : `Mostrar ${rows.length}`}</button>}
   </div>;
 }
-export default function MicrocycleMethodology({ stats, client, ctsId, assignments, catalog, canClassify, correctionsSupported, onClassified }) {
+export default function MicrocycleMethodology({ stats, client, ctsId, assignments, catalog, canClassify, correctionsSupported, onClassified, scope = 'microcycle', onScopeChange, onOpenClassification, periodTypes, periodObjectives, periodPhases }) {
   const model = useMemo(() => buildMicrocycleMethodology(stats, assignments.rows), [stats, assignments.rows]);
   const [selected, setSelected] = useState('');
   const [metric, setMetric] = useState('minutes');
@@ -40,17 +40,18 @@ export default function MicrocycleMethodology({ stats, client, ctsId, assignment
   const detailRef = useRef(null);
   useEffect(() => { if (detail) detailRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }, [detail]);
   const profile = model.profiles.find(row => row.key === selected) || model.profiles.filter(row => row.key !== 'none').at(-1) || model.profiles.at(-1);
-  if (!profile) return null;
+  const period = scope === 'period' || !profile;
   const matrix = methodologyMatrix(model, matrixView, matrixMetric);
   const maximum = Math.max(1, ...matrix.rows.flatMap(row => row.values.map(value => value || 0)));
   const detailProfile = detail && model.profiles.find(row => row.key === detail.cycle);
   const detailRow = detailProfile?.views[detail.view].rows.find(row => row.key === detail.key);
   const show = (view, key, cycle = profile.key) => setDetail({ view, key, cycle });
   const objectiveDetail = detail && ['objectives', 'families'].includes(detail.view);
-  const bars = (view, rank = false) => <Bars title={viewName(view)} view={profile.views[view]} metric={rank ? rankMetric : metric} ranking={rank} onSelect={key => show(view, key)} />;
+  const bars = (view, rank = false) => profile && <Bars title={viewName(view)} view={profile.views[view]} metric={rank ? rankMetric : metric} ranking={rank} onSelect={key => show(view, key)} />;
   return <section className={panel} aria-label="Análisis metodológico por microciclo">
     <details open className="space-y-3"><summary className="cursor-pointer text-lg font-black">Perfil metodológico por microciclo</summary>
-      <label className="flex flex-wrap items-center gap-2 text-sm">Microciclo<select className={control} value={profile.key} onChange={event => { setSelected(event.target.value); setDetail(null); }}>{model.profiles.map(row => <option key={row.key} value={row.key}>{row.label}</option>)}</select></label>
+      {onScopeChange && <div className="flex flex-wrap items-center gap-2 text-sm"><label>Alcance de los gráficos <select className={control} value={period ? 'period' : 'microcycle'} onChange={event => { onScopeChange(event.target.value); setDetail(null); }}><option value="microcycle" disabled={!profile}>Microciclo seleccionado</option><option value="period">Periodo filtrado</option></select></label><button type="button" className={control} onClick={onOpenClassification}>Ver y corregir actividades</button></div>}
+      {profile ? <><label className="flex flex-wrap items-center gap-2 text-sm">Microciclo<select className={control} value={profile.key} onChange={event => { setSelected(event.target.value); setDetail(null); }}>{model.profiles.map(row => <option key={row.key} value={row.key}>{row.label}</option>)}</select></label>
       <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4 text-sm">{[
         ['Intervalo', `${profile.from} – ${profile.to}`], ['Sesiones realizadas', profile.sessions], ['Actividades realizadas', profile.count], ['Volumen total', `${fmt(profile.minutes)} min`],
         ['Tipología predominante', profile.views.types.rows[0]?.label], ['Fase predominante', profile.views.phases.rows[0]?.label], ['Momento predominante', profile.views.moments.rows[0]?.label], ['Objetivos más trabajados', profile.views.objectives.rows.slice(0,3).map(row => row.label).join(' · ')],
@@ -58,11 +59,11 @@ export default function MicrocycleMethodology({ stats, client, ctsId, assignment
       <p className="text-xs text-slate-400">Predominio por número de actividades. Volumen real de franjas, sin duplicar actividades simultáneas.</p>
       {assignments.loading && <p className="text-xs text-slate-400">Cargando objetivos…</p>}
       {assignments.error && <p role="alert" className="text-xs text-red-200">{assignments.error}</p>}
-      {profile.status && <p className="text-xs text-slate-400">Objetivos: {profile.status.classified} clasificadas · {profile.status.pending} pendientes · {profile.status.omitted} omitidas</p>}
+      {profile.status && <p className="text-xs text-slate-400">Objetivos: {profile.status.classified} clasificadas · {profile.status.pending} pendientes · {profile.status.omitted} omitidas</p>}</> : <p className="text-sm text-slate-400">No hay microciclos con sesiones realizadas en el periodo.</p>}
     </details>
-    <details className="mt-4 border-t border-white/10 pt-3"><summary className="cursor-pointer font-bold">Tipologías</summary><div className="mt-3 space-y-3"><MetricSelect value={metric} onChange={setMetric} />{bars('types')}</div></details>
-    <details className="mt-4 border-t border-white/10 pt-3"><summary className="cursor-pointer font-bold">Fases y momentos</summary><div className="mt-3 space-y-4"><MetricSelect value={metric} onChange={setMetric} />{bars('phases')}{bars('moments')}</div></details>
-    <details className="mt-4 border-t border-white/10 pt-3"><summary className="cursor-pointer font-bold">Objetivos y familias</summary><div className="mt-3 space-y-4"><MetricSelect value={rankMetric} onChange={setRankMetric} rankings /><p className="text-xs text-slate-400">Una actividad puede contribuir a varios objetivos. Los porcentajes pueden superar el 100 %; los minutos son asociados, no volumen exclusivo.</p>{bars('objectives', true)}{bars('families', true)}</div></details>
+    <details className="mt-4 border-t border-white/10 pt-3"><summary className="cursor-pointer font-bold">Tipologías</summary>{period && periodTypes ? periodTypes : <div className="mt-3 space-y-3"><MetricSelect value={metric} onChange={setMetric} />{bars('types')}</div>}</details>
+    <details className="mt-4 border-t border-white/10 pt-3"><summary className="cursor-pointer font-bold">Fases y momentos</summary>{period && periodPhases ? periodPhases : <div className="mt-3 space-y-4"><MetricSelect value={metric} onChange={setMetric} />{bars('phases')}{bars('moments')}</div>}</details>
+    <details className="mt-4 border-t border-white/10 pt-3"><summary className="cursor-pointer font-bold">Objetivos y familias</summary>{period && periodObjectives ? periodObjectives : <div className="mt-3 space-y-4"><MetricSelect value={rankMetric} onChange={setRankMetric} rankings /><p className="text-xs text-slate-400">Una actividad puede contribuir a varios objetivos. Los porcentajes pueden superar el 100 %; los minutos son asociados, no volumen exclusivo.</p>{bars('objectives', true)}{bars('families', true)}</div>}</details>
     <details className="mt-4 border-t border-white/10 pt-3"><summary className="cursor-pointer font-bold">Comparativa entre microciclos</summary>
       <div className="mt-3 flex flex-wrap gap-2"><select aria-label="Contenido de comparación" className={control} value={matrixView} onChange={event => setMatrixView(event.target.value)}>{METHODOLOGY_VIEWS.map(([key,label]) => <option key={key} value={key}>{label}</option>)}</select><MetricSelect value={matrixMetric} onChange={setMatrixMetric} /></div>
       <p className="mt-2 text-xs text-slate-400">0 = contenido no trabajado con datos válidos · — = sin datos válidos. * = minutos parciales. Media sobre microciclos con valor conocido. Porcentajes por frecuencia de actividades.</p>

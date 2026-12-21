@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createServer } from 'vite';
@@ -16,5 +17,30 @@ try {
   assert.match(html,/<option value="2" selected="">MC 2<\/option>/);
   for(const label of ['Perfil metodológico','Juegos posicionales','Mantenimientos','Tipologías','Fases y momentos','Objetivos y familias','Comparativa entre microciclos','0 clasificadas']) assert.ok(html.includes(label),label);
   assert.doesNotMatch(html,/NaN|undefined/);
+  const sections = ['Perfil metodológico por microciclo', 'Tipologías', 'Fases y momentos', 'Objetivos y familias', 'Comparativa entre microciclos'];
+  const assertSingle = markup => {
+    assert.equal((markup.match(/aria-label="Análisis metodológico por microciclo"/g) || []).length, 1);
+    for (const section of sections) assert.equal((markup.match(new RegExp('<summary[^>]*>' + section + '</summary>', 'g')) || []).length, 1, section);
+  };
+  assertSingle(html);
+  const periodSlots = { periodTypes: React.createElement('span', null, 'Resumen tipos periodo'), periodPhases: React.createElement('span', null, 'Resumen fases periodo'), periodObjectives: React.createElement('span', null, 'Resumen objetivos periodo') };
+  const render = (snapshot, scope, rows = assignments) => renderToStaticMarkup(React.createElement(Component, {stats:snapshot, assignments:rows, catalog:{}, ctsId:'cts', scope, ...periodSlots}));
+  const period = render(stats, 'period');
+  assertSingle(period);
+  for (const label of ['Resumen tipos periodo', 'Resumen fases periodo', 'Resumen objetivos periodo']) {
+    assert.equal(period.split(label).length - 1, 1);
+    assert.doesNotMatch(render(stats, 'microcycle'), new RegExp(label));
+  }
+  const filtered = aggregateGroupTraining({sessions,slots:[],items:[],realizations:sessions.map(s=>({session_id:s.id}))},'cts',{mc:'1'});
+  assertSingle(render(filtered, 'microcycle'));
+  const empty = aggregateGroupTraining({sessions,slots,items,realizations:[]},'cts');
+  assertSingle(render(empty, 'microcycle'));
+  const corrected = aggregateGroupTraining({sessions,slots,items:items.map(item => item.id === 'a1' ? { ...item, classificationCorrection:{correction:{task_type:'attack_defense',game_phase:'defensive',game_moment:'high_block'}} } : item),realizations:sessions.map(s=>({session_id:s.id}))},'cts');
+  assertSingle(render(corrected, 'microcycle'));
+  assert.match(render(corrected, 'microcycle'), /Ataque-defensa/);
+  assertSingle(render(stats, 'microcycle', {rows:new Map(assignments.rows).set('a0',{effective_selection:[],correction:[]})}));
+  const parent = readFileSync(new URL('./GroupTrainingAnalysis.jsx', import.meta.url), 'utf8');
+  assert.equal((parent.match(/<MicrocycleMethodology\b/g) || []).length, 1);
+  assert.match(parent, /<MicrocycleMethodology[\s\S]*?periodTypes=\{<TaskTypesPanel[\s\S]*?periodObjectives=\{<TrainingObjectivesAnalysis[\s\S]*?periodPhases=\{/);
 } finally {await server.close();}
 console.log('Perfil metodológico: render y selección inicial correctos');

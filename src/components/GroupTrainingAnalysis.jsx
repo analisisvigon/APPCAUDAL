@@ -245,10 +245,11 @@ export default function GroupTrainingAnalysis({
   const [filters, setFilters] = useState({ from: '', to: '', mc: '' });
   const [reload, setReload] = useState(0);
   const [classifying, setClassifying] = useState(false);
+  const [methodologyScope, setMethodologyScope] = useState('microcycle');
   const [classifyingObjectives, setClassifyingObjectives] = useState(false);
   const [classificationFocus, setClassificationFocus] = useState(null);
   const objectiveCatalog = useObjectiveCatalog(client, context.id);
-  useEffect(() => { setClassificationFocus(null); setClassifying(false); setClassifyingObjectives(false); }, [context.id]);
+  useEffect(() => { setClassificationFocus(null); setClassifying(false); setClassifyingObjectives(false); setMethodologyScope('microcycle'); }, [context.id]);
   useEffect(() => {
     let cancelled = false;
     setState({ status: 'loading' });
@@ -280,9 +281,16 @@ export default function GroupTrainingAnalysis({
     },
   }) : current);
   const showUnclassified = () => {
+    setMethodologyScope('period');
     setClassifying(true);
-    document.getElementById('unclassified-activities')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const existing = document.getElementById('unclassified-activities');
+    if (existing) { const details = existing.closest('details'); if (details) details.open = true; existing.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
   };
+  useEffect(() => {
+    if (!classifying || methodologyScope !== 'period') return;
+    const panel = document.getElementById('unclassified-activities');
+    if (panel) { const details = panel.closest('details'); if (details) details.open = true; panel.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+  }, [classifying, methodologyScope]);
   const openActivityClassification = itemId => {
     setClassificationFocus({ ctsId: context.id, itemId });
     setClassifyingObjectives(true);
@@ -366,16 +374,16 @@ export default function GroupTrainingAnalysis({
 
       <MicrocycleMethodology key={context.id} stats={stats} client={client} ctsId={context.id}
         assignments={objectiveAssignments} catalog={objectiveCatalog} canClassify={state.data.canClassify}
-        correctionsSupported={state.data.classificationCorrectionsSupported} onClassified={onSaved} />
-
-      <TaskTypesPanel rows={stats.types} total={stats.activityCount} quality={stats.quality}
+        correctionsSupported={state.data.classificationCorrectionsSupported} onClassified={onSaved}
+        scope={methodologyScope} onScopeChange={setMethodologyScope}
+        onOpenClassification={showUnclassified}
+        periodTypes={<TaskTypesPanel rows={stats.types} total={stats.activityCount} quality={stats.quality}
         activities={stats.activities}
         correctionsSupported={state.data.classificationCorrectionsSupported} client={client} ctsId={context.id}
         canWrite={state.data.canClassify} permissionError={state.data.classificationPermissionError} onSaved={onSaved}
         classifying={classifying} onToggleClassification={() => setClassifying(value => !value)}
-        onShowUnclassified={showUnclassified} />
-
-      <TrainingObjectivesAnalysis key={context.id} className={panel} catalog={objectiveCatalog}
+        onShowUnclassified={showUnclassified} />}
+        periodObjectives={<TrainingObjectivesAnalysis key={context.id} className={panel} catalog={objectiveCatalog}
         activities={stats.activities} assignments={objectiveAssignments} onOpenActivity={openActivityClassification}
         classificationOpen={classifyingObjectives} onToggleClassification={() => {
           setClassificationFocus(null); setClassifyingObjectives(value => !value);
@@ -385,16 +393,15 @@ export default function GroupTrainingAnalysis({
           focus={classificationFocus?.ctsId === context.id ? classificationFocus : null}
           onClearFocus={() => setClassificationFocus(null)}
           onClose={() => { setClassificationFocus(null); setClassifyingObjectives(false); }} />}
-      </TrainingObjectivesAnalysis>
-
-      <div className="grid gap-4 lg:grid-cols-2">
+      </TrainingObjectivesAnalysis>}
+        periodPhases={<div className="grid gap-4 lg:grid-cols-2">
         <DistributionDonut title="Fases del juego" rows={stats.phases} total={stats.phaseActivityCount}
           colorFor={row => phaseColors[row.key] || phaseColors.none}
           emptyMessage="No hay actividades con una fase válida en estos filtros." />
         <DistributionDonut title="Momentos del juego" rows={stats.moments} total={stats.momentActivityCount}
           colorFor={row => momentColors[row.key.split(':').at(-1)] || momentColors.none}
           emptyMessage="No hay actividades con fase y momento válidos en estos filtros." />
-      </div>
+      </div>} />
 
       <QualityPanel quality={stats.quality} activityCount={stats.activityCount}
         classificationPermissionError={state.data.classificationPermissionError} onShowUnclassified={showUnclassified} />
