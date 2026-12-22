@@ -941,14 +941,14 @@ function TeamPlannedSessionsSection({ client, membership, userId, onDirtyChange,
       requestAnimationFrame(() => document.querySelector('[aria-label="Ficha de sesión"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
     });
   }, [openSessionRequest?.id, openSessionRequest?.contextId, openSessionRequest?.create, contextsLoading, contexts, contextId]);
-  const startNew = async () => {
+  const startNew = async (requestedDate = '') => {
     if (!canWriteContext || busy || operationRef.current || boardDefaultsLoading ||
         (BOARD_V11_ENABLED && boardDefaultsContextId !== contextId) || !requestDiscard()) return;
     operationRef.current = true; setBusy(true); setError('');
     try {
       const latestDefaults = BOARD_V11_ENABLED ? await loadPlannedBoardDefaultsV11(client, contextId) : null;
       setBoardDefaults(latestDefaults);
-      setEditor(createEmptyPlannedEditor()); setBaseline(null);
+      setEditor({ ...createEmptyPlannedEditor(), ...(typeof requestedDate === 'string' && requestedDate ? { session_date: requestedDate } : {}) }); setBaseline(null);
       setRoster([]); setCandidates([]); setSelectedMembershipIds([]); setInitialSelectedMembershipIds([]);
       setGuests([]); setGuestsBaseline([]);
       setAvailability({}); setAvailabilityBaseline({}); setPlayersError('');
@@ -973,12 +973,12 @@ function TeamPlannedSessionsSection({ client, membership, userId, onDirtyChange,
   useEffect(() => {
     if (!openSessionRequest?.create || !openSessionRequest.contextId || contextsLoading) return;
     const target = openSessionRequest.contextId;
-    const key = `${target}:new`;
+    const key = `${target}:new:${openSessionRequest.date || ''}`;
     if (openedCalendarRequestRef.current === key || !contexts.some((row) => row.id === target)) return;
     if (contextId !== target) { changeContext(target); return; }
     if (!canWriteContext || busy || boardDefaultsLoading || (BOARD_V11_ENABLED && boardDefaultsContextId !== target)) return;
     openedCalendarRequestRef.current = key;
-    void startNew();
+    void startNew(openSessionRequest.date);
   }, [openSessionRequest, contextId, contexts, contextsLoading, canWriteContext, busy, boardDefaultsLoading, boardDefaultsContextId]);
   const updateEditor = (update) => {
     setValidationIssues([]);

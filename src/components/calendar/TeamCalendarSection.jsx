@@ -286,7 +286,7 @@ export function CalendarWeekView({ days, grouped, events, selectedDay, onSelectD
 
 export default function TeamCalendarSection({ client, clubId, membership, preferredContextId,
   matches, teams, competitions = [], onRefreshMatches, onOpenSession, onOpenMatch, onOpenPerformance,
-  onOpenMicrocycle, onDirtyChange, onContextChange, mode = 'calendar', initialMicrocycleRequest = null }) {
+  onOpenMicrocycle, onDirtyChange, onContextChange, mode = 'calendar', initialMicrocycleRequest = null, fixedContextId, readOnly = false }) {
   const [month, setMonth] = useState(() => { const now = new Date(); return new Date(now.getFullYear(), now.getMonth(), 1); });
   const [weekAnchor, setWeekAnchor] = useState(() => initialMicrocycleRequest?.date || calendarLocalDateKey());
   const [selectedWeekDay, setSelectedWeekDay] = useState(() => initialMicrocycleRequest?.date || '');
@@ -354,7 +354,7 @@ export default function TeamCalendarSection({ client, clubId, membership, prefer
   physicalScopeRef.current = physicalScopeKey;
   const currentPlan = plan?.club_team_season_id === contextId && plan?.week_starts_on === monday ? plan : null;
   const planReady = loadedPlanKey === `${contextId}:${monday}:${planLoadVersion}`;
-  const canWritePlan = verifiedWriteContextId === contextId && Boolean(contextId) &&
+  const canWritePlan = !readOnly && verifiedWriteContextId === contextId && Boolean(contextId) &&
     selectedContext?.status === 'open' && validWeek &&
     (mode !== 'microcycles' || Boolean(currentMicrocycle || legacyWeekSelected));
   useEffect(() => {
@@ -395,7 +395,8 @@ export default function TeamCalendarSection({ client, clubId, membership, prefer
   useEffect(() => {
     let cancelled = false;
     setContextsLoading(true); setContextsError(''); setContexts([]); setContextId(''); setSessions([]);
-    loadPlannedContexts(client, clubId).then((rows) => {
+    loadPlannedContexts(client, clubId).then((all) => {
+      const rows = fixedContextId ? all.filter(row => row.id === fixedContextId) : all;
       if (cancelled) return;
       setContexts(rows);
       const nextId = chooseCalendarContext(rows, preferredContextId);
@@ -411,7 +412,7 @@ export default function TeamCalendarSection({ client, clubId, membership, prefer
       if (!cancelled) setContextsError('No se pudieron verificar los equipos y temporadas autorizados.');
     }).finally(() => { if (!cancelled) setContextsLoading(false); });
     return () => { cancelled = true; };
-  }, [client, clubId, preferredContextId, mode]);
+  }, [client, clubId, preferredContextId, mode, fixedContextId]);
   const refresh = useCallback(async (signal) => {
     const request = ++sessionLoadSeq.current;
     setLoading(true); setError('');
@@ -590,7 +591,7 @@ export default function TeamCalendarSection({ client, clubId, membership, prefer
     setPlanLoadVersion((current) => current + 1);
   };
   const openCopy = () => {
-    if (!contextId || !discardPreview()) return;
+    if (readOnly || fixedContextId || !contextId || !discardPreview()) return;
     setCopyOpen(true);
   };
   const openCopiedDestination = (nextContextId, nextMonday) => {
@@ -824,7 +825,7 @@ export default function TeamCalendarSection({ client, clubId, membership, prefer
         recoveryError={recoveryLoadedKey === physicalScopeKey ? recoveryError : ''}
         onCopyPlan={openCopy} onOpenPerformance={() => {
           if (discardPreview()) onOpenPerformance?.();
-        }} copyAvailable={Boolean(contextId && contexts.length && !planSaving)} />}
+        }} copyAvailable={Boolean(!fixedContextId && !readOnly && contextId && contexts.length && !planSaving)} />}
       {!loading && !error && !matchError && view !== 'week' && !events.length ? <p className="mt-5 rounded-xl border border-white/10 bg-white/[0.03] p-4 text-sm text-slate-400">No hay eventos para los filtros seleccionados.</p> : null}
       {!loading && !error && view === 'month' && events.length > 0 && !days.some((key) => grouped.has(key)) ? <p className="mt-4 text-sm text-slate-400">No hay eventos en este mes.</p> : null}
     </section>

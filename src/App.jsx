@@ -23,6 +23,7 @@ import LibrarySection from './components/library/LibrarySection';
 import TrainingTasksSection from './components/training/TrainingTasksSection';
 import PlannedSessionsSection from './components/training/PlannedSessionsSection';
 import TeamCalendarSection from './components/calendar/TeamCalendarSection';
+import TeamAgendaSection from './components/calendar/TeamAgendaSection';
 import AppSidebar from './components/navigation/AppSidebar';
 import { LOCAL_VIDEO_LAB_ENABLED } from './components/navigation/appNavigation.js';
 import SeasonMemoryPanel from './seasonMemory/SeasonMemoryPanel';
@@ -24701,7 +24702,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
     return errors;
   };
 
-  const openMatchForm = (match = null, section = 'PRE', requestedContextId = '') => {
+  const openMatchForm = (match = null, section = 'PRE', requestedContextId = '', requestedDate = '') => {
     matchCreationIdRef.current = null;
     setMatchSubmitError('');
     setMatchSubmitSuccess('');
@@ -24717,6 +24718,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
         ...emptyMatchForm,
         ...createNewMatchFormationState(ownDefaultFormation),
         stadium: ownClubStadium || '',
+        ...(requestedDate ? { date: requestedDate } : {}),
       });
     }
     setMatchFormSection(section);
@@ -33079,7 +33081,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
             canWrite={rosterAccess.canWrite === true} onDirtyChange={setTrainingTasksDirty} />
         ) : null}
         {activeTab === 'Calendario' ? (
-          <TeamCalendarSection mode="calendar" client={supabase} clubId={identity?.membership?.club_id || ''}
+          <TeamAgendaSection client={supabase} clubId={identity?.membership?.club_id || ''} crest={clubCrest}
             membership={identity?.membership} preferredContextId={selectedCtsId}
             onContextChange={setCalendarCtsId}
             matches={matches} teams={teams} competitions={competitions} onRefreshMatches={loadPartidos}
@@ -33089,8 +33091,10 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
             }}
             onOpenMatch={(match) => {
               setActiveTab('Partidos');
-              openMatchPage(match, 'PRE');
-            }} onOpenPerformance={() => goToTab('Rendimiento')}
+              openMatchPage(match, getMatchStatus(match) === 'played' ? 'POST' : 'PRE');
+            }}
+            onCreateSession={(target) => goToTab('Sesiones', () => setCalendarSessionTarget(target))}
+            onCreateMatch={({ contextId, date }) => goToTab('Partidos', () => openMatchForm(null, 'PRE', contextId, date))}
             onOpenMicrocycle={(request) => { setMicrocycleRequest(request); setActiveTab('Microciclos'); }} />
         ) : null}
         {activeTab === 'Microciclos' ? (
@@ -37565,11 +37569,11 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
 // globales aunque el usuario no abra esas pestañas.
 const CTS_NAV_TABS = [
   'Inicio', 'Plantilla', 'Perfiles', 'Equipos', 'Partidos',
-  'Tareas', 'Sesiones', 'Rendimiento', 'Fisio', 'Multas',
+  'Tareas', 'Sesiones', 'Calendario', 'Microciclos', 'Rendimiento', 'Fisio', 'Multas',
   'Registro Delegado', 'Análisis Grupal', 'Mi historial',
   ...(LOCAL_VIDEO_LAB_ENABLED ? ['Videoanálisis'] : []),
 ];
-const CTS_READ_TABS = new Set(['Inicio', 'Plantilla', 'Partidos', 'Tareas', 'Sesiones',
+const CTS_READ_TABS = new Set(['Inicio', 'Plantilla', 'Partidos', 'Tareas', 'Sesiones', 'Calendario', 'Microciclos',
   ...(LOCAL_VIDEO_LAB_ENABLED ? ['Videoanálisis'] : [])]);
 
 function CtsPlayerForm({ player, busy, error, onCancel, onSave }) {
@@ -37607,9 +37611,9 @@ function CtsPlayerForm({ player, busy, error, onCancel, onSave }) {
   </form>;
 }
 
-function CtsMatchForm({ match, busy, error, onCancel, onSave }) {
+function CtsMatchForm({ match, requestedDate = '', busy, error, onCancel, onSave }) {
   const [draft, setDraft] = useState({
-    date: match?.date || '', time: match?.time || '', opponent: match?.opponent || '',
+    date: match?.date || requestedDate, time: match?.time || '', opponent: match?.opponent || '',
     isHome: match?.is_home ?? true, type: match?.type || 'Liga',
     round: match?.round || '', stadium: match?.stadium || '',
   });
@@ -37652,6 +37656,9 @@ function CtsWorkspace({ controlledSession, identity, selectedCtsId, availableCon
   const [trainingTasksDirty, setTrainingTasksDirty] = useState(false);
   const [plannedSessionsDirty, setPlannedSessionsDirty] = useState(false);
   const [homeSessionRequest, setHomeSessionRequest] = useState(null);
+  const [agendaMicrocycleRequest, setAgendaMicrocycleRequest] = useState(null);
+  const [agendaMicrocyclesDirty, setAgendaMicrocyclesDirty] = useState(false);
+  const [agendaMatchTarget, setAgendaMatchTarget] = useState('');
   const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
   const [revision, setRevision] = useState(0);
   const [snapshot, setSnapshot] = useState({ status: 'loading', context: null, players: [], matches: [], canWrite: false });
@@ -37701,18 +37708,29 @@ function CtsWorkspace({ controlledSession, identity, selectedCtsId, availableCon
   const nextMatch = context?.seasonStatus === 'open' && [...homeMatches].sort((a, b) =>
     a.date.localeCompare(b.date) || String(a.time || '').localeCompare(String(b.time || '')))
     .find((match) => getMatchStatus(match) === 'scheduled');
-  const confirmEditorDeparture = () => (!trainingTasksDirty && !plannedSessionsDirty) ||
+  const confirmEditorDeparture = () => (!trainingTasksDirty && !plannedSessionsDirty && !agendaMicrocyclesDirty) ||
     window.confirm('Hay cambios sin guardar. ¿Salir y descartarlos?');
   const selectTab = (name) => {
     if (name !== activeTab && !confirmEditorDeparture()) return;
     if (name !== 'Sesiones') setHomeSessionRequest(null);
     setActiveTab(name); setMobileMoreOpen(false); setEditing(null); setMutationError('');
   };
-  const openEditor = (type, row = null) => {
+  const openEditor = (type, row = null, requestedDate = '') => {
     if (mutationBusy || playerCreateAttemptRef.current?.busy) return;
     playerCreateAttemptRef.current = type === 'player' && !row
       ? { playerId: crypto.randomUUID(), ctsId: context.id } : null;
-    setEditing({ type, row }); setMutationError('');
+    setEditing({ type, row, requestedDate }); setMutationError('');
+  };
+  const refreshAgendaMatches = async ({ shouldApply = () => true } = {}) => {
+    const token = coordinatorRef.current.snapshot();
+    const rows = await loadCtsMatches(supabase, coordinatorRef.current, token);
+    if (shouldApply() && coordinatorRef.current.isCurrent(token)) setSnapshot(current => ({ ...current, matches: rows }));
+  };
+  const openAgendaMatch = match => {
+    selectTab('Partidos');
+    setAgendaMatchTarget(match.id);
+    if (snapshot.canWrite && getMatchStatus(match) === 'scheduled') openEditor('match', matches.find(row => row.id === match.id));
+    requestAnimationFrame(() => document.getElementById(`cts-match-${match.id}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }));
   };
   const savePlayer = async (draft) => {
     if (!snapshot.canWrite || editing?.type !== 'player' || mutationBusy || playerCreateAttemptRef.current?.busy) return;
@@ -37821,7 +37839,7 @@ function CtsWorkspace({ controlledSession, identity, selectedCtsId, availableCon
             </div>
             <HomeOperations client={supabase} context={context} userId={controlledSession?.user?.id} matches={homeMatches}
               directMatch={false} quickLinks={<HomeQuickLinks players={players.length} onNavigate={selectTab}
-                destinations={['Plantilla', 'Sesiones', 'Partidos', 'Análisis Grupal']} />}
+                destinations={['Plantilla', 'Calendario', 'Sesiones', 'Partidos', 'Análisis Grupal']} />}
               matchCard={nextMatch && <HomeNextMatchCard match={nextMatch} ownName={context.teamName}
                 ownCrest={context.teamCrest} competition={nextMatch.type} Logo={TeamLogo}
                 actionLabel={snapshot.canWrite ? 'Abrir PRE' : 'Ver partidos'} onOpen={() => {
@@ -37841,6 +37859,23 @@ function CtsWorkspace({ controlledSession, identity, selectedCtsId, availableCon
               userId={controlledSession?.user?.id || ''} onDirtyChange={setPlannedSessionsDirty}
               openSessionRequest={homeSessionRequest} />
           </PlannedSessionsErrorBoundary>}
+          {activeTab === 'Calendario' && <TeamAgendaSection client={supabase} clubId={context.clubId}
+            membership={identity?.membership || identity?.memberships?.find(row => row.club_id === context.clubId)}
+            fixedContextId={context.id} preferredContextId={context.id} readOnly={!snapshot.canWrite}
+            matches={homeMatches} teams={[]} competitions={[]} crest={context.teamCrest}
+            onRefreshMatches={refreshAgendaMatches} matchDetailLabel="Abrir partido"
+            onOpenSession={target => { selectTab('Sesiones'); setHomeSessionRequest(target); }}
+            onCreateSession={target => { selectTab('Sesiones'); setHomeSessionRequest(target); }}
+            onOpenMatch={openAgendaMatch}
+            onCreateMatch={({ date }) => { selectTab('Partidos'); openEditor('match', null, date); }}
+            onOpenMicrocycle={request => { setAgendaMicrocycleRequest(request); selectTab('Microciclos'); }} />}
+          {activeTab === 'Microciclos' && <TeamCalendarSection mode="microcycles" client={supabase}
+            clubId={context.clubId} membership={identity?.membership || identity?.memberships?.find(row => row.club_id === context.clubId)}
+            fixedContextId={context.id} preferredContextId={context.id} readOnly={!snapshot.canWrite}
+            initialMicrocycleRequest={agendaMicrocycleRequest} onDirtyChange={setAgendaMicrocyclesDirty}
+            matches={homeMatches} teams={[]} onRefreshMatches={refreshAgendaMatches}
+            onOpenSession={target => { selectTab('Sesiones'); setHomeSessionRequest(target); }}
+            onOpenMatch={openAgendaMatch} />}
           {activeTab === 'Plantilla' && <section>
             <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-2xl font-black">Plantilla</h2>
               {snapshot.canWrite && <button type="button" onClick={() => openEditor('player')} className="rounded-xl bg-caudal-electric px-4 py-2 text-sm font-bold text-slate-950">Añadir jugador</button>}</div>
@@ -37860,9 +37895,9 @@ function CtsWorkspace({ controlledSession, identity, selectedCtsId, availableCon
               {snapshot.canWrite && <button type="button" onClick={() => openEditor('match')} className="rounded-xl bg-caudal-electric px-4 py-2 text-sm font-bold text-slate-950">Añadir partido</button>}</div>
             <p className="mt-1 text-sm text-slate-400">Encuentros del equipo y temporada seleccionados.</p>
             {!snapshot.canWrite && <p className="mt-3 rounded-xl border border-amber-300/20 bg-amber-300/5 p-3 text-xs text-amber-100">{context.seasonStatus === 'closed' ? 'Archivo de solo lectura.' : 'Altas y ediciones pendientes del CTS operativo y del corte de protección histórica.'}</p>}
-            {editing?.type === 'match' && <CtsMatchForm key={editing.row?.id || 'new-match'} match={editing.row}
+            {editing?.type === 'match' && <CtsMatchForm key={editing.row?.id || 'new-match'} match={editing.row} requestedDate={editing.requestedDate}
               busy={mutationBusy} error={mutationError} onCancel={() => setEditing(null)} onSave={saveMatch} />}
-            <div className="mt-4 grid gap-3">{matches.map((match) => <article key={match.id} className="flex items-center gap-4 rounded-[1.35rem] border border-white/10 bg-[#091428]/[0.92] p-5">
+            <div className="mt-4 grid gap-3">{matches.map((match) => <article key={match.id} id={`cts-match-${match.id}`} className={`flex items-center gap-4 rounded-[1.35rem] border border-white/10 bg-[#091428]/[0.92] p-5 ${agendaMatchTarget === match.id ? 'ring-2 ring-sky-400' : ''}`}>
               <TeamLogo src={context.teamCrest} teamName={context.teamName} size="sm" />
               <div className="min-w-0"><h3 className="font-bold">{match.opponent || 'Rival pendiente'}</h3><p className="text-sm text-slate-400">{match.date || 'Fecha pendiente'}{match.competition ? ` · ${match.competition}` : ''}</p></div>
               {snapshot.canWrite && match.status === 'Previa' && <button type="button" onClick={() => openEditor('match', match)} className="ml-auto rounded-xl border border-white/15 px-3 py-2 text-xs font-bold">Editar previa</button>}
