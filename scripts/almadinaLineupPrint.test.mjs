@@ -17,15 +17,18 @@ const vite = await createServer({ configFile: false, plugins: [react()], optimiz
 let markup;
 try {
   const { default: Sheet } = await vite.ssrLoadModule('/src/components/print/LineupPrintSheet.jsx');
-  const starters = Array.from({ length: 11 }, (_, i) => ({ id: String(i + 1), number: i + 1, name: 'Jugador ' + (i + 1), position: i === 0 ? 'Portero' : '' }));
+  const starters = Array.from({ length: 11 }, (_, i) => ({ id: String(i + 1), number: i === 9 ? 19 : i + 1, name: 'Jugador ' + (i + 1), position: i === 0 ? 'Portero' : '', isCaptain: i === 9 }));
   const props = { starters, bench: [{ id: '12', number: 12, name: 'Suplente' }], coordinates: getFormationCoordinatesForSavedLineup('4-4-2'),
     match: { isHome: true, homeTeam: 'Al-Madina SC Sub-23', opponent: 'Equipo demo', date: '2026-12-22' } };
   const render = overrides => renderToStaticMarkup(React.createElement(Sheet, { ...props, ...overrides }));
   markup = render({});
   assert.match(markup, /Primera \/ blanquinegra/);
-  assert.equal((markup.match(/<rect x="36" y="32"/g) || []).length, 10);
-  assert.doesNotMatch(render({ kit: 'away' }), /<rect x="36" y="32"/);
-  assert.doesNotMatch(render({ match: { ...props.match, homeTeam: 'Otro club' } }), /<rect x="36" y="32"/);
+  assert.equal((markup.match(/data-shirt-design="almadina-home"/g) || []).length, 10);
+  assert.equal((markup.match(/class="shirt-sleeve-panel"/g) || []).length, 1, 'el portero conserva el diseño anterior');
+  assert.match(markup, /print-captain-badge/);
+  assert.match(markup, /print-shirt-number">19</);
+  assert.doesNotMatch(render({ kit: 'away' }), /data-shirt-design="almadina-home"/);
+  assert.doesNotMatch(render({ match: { ...props.match, homeTeam: 'Otro club' } }), /data-shirt-design="almadina-home"/);
 } finally { await vite.close(); }
 const dir = mkdtempSync(path.join(tmpdir(), 'almadina-print-'));
 const artifacts = path.resolve('artifacts/almadina-lineup-print');
