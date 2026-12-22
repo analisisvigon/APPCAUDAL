@@ -4,8 +4,14 @@ import {
   PRINT_PLAYER_TEAM_TYPES,
   buildPrintPlayerShirtModel,
   getOwnPrintKitForMatch,
+  isAlmadinaPrintHomeKit,
   getPrintPlayerIdentity,
 } from './printPlayerShirt.js';
+
+assert.equal(isAlmadinaPrintHomeKit({ isHome: true, homeTeam: 'Al-Madina SC Sub-23' }, 'home', 'Al-Madina SC'), true);
+assert.equal(isAlmadinaPrintHomeKit({ isHome: true, homeTeam: 'Caudal Deportivo' }, 'home', 'Al-Madina SC'), false);
+assert.equal(isAlmadinaPrintHomeKit({ isHome: false, awayTeam: 'Al-Madina SC' }, 'away', 'Al-Madina SC'), false);
+assert.equal(isAlmadinaPrintHomeKit({ isHome: false, homeTeam: 'Al-Madina SC', awayTeam: 'Otro equipo' }, 'home', 'Al-Madina SC'), false);
 
 const agus = { id: 'agus', name: 'Agustín Porto García', shirt_name: 'AGUS PORTO', abbreviation: 'AP', number: 20 };
 const boza = { id: 'boza', name: 'Diego Boza Fernández', abbreviation: 'BOZA', number: 7 };

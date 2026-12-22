@@ -1,6 +1,6 @@
 import FootballPitchPrint from './FootballPitchPrint';
 import { buildLineupPrintBenchRows } from '../../utils/lineupPrintBench';
-import { getOwnPrintKitForMatch } from '../../utils/printPlayerShirt';
+import { getOwnPrintKitForMatch, isAlmadinaPrintHomeKit } from '../../utils/printPlayerShirt';
 import { OWN_CLUB_IDENTITY } from '../../constants/clubIdentity';
 
 const formatDate = (value) => {
@@ -13,6 +13,7 @@ const formatDate = (value) => {
 export default function LineupPrintSheet({ match, starters = [], bench = [], coordinates = [], system = '4-4-2', kit, captainPlayerId = null, goalkeeperProtocol = {} }) {
   const benchRows = buildLineupPrintBenchRows(bench);
   const resolvedKit = kit === 'away' || kit === 'home' ? kit : getOwnPrintKitForMatch(match);
+  const stripedHome = isAlmadinaPrintHomeKit(match, resolvedKit, OWN_CLUB_IDENTITY.name);
 
   return (
     <article className="lineup-print-sheet print-sheet-a4 lineup-match-sheet">
@@ -24,12 +25,12 @@ export default function LineupPrintSheet({ match, starters = [], bench = [], coo
           <p><strong>Rival:</strong> {match?.opponent || 'Sin información'}</p>
           <p><strong>Fecha:</strong> {formatDate(match?.date)}</p>
           <p><strong>Sistema:</strong> {system}</p>
-          <p><strong>Equipación:</strong> {resolvedKit === 'away' ? 'Segunda / negra' : 'Primera / blanca'}</p>
+          <p><strong>Equipación:</strong> {resolvedKit === 'away' ? 'Segunda / negra' : stripedHome ? 'Primera / blanquinegra' : 'Primera / blanca'}</p>
         </div>
       </header>
 
       <section className="print-lineup-layout">
-        <FootballPitchPrint players={starters} coordinates={coordinates} kit={resolvedKit} goalkeeperProtocolPrimaryPlayerId={goalkeeperProtocol.goalkeeperProtocolPrimaryPlayerId} />
+        <FootballPitchPrint players={starters} coordinates={coordinates} kit={resolvedKit} stripedHome={stripedHome} goalkeeperProtocolPrimaryPlayerId={goalkeeperProtocol.goalkeeperProtocolPrimaryPlayerId} />
         <aside className="print-bench">
           {goalkeeperProtocol.show ? (
             <section className="print-match-responsibilities" aria-label="Responsabilidades del partido">

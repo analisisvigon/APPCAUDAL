@@ -26,6 +26,14 @@ export const getOwnPrintKitForMatch = (match = {}) => {
   return venueValue ? 'home' : 'away';
 };
 
+export const isAlmadinaPrintHomeKit = (match, kit, clubName) => {
+  if (kit !== 'home') return false;
+  const ownTeam = getOwnPrintKitForMatch(match) === 'home'
+    ? match?.homeTeam || match?.home_team
+    : match?.awayTeam || match?.away_team;
+  return /^al-?madina sc(?:\s+(?:sub-?\d+|primer equipo))?$/i.test(clean(ownTeam || clubName));
+};
+
 export const getPrintPlayerIdentity = (player = {}) => [
   player?.shirtName,
   player?.shirt_name,
