@@ -18,8 +18,8 @@ export const AGENDA_TYPES = {
   draft: { label: 'Borrador', icon: '✎', color: '#94a3b8', group: 'training' },
   unverified: { label: 'Estado pendiente', icon: '?', color: '#60a5fa', group: 'training' },
   cancelled: { label: 'Anulado', icon: '×', color: '#f87171', group: 'training' },
-  official: { label: 'Oficial', icon: '⚽', color: '#4ade80', group: 'matches' },
-  friendly: { label: 'Amistoso', icon: '⚽', color: '#e879f9', group: 'matches' },
+  official: { label: 'Oficial', icon: '⚽', color: '#60a5fa', group: 'matches' },
+  friendly: { label: 'Amistoso', icon: '⚽', color: '#a78bfa', group: 'matches' },
   ...EXTRA_TYPES,
 };
 export const AGENDA_FILTERS = [

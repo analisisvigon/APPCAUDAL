@@ -6,6 +6,7 @@ import { calendarDateKey, calendarLocalDateKey, calendarMonthDays, calendarWeekD
 import { AGENDA_FILTERS, AGENDA_TYPES, EXTRA_TYPES, agendaDays, agendaEventsOn, agendaMicrocycles, agendaSummary,
   agendaTime, buildAgendaEvents, overlapsAgenda } from '../../utils/teamAgenda.js';
 import { printTeamAgenda } from '../../utils/teamAgendaPrint.js';
+import { agendaDatedWeeks, agendaStatusText, agendaWeekRows, microcycleSegments } from '../../utils/teamAgendaPresentation.js';
 import { isRevisionConflictError } from '../../utils/revisionConflict.js';
 import './teamAgenda.css';
 
@@ -24,16 +25,30 @@ const eventKey = event => `${event.source}:${event.id}`;
 function AgendaCard({ event, day, onOpen, compact }) {
   const meta = AGENDA_TYPES[event.type];
   const [failedCrest, setFailedCrest] = useState('');
-  return <button className={`ta-event ${compact ? 'ta-compact' : ''}`} style={{ '--event-color': meta.color }} onClick={() => onOpen(event)}
+  const isMatch = event.source === 'match';
+  const status = agendaStatusText(event, meta);
+  return <button className={`ta-event ${compact ? 'ta-compact' : ''} ${isMatch ? 'ta-match' : ''}`} style={{ '--event-color': meta.color }} onClick={() => onOpen(event)}
     title={`${event.title} · ${agendaTime(event, day)} · ${meta.label}`}>
-    <span className="ta-event-icon">{event.crest && failedCrest !== event.crest ? <img src={event.crest} alt="" onError={() => setFailedCrest(event.crest)} /> : meta.icon}</span>
+    <span className="ta-event-icon" aria-label={meta.label} role="img">{event.crest && failedCrest !== event.crest ? <img src={event.crest} alt="" onError={() => setFailedCrest(event.crest)} /> : meta.icon}</span>
     <span className="ta-event-content">
-      <strong>{event.title}{event.score ? ` · ${event.score}` : ''}</strong>
-      <span className="ta-event-time">{agendaTime(event, day)} <span className="ta-dot">·</span> {meta.label}{event.microcycle ? ` · ${event.microcycle}` : ''}</span>
-      {event.source === 'match' && <small>{event.label}{event.round ? ` · ${event.round}` : ''}{event.venue == null ? '' : event.venue ? ' · Local' : ' · Visitante'}{['postponed', 'cancelled', 'suspended', 'pending_result'].includes(event.status) ? ` · ${event.statusText}` : ''}</small>}
+      <strong>{event.title}</strong>
+      <span className="ta-event-time"><b>{agendaTime(event, day)}</b>{status && <span> · {status}</span>}{event.microcycle && <span className="ta-md">{event.microcycle}</span>}{isMatch && event.score && <span className="ta-score">{event.score}</span>}</span>
+      {isMatch && <small>{event.label || meta.label}{event.round ? ` · ${event.round}` : ''}{event.venue != null && <span className="ta-venue" aria-label={event.venue ? 'Local' : 'Visitante'} title={event.venue ? 'Local' : 'Visitante'}>{event.venue ? '⌂ L' : '↗ V'}</span>}{['postponed', 'cancelled', 'suspended', 'pending_result'].includes(event.status) ? ` · ${event.statusText}` : ''}</small>}
       {!compact && event.location && <small>⌖ {event.location}</small>}
     </span>
   </button>;
+}
+
+function WeekMicrocycleBands({ days, microcycles, onOpen, showDates = false }) {
+  const segments = microcycleSegments(days, microcycles);
+  if (!segments.length) return null;
+  return <div className={`ta-mc-strip ${showDates ? 'ta-mc-strip-dated' : ''}`}>
+    <div className="ta-mc-strip-dates">{days.map((day, i) => <span key={day || i}>{day ? dateLabel(day, { day: 'numeric', month: 'short' }) : ''}</span>)}</div>
+    <div className="ta-mc-tracks">{segments.map(({ mc, first, last, lane, tone, date }) =>
+      <button key={mc.number} className={`ta-mc ta-mc-band ta-mc-tone-${tone}`} style={{ gridColumn: `${first + 1} / ${last + 2}`, gridRow: lane + 1 }}
+        title={`MC ${mc.number} · ${fullDate(mc.start)} – ${fullDate(mc.end)}`}
+        onClick={() => onOpen(date)}><b>MC {mc.number}</b><span>{dateLabel(mc.start, { day: 'numeric', month: 'short' })}–{dateLabel(mc.end, { day: 'numeric', month: 'short' })}</span></button>)}</div>
+  </div>;
 }
 
 function MicrocycleBands({ date, microcycles, onOpen }) {
@@ -62,6 +77,7 @@ export function AgendaWorkspace({ context, contexts, onContextChange, events = [
   const [view, setView] = useState(initialView);
   const [range, setRange] = useState(null);
   const [filters, setFilters] = useState(() => Object.fromEntries(AGENDA_FILTERS.map(([key]) => [key, true])));
+  const [legendOpen, setLegendOpen] = useState(false);
   const [dialog, setDialog] = useState(null);
   const [draft, setDraft] = useState(null);
   const [failure, setFailure] = useState('');
@@ -130,7 +146,6 @@ export function AgendaWorkspace({ context, contexts, onContextChange, events = [
       <div className="ta-day-head"><button className="ta-date" onClick={() => setDialog({ mode: 'day', date })} aria-label={`Ver ${fullDate(date)}`} aria-current={date === today ? 'date' : undefined}>
         {compact ? Number(date.slice(-2)) : dayLabel}{date === today && <span className="ta-today-label">Hoy</span>}</button>
         {available && <button className="ta-add-day" aria-label={`Crear evento el ${fullDate(date)}`} onClick={() => create(date)}>+</button>}</div>
-      <MicrocycleBands date={date} microcycles={microcycles} onOpen={openMc} />
       {!compact && rows.some(event => event.all_day) && <div className="ta-no-events">Todo el día</div>}
       {rows.filter(event => event.all_day).map(event => <AgendaCard key={eventKey(event)} event={event} day={date} compact={compact} onOpen={openEvent} />)}
       {!compact && rows.some(event => !event.all_day) && <div className="ta-no-events">Horario</div>}
@@ -145,7 +160,7 @@ export function AgendaWorkspace({ context, contexts, onContextChange, events = [
     catch (error) { setFailure(error.message); }
   };
   return <main className="team-agenda">
-    <div className="ta-top"><div><p className="ta-eyebrow">PLANIFICACIÓN DEPORTIVA</p><h1>Calendario</h1></div>
+    <div className="ta-top"><h1>Calendario</h1>
       <div className="ta-actions"><button className="ta-button" onClick={onRefresh} disabled={loading}>↻ Actualizar</button>
         <button className="ta-button" onClick={print} disabled={!context || loading || !start}>Imprimir / PDF</button>
         <button className="ta-primary" disabled={!canWrite} onClick={() => create(anchor)}>＋ Nuevo evento</button></div></div>
@@ -163,18 +178,20 @@ export function AgendaWorkspace({ context, contexts, onContextChange, events = [
           <button key={key} aria-pressed={key === view} onClick={() => selectView(key)}>{label}</button>)}</div></div>
       {view === 'agenda' && <div className="ta-range"><label>Desde <input type="date" value={range?.start || start || ''} min={context?.starts_on} max={context?.ends_on} onChange={e => setRange({ start: e.target.value, end: range?.end || end })}/></label>
         <label>Hasta <input type="date" value={range?.end || end || ''} min={range?.start || start} max={context?.ends_on} onChange={e => setRange({ start: range?.start || start, end: e.target.value })}/></label></div>}
-      <div className="ta-filters">{AGENDA_FILTERS.map(([key, label]) => <label key={key}><input type="checkbox" checked={filters[key]} onChange={e => setFilters({ ...filters, [key]: e.target.checked })}/>{label}</label>)}</div>
-      <div className="ta-legend">{Object.values(AGENDA_TYPES).filter(meta => filters[meta.group]).map(meta => <span key={meta.label} style={{ '--event-color': meta.color }}><i>{meta.icon}</i>{meta.label}</span>)}</div>
+      <div className="ta-filters">{AGENDA_FILTERS.map(([key, label]) => <button key={key} className="ta-filter" aria-pressed={filters[key]} onClick={() => setFilters({ ...filters, [key]: !filters[key] })}>{filters[key] ? '✓ ' : ''}{label}</button>)}
+        <button className="ta-legend-toggle" aria-expanded={legendOpen} aria-controls="ta-calendar-legend" onClick={() => setLegendOpen(!legendOpen)}>Leyenda {legendOpen ? '▴' : '▾'}</button></div>
+      {legendOpen && <div id="ta-calendar-legend" className="ta-legend">{Object.values(AGENDA_TYPES).map(meta => <span key={meta.label} style={{ '--event-color': meta.color }}><i>{meta.icon}</i>{meta.label}</span>)}</div>}
       {view === 'agenda' && !validRange && <p role="alert" className="ta-error">Selecciona un intervalo válido dentro de la temporada.</p>}
       {errors.map(error => <p role="alert" key={error} className="ta-error">{error}</p>)}
       {!dialog && failure && <p role="alert" className="ta-error">{failure}</p>}
       {loading ? <p className="ta-message">Cargando calendario…</p> : !context ? <p className="ta-message">Selecciona un equipo y temporada para consultar su agenda.</p> :
-        view === 'month' ? <div className="ta-month"><div className="ta-weekdays">{['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'].map(day => <span key={day}>{day}</span>)}</div><div className="ta-month-grid">{days.map((date, index) => date ? renderDay(date, true) : <div key={index} className="ta-day ta-empty"/>)}</div></div> :
-          view === 'week' ? <div className="ta-week">{days.map(date => renderDay(date, false))}</div> :
+        view === 'month' ? <div className="ta-month"><div className="ta-weekdays">{['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'].map(day => <span key={day}>{day}</span>)}</div><div className="ta-month-grid">{agendaWeekRows(days).map((week, index) => <div className="ta-month-row" key={index}><WeekMicrocycleBands days={week} microcycles={microcycles} onOpen={openMc}/><div className="ta-week-cells">{week.map((date, i) => date ? renderDay(date, true) : <div key={i} className="ta-day ta-empty"/>)}</div></div>)}</div></div> :
+          view === 'week' ? <div className="ta-week-shell"><WeekMicrocycleBands days={days} microcycles={microcycles} onOpen={openMc}/><div className="ta-week">{days.map(date => renderDay(date, false))}</div></div> :
           <div className="ta-agenda-list">{!visibleEvents.length && <p className="ta-message">Sin eventos registrados en este intervalo.</p>}
-            {realDays.filter(date => agendaEventsOn(visibleEvents, date).length).map(date => <section key={date} className="ta-agenda-date">
-              <div><button className="ta-date" onClick={() => setDialog({ mode: 'day', date })}>{fullDate(date)}</button><MicrocycleBands date={date} microcycles={microcycles} onOpen={openMc}/></div>
-              <div>{agendaEventsOn(visibleEvents, date).map(event => <AgendaCard key={eventKey(event)} event={event} day={date} onOpen={openEvent}/>)}</div></section>)}</div>}
+            {agendaDatedWeeks(realDays).map((week, index) => <div key={index}><WeekMicrocycleBands days={week} microcycles={microcycles} onOpen={openMc} showDates/>
+            {week.filter(date => date && agendaEventsOn(visibleEvents, date).length).map(date => <section key={date} className="ta-agenda-date">
+              <div><button className="ta-date" onClick={() => setDialog({ mode: 'day', date })}>{fullDate(date)}</button></div>
+              <div>{agendaEventsOn(visibleEvents, date).map(event => <AgendaCard key={eventKey(event)} event={event} day={date} onOpen={openEvent}/>)}</div></section>)}</div>)}</div>}
     </section>
     {dialog && <Modal title={dialog.mode === 'day' ? fullDate(dialog.date) : dialog.mode === 'detail' ? dialog.event.title : draft.id ? 'Editar evento' : 'Nuevo evento'} onClose={close} busy={busy}>
       {dialog.mode === 'day' && <><div className="ta-day-detail"><MicrocycleBands date={dialog.date} microcycles={microcycles} onOpen={openMc}/>{agendaEventsOn(filtered, dialog.date).map(event => <AgendaCard key={eventKey(event)} event={event} day={dialog.date} onOpen={openEvent}/>)}</div>

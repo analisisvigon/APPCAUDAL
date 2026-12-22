@@ -5,6 +5,7 @@ import { agendaDays, agendaEventsOn, agendaMicrocycles, agendaSummary, agendaTim
 import { agendaPrintHtml } from '../src/utils/teamAgendaPrint.js';
 import { saveAgendaEvent, deleteAgendaEvent, loadAgendaSessions, loadAgendaExtras, checkAgendaWrite } from '../src/data/teamAgendaStore.js';
 import { scopeCalendarMatches } from '../src/utils/teamCalendarContext.js';
+import { agendaDatedWeeks, microcycleSegments } from '../src/utils/teamAgendaPresentation.js';
 
 const context = { id: 'cts', starts_on: '2026-07-01', ends_on: '2027-06-30', team_name: 'Equipo demo', label: '2026/27' };
 const payload = normalizeAgendaDraft({ type: 'travel', start_date: '2026-12-19', end_date: '2026-12-21' }, context);
@@ -31,6 +32,12 @@ assert.deepEqual(events.filter(e => e.source === 'training').map(e => e.type), [
 assert.equal(agendaTime(events.find(e => e.id === 'event-1'), '2026-12-20'), 'En curso');
 assert.deepEqual(agendaSummary(events, mc, '2026-12-18', '2026-12-21').map(row => row[1]), [3, 1, 0, 1, 1]);
 assert.equal(agendaDays('2026-12-31', '2027-01-02').length, 3);
+const crossing = [{ number: 10, start: '2026-12-30', end: '2027-01-05', dates: ['2026-12-30','2027-01-05'] },
+  { number: 11, start: '2027-01-06', end: '2027-01-08', dates: ['2027-01-06','2027-01-08'] }];
+const weeks = agendaDatedWeeks(agendaDays('2026-12-30','2027-01-08'));
+assert.deepEqual(weeks.map(week => microcycleSegments(week,crossing).map(s => [s.mc.number,s.first,s.last,s.tone,s.date])),
+  [[[10,2,6,0,'2026-12-30']],[[10,0,1,0,'2027-01-05'],[11,2,4,1,'2027-01-06']]]);
+assert.equal(microcycleSegments(weeks[1], [...crossing, { number: 12, start:'2027-01-05', end:'2027-01-07', dates:['2027-01-05'] }]).at(-1).lane,1);
 for (const view of ['month', 'week', 'agenda']) {
   const html = agendaPrintHtml({ view, days: agendaDays('2026-12-18', '2026-12-21'), events, microcycles: mc, context, period: 'Prueba' });
   assert.match(html, /Equipo demo/);

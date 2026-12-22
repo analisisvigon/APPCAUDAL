@@ -21,10 +21,13 @@ const sessions = [
   { id: 's3', club_team_season_id: context.id, session_date: '2026-12-19', starts_at: '10:30', session_number: 43, planning_state: 'confirmed', mc_number: 18, morphology_pattern: 'MD-1' },
   { id: 's4', club_team_season_id: context.id, session_date: '2026-12-21', starts_at: '', planning_state: 'draft', mc_number: 18, morphology_pattern: 'MD+1' },
   { id: 's5', club_team_season_id: context.id, session_date: '2026-12-23', starts_at: '11:00', planning_state: 'draft', mc_number: 19, morphology_pattern: 'MD-2' },
+  { id: 's6', club_team_season_id: context.id, session_date: '2026-12-29', starts_at: '11:00', planning_state: 'draft', mc_number: 20 },
+  { id: 's7', club_team_season_id: context.id, session_date: '2027-01-05', starts_at: '11:00', planning_state: 'draft', mc_number: 20 },
+  { id: 's8', club_team_season_id: context.id, session_date: '2027-01-06', starts_at: '11:00', planning_state: 'draft', mc_number: 21 },
 ];
 const matches = [{ id: 'm1', date: '2026-12-20', time: '18:00', opponent: 'Atlético Demo', opponentCrest: crest,
-  competitionKey: 'league', round: '14', stadium: 'Estadio municipal', isHome: false, status: 'Previa' },
-  { id: 'm2', date: '2026-12-26', time: '', opponent: 'Rival de prueba', competitionKey: 'friendly', isHome: true }];
+  competitionKey: 'league', round: '14', stadium: 'Estadio municipal', isHome: false, status: 'Finalizado', homeScore: 1, awayScore: 2 },
+  { id: 'm2', date: '2026-12-26', time: '17:00', opponent: 'Rival de prueba', opponentCrest: crest, competitionKey: 'friendly', isHome: true }];
 let next = 0;
 const extra = (type, title, days, time = null, others = {}) => ({ id: 'e' + ++next, type, title, revision: 1,
   start_date: days[0], end_date: days[1] || days[0], start_time: time, all_day: false, ...others });
@@ -50,14 +53,14 @@ import { AgendaWorkspace } from '/src/components/calendar/TeamAgendaSection.jsx'
 import { buildAgendaEvents, agendaMicrocycles, normalizeAgendaDraft } from '/src/utils/teamAgenda.js';
 const context=${JSON.stringify(context)}, sessions=${JSON.stringify(sessions)}, matches=${JSON.stringify(matches)}, initialRows=${JSON.stringify(rows)}, crest=${JSON.stringify(crest)};
 const params=new URLSearchParams(location.search);
-let persisted=structuredClone(initialRows), writable=true, root;
+let persisted=structuredClone(initialRows), writable=true, root, openedMC;
 const result=document.getElementById('result');
 function Fixture(){
  const [rows,setRows]=useState(persisted);
  const events=buildAgendaEvents(sessions,matches,[],[],rows);
  return React.createElement(AgendaWorkspace,{context,contexts:[context],events,canWrite:writable,extrasReady:true,
-  microcycles:agendaMicrocycles(sessions,context.id),crest,initialDate:'2026-12-19',initialView:params.get('view')||'month',
-  onContextChange:()=>{},onRefresh:()=>{},onOpenSession:()=>{},onOpenMatch:()=>{},onOpenMicrocycle:()=>{},
+  microcycles:agendaMicrocycles(sessions,context.id),crest,initialDate:params.get('date')||'2026-12-19',initialView:params.get('view')||'month',
+  onContextChange:()=>{},onRefresh:()=>{},onOpenSession:()=>{},onOpenMatch:()=>{},onOpenMicrocycle:target=>{openedMC=target;},
   onSave:async draft=>{const payload=normalizeAgendaDraft(draft,context);if(draft.id){persisted=persisted.map(r=>r.id===draft.id?{...r,...payload,revision:r.revision+1}:r);}
     else persisted=[...persisted,{...payload,id:draft.creationId,revision:1}];setRows(persisted);},
   onDelete:async event=>{persisted=persisted.filter(r=>r.id!==event.id);setRows(persisted);}});
@@ -73,7 +76,12 @@ async function field(label,value){const input=await until(()=>[...document.query
 async function card(title){(await until(()=>[...document.querySelectorAll('.ta-event')].find(b=>b.querySelector('strong')?.textContent===title),'Evento '+title)).click();await wait();}
 async function test(){
  window.confirm=()=>true;
- mount();await click('Semanal');await click('Agenda');await click('Mensual');await click('＋ Nuevo evento');await click('✈Viaje');
+ mount();await click('Semanal');await click('Agenda');await click('Mensual');
+ await click('Leyenda ▾');await until(()=>document.querySelector('.ta-legend'),'Leyenda');await click('Leyenda ▴');
+ await click('✓ Partidos');if(document.querySelector('.ta-match'))throw Error('Filtro partidos');await click('Partidos');
+ if(!document.querySelector('.ta-score')?.textContent.includes('1–2'))throw Error('Resultado visible');
+ const band=await until(()=>document.querySelector('.ta-mc-band'),'Franja MC');band.click();if(!openedMC?.date)throw Error('Apertura MC');
+ await click('＋ Nuevo evento');await click('✈Viaje');
  await field('Título','Traslado de prueba');await field('Inicio','2026-12-18');await field('Fin (opcional)','2026-12-20');
  await click('Guardar evento');await until(()=>persisted.some(r=>r.title==='Traslado de prueba'),'Guardado');
  const saved=persisted.find(r=>r.title==='Traslado de prueba');if(saved.start_time!==null||saved.end_date!=='2026-12-20')throw Error('Datos multidiarios incorrectos');
@@ -90,7 +98,7 @@ const bundle = await build({ configFile: false, base: './', esbuild: { jsx: 'aut
   build: { write: false, cssCodeSplit: false, rollupOptions: { input: entry, output: { format: 'iife', inlineDynamicImports: true } } },
   plugins: [{ name: 'agenda-fixture', resolveId(id) { return id === entry ? '\0' + entry : null; }, load(id) { return id === '\0' + entry ? fixture : null; } }] });
 const dir = mkdtempSync(path.join(tmpdir(), 'nexo-team-agenda-'));
-const artifacts = path.resolve('artifacts/team-agenda');
+const artifacts = path.resolve('artifacts/team-agenda-refinamiento');
 mkdirSync(artifacts, { recursive: true });
 for (const file of bundle.output) {
   const filename = path.join(dir, file.fileName);
@@ -111,6 +119,7 @@ for (const [view, width, height, file] of [['month',1560,1250,'mensual.png'],['w
   run([`--window-size=${width},${height}`, `--screenshot=${target}`, url + '?view=' + view]);
   assert.ok(readFileSync(target).length > 10000, file);
 }
+run(['--window-size=1560,1250',`--screenshot=${path.join(artifacts,'enero.png')}`,url+'?view=month&date=2027-01-05']);
 // Headless Chrome's normal window has a minimum width; emulate a real mobile
 // viewport to check layout rather than cropping a desktop screenshot.
 const profile = path.join(dir,'chrome-profile');
@@ -141,9 +150,15 @@ try {
     for(let i=0;i<100;i++){if(await evaluate('location.search==="?view='+view+'" && !!document.querySelector(".ta-panel")'))break;await sleep(100);}
     assert.equal(await evaluate('innerWidth'),390);
     assert.ok(await evaluate('document.documentElement.scrollWidth <= innerWidth+2'), 'Vista móvil sin desbordamiento: '+view);
-    if(view==='month'){
+    {
       const capture=await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
-      writeFileSync(path.join(artifacts,'movil.png'),Buffer.from(capture.data,'base64'));
+      writeFileSync(path.join(artifacts,`movil-${view}.png`),Buffer.from(capture.data,'base64'));
+      if(view==='month'){
+        await evaluate('document.querySelector(".ta-legend-toggle").click()');
+        await sleep(100);
+        const legend=await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:false});
+        writeFileSync(path.join(artifacts,'movil-leyenda.png'),Buffer.from(legend.data,'base64'));
+      }
     }
   }
 } finally { socket?.close();browser.kill(); }
