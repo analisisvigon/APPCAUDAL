@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createInitialSquad, editInitialSquad, initialSquadRows, initialSquadSnapshot, initialSquadVersion } from './initialMatchSquad.js';
+import { createInitialSquad, editInitialSquad, initialSquadRows, initialSquadSnapshot, initialSquadVersion, validateInitialSquadSubstitutionContinuity } from './initialMatchSquad.js';
 import { calculateStatsCallupCounts } from './statsCallup.js';
 import { applyMatchSquadSnapshotModel } from './statsSquadSnapshot.js';
 import { getOfficialPlayedMatches, buildOfficialPlayerTotals } from './competitivePanel.js';
@@ -46,6 +46,25 @@ assert.equal(snapshot.p_stats_system,'4-3-3');
 assert.equal(snapshot.p_slots.length,11);
 assert.ok(snapshot.p_slots.every(p=>p.jugador_id));
 assert.ok(snapshot.p_squad.every(p=>!('minutes'in p)&&!('goals'in p)&&!('assists'in p)));
+const qaState=createInitialSquad({
+  players,
+  lineup:players.slice(0,11).map((player,slot)=>({...player,slot})),
+  called:players.slice(0,20),
+});
+assert.deepEqual(calculateStatsCallupCounts(initialSquadRows(qaState)),{called:20,starters:11,substitutes:9,outside:5,total:25});
+const qaEvent={
+  id:'qa-sub-65',minute:65,eventOrder:0,
+  outgoingPlayer:{playerId:players[0].id,playerName:players[0].name},
+  incomingPlayer:{playerId:players[11].id,playerName:players[11].name},
+};
+assert.equal(validateInitialSquadSubstitutionContinuity({state:qaState,events:[qaEvent],duration:90}).valid,true,
+  'el once propuesto conserva la validez del cambio de un titular por un suplente');
+const incompatibleInitial=editInitialSquad(qaState,players[11],'Titular',0);
+assert.equal(validateInitialSquadSubstitutionContinuity({state:incompatibleInitial,events:[qaEvent],duration:90}).valid,false,
+  'corregir el XI no puede dejar un cambio posterior sin jugador saliente en el campo');
+assert.equal(initialSquadSnapshot(qaState,match.id,'4-2-3-1').p_stats_system,'4-2-3-1');
+assert.equal(initialSquadSnapshot(qaState,match.id,'4-4-2').p_stats_system,'4-4-2',
+  'cambiar el sistema inicial conserva el mismo modelo de 11 titulares y 9 suplentes');
 const saved=applyMatchSquadSnapshotModel({slots:[],callups:[],stats:[],events:[]},snapshot);
 assert.equal(saved.stats.every(row=>!Number(row.minutes||0)),true);
 assert.deepEqual(saved.events,[]);
@@ -69,7 +88,9 @@ const app=readFileSync(new URL('../App.jsx',import.meta.url),'utf8');
 assert.match(app,/isPreparingInitialSquad\(selectedMatch\).*renderCompleteStatsView\(true\)/);
 assert.match(app,/initialSquadRows\(tacticalDispositionEditor.initialSquad\)/);
 assert.match(app,/saveStatsPlayerRole\(player, event.target.value\)/);
-const save=app.slice(app.indexOf('if (editor.initialSquad) {',app.indexOf('const saveTacticalDispositionEditor')),app.indexOf('if (editor.allowKnownPlayerSubset)',app.indexOf('const saveTacticalDispositionEditor')));
+const save=app.slice(app.indexOf('const saveTacticalDispositionEditor'));
 assert.match(save,/save_match_squad_lineup_atomic/);
-assert.doesNotMatch(save,/save_match_tactical_snapshot|save_match_substitution|persistCompletedMatchMinutes/);
-console.log('XI inicial: 11+10, identidades, roles exclusivos, intercambios, confirmación, persistencia simulada y diagnóstico OK.');
+assert.match(save,/save_match_tactical_snapshot/);
+assert.match(save,/validateInitialSquadSubstitutionContinuity/);
+assert.doesNotMatch(app,/postSubstitutionMatchId|Abre POST para registrar sustituciones/);
+console.log('XI inicial: 11+9, identidades, roles exclusivos, continuidad de sustituciones y persistencia simulada OK.');

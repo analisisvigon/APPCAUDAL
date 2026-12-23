@@ -9,7 +9,7 @@ import { groupRosterPlayers } from './utils/rosterGroups';
 import { SportsContextCoordinator, loadAuthorizedSportsContexts, loadOperationalPreferredContextId, verifySelectableSportsContext, verifySportsContext } from './sports/authorizedContext';
 import { authorizeMatchCreation, chooseMatchCreateCtsId } from './sports/matchCreationContext.js';
 import { savePreMatchLineup } from './utils/preMatchLineupStore.js';
-import { createInitialSquad, editInitialSquad, initialSquadRows, initialSquadSnapshot, initialSquadVersion } from './utils/initialMatchSquad.js';
+import { createInitialSquad, editInitialSquad, initialSquadRows, initialSquadSnapshot, initialSquadVersion, validateInitialSquadSubstitutionContinuity } from './utils/initialMatchSquad.js';
 import {
   assertCtsCreate, assertCtsMatchWrite, canWriteOperationalCts,
   createAndConfirmCtsPlayer, resolveRosterContext,
@@ -5531,7 +5531,6 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
   const [statsError, setStatsError] = useState('');
   const [statsSaveStatus, setStatsSaveStatus] = useState('');
   const [statsSubstitutionEditor, setStatsSubstitutionEditor] = useState(null);
-  const [postSubstitutionMatchId, setPostSubstitutionMatchId] = useState('');
   const [statsSubstitutionSaving, setStatsSubstitutionSaving] = useState(false);
   const [statsSquadSaving, setStatsSquadSaving] = useState(false);
   const [statsLineupProposal, setStatsLineupProposal] = useState(null);
@@ -16203,11 +16202,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
     });
   };
 
-  const canEditSelectedMatchSubstitutions = (match = selectedMatch) => canEditMatchSubstitutionEvents({
-    match,
-    postMatchOpened: String(postSubstitutionMatchId) === String(match?.id || '')
-      || safeArray(match?.substitutionEvents).length > 0,
-  });
+  const canEditSelectedMatchSubstitutions = (match = selectedMatch) => canEditMatchSubstitutionEvents({ match });
 
   const getStatsSubstitutionProjection = (match = selectedMatch) => {
     const sequence = getStatsSubstitutionSequence(match);
@@ -16379,7 +16374,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
     const draft = statsSubstitutionEditor;
     if (!selectedMatch || !draft || draft.matchId !== selectedMatch.id || statsSubstitutionSaving) return;
     if (!canEditSelectedMatchSubstitutions()) {
-      setStatsSubstitutionEditor((current) => current ? { ...current, error: 'Abre POST para registrar sustituciones reales antes del cierre definitivo.' } : current);
+      setStatsSubstitutionEditor((current) => current ? { ...current, error: 'Este partido es futuro, aplazado, suspendido o cancelado y no admite sustituciones.' } : current);
       return;
     }
     const context = getStatsSubstitutionEditorContext(draft);
@@ -16477,7 +16472,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
         disabled={!canEditEvents || !activeOnPitch || statsSubstitutionSaving}
         onClick={() => openStatsSubstitutionEditor({ playerName })}
         className="min-h-9 border border-white/10 bg-white/[0.06] px-2.5 text-[9px] font-black uppercase tracking-[0.08em] text-slate-200 disabled:cursor-not-allowed disabled:opacity-40"
-        title={!canEditSelectedMatchSubstitutions() ? 'Entra en POST antes del cierre definitivo para registrar sustituciones' : activeOnPitch ? `Registrar salida de ${playerName}` : 'El jugador no está actualmente en campo'}
+        title={!canEditSelectedMatchSubstitutions() ? 'Partido futuro, aplazado, suspendido o cancelado' : activeOnPitch ? `Registrar salida de ${playerName}` : 'El jugador no está actualmente en campo'}
       >
         {activeOnPitch ? 'Cambio' : 'Fuera'}
       </button>
@@ -16498,7 +16493,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <p className="text-[9px] font-black uppercase tracking-[0.14em] text-slate-400">Sustituciones</p>
-              {selectedMatch.substitutionEventsLoaded && canEditSelectedMatchSubstitutions() ? <p className="mt-1 text-xs font-semibold text-slate-500">Los cambios se ordenan por minuto y secuencia.</p> : <p role="status" className="mt-1 text-xs font-semibold text-amber-200">{selectedMatch.substitutionEventsLoaded ? 'Entra en POST para registrar sustituciones reales antes del cierre definitivo.' : `Editor canónico no disponible: ${selectedMatch.substitutionEventsLoadError || 'se necesita acceso STAFF y Core 31 desplegado.'}`}</p>}
+              {selectedMatch.substitutionEventsLoaded && canEditSelectedMatchSubstitutions() ? <p className="mt-1 text-xs font-semibold text-slate-500">Los cambios se ordenan por minuto y secuencia.</p> : <p role="status" className="mt-1 text-xs font-semibold text-amber-200">{selectedMatch.substitutionEventsLoaded ? 'El partido no admite sustituciones por su fecha o estado.' : `Editor canónico no disponible: ${selectedMatch.substitutionEventsLoadError || 'se necesita acceso STAFF y Core 31 desplegado.'}`}</p>}
             </div>
             <button type="button" disabled={!selectedMatch.substitutionEventsLoaded || !canEditSelectedMatchSubstitutions() || statsSubstitutionSaving} onClick={() => openStatsSubstitutionEditor()} className="min-h-10 border border-caudal-electric/35 bg-caudal-electric/10 px-3 text-[10px] font-black uppercase tracking-[0.1em] text-caudal-electric disabled:cursor-not-allowed disabled:opacity-45">+ Añadir cambio</button>
           </div>
@@ -19022,10 +19017,14 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
 
   const createInitialSquadEditor = (match, interval = null) => {
     const initialSquad = createInitialSquad({ match, players });
+    const system = interval && Number(interval.fromMinute) === 0 && !isPreparingInitialSquad(match)
+      ? interval.system || resolveMatchStatsFormation(match, ownDefaultFormation)
+      : resolveMatchStatsFormation(match, ownDefaultFormation);
     return {
       matchId: match.id, intervalId: interval?.id || '', minute: 0,
       toMinute: interval?.toMinute || getMatchDurationMinutes(match), period: '1ª parte',
-      system: resolveMatchStatsFormation(match, ownDefaultFormation), initialSquad,
+      system, initialSquad,
+      realInitial: Boolean(interval && Number(interval.fromMinute) === 0 && !isPreparingInitialSquad(match)),
       captainPlayerId: match.captainPlayerId || null,
       baseline: initialSquadVersion(initialSquad),
       baselineSystem: resolveMatchStatsFormation(match, ownDefaultFormation),
@@ -19072,7 +19071,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
 
   const openTacticalDispositionEditor = ({ interval, history, match = selectedMatch }) => {
     if (!match || !interval || statsLineupProposal?.matchId === match.id) return;
-    if (Number(interval.fromMinute) === 0 && isPreparingInitialSquad(match)) {
+    if (Number(interval.fromMinute) === 0) {
       setTacticalDispositionEditor(createInitialSquadEditor(match, interval));
       setDraggedPlayer(null);
       setMobileTacticalSelection(null);
@@ -19088,30 +19087,13 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
       .map(enrichTacticalParticipant)
       .filter((player) => getTacticalParticipantKey(player, tacticalPlayerIdentityIndex));
     const persistedKeys = persistedPlayers.map((player) => getTacticalParticipantKey(player, tacticalPlayerIdentityIndex));
-    const calledPlayerNames = getActiveStatsCalledPlayerNames({
-      calledPlayerNames: safeArray(match.statsCalledPlayers),
-      lineupNames: safeArray(match.statsLineup),
-    });
-    const calledPlayers = calledPlayerNames.map((playerName) => enrichTacticalParticipant({
-      playerId: match.statsCalledPlayerIds?.[playerName],
-      playerName,
-    }));
-    const uniqueCalledPlayers = Array.from(new Map(calledPlayers
-      .filter((player) => getTacticalParticipantKey(player, tacticalPlayerIdentityIndex))
-      .map((player) => [getTacticalParticipantKey(player, tacticalPlayerIdentityIndex), player])).values());
-    const allowsCalledPlayerSelection = Number(interval.fromMinute) === 0;
-    const knownPlayers = allowsCalledPlayerSelection
-      ? uniqueCalledPlayers
-      : interval.isComplete && persistedPlayers.length === 11 && new Set(persistedKeys).size === 11
-        ? persistedPlayers
-        : reconstructed.players.map(enrichTacticalParticipant);
-    const validKnownPlayers = allowsCalledPlayerSelection
-      ? knownPlayers.length >= 11
-      : reconstructed.valid && knownPlayers.length === 11 && new Set(knownPlayers.map((player) => getTacticalParticipantKey(player, tacticalPlayerIdentityIndex))).size === 11;
+    const knownPlayers = interval.isComplete && persistedPlayers.length === 11 && new Set(persistedKeys).size === 11
+      ? persistedPlayers
+      : reconstructed.players.map(enrichTacticalParticipant);
+    const validKnownPlayers = reconstructed.valid && knownPlayers.length === 11
+      && new Set(knownPlayers.map((player) => getTacticalParticipantKey(player, tacticalPlayerIdentityIndex))).size === 11;
     if (!validKnownPlayers) {
-      const detail = allowsCalledPlayerSelection
-        ? `Se necesitan al menos 11 convocados y ahora hay ${knownPlayers.length}.`
-        : reconstructed.errors.join(' ') || 'No se conocen con certeza los 11 jugadores de este intervalo.';
+      const detail = reconstructed.errors.join(' ') || 'No se conocen con certeza los 11 jugadores de este intervalo.';
       setStatsError(`No se puede registrar esta disposición: ${detail}`);
       return;
     }
@@ -19135,7 +19117,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
       reason: interval.reason || '',
       sourceSystemEventId: interval.sourceSystemEventId || '',
       knownPlayers,
-      allowKnownPlayerSubset: allowsCalledPlayerSelection,
+      allowKnownPlayerSubset: false,
       lineup: draft.lineup,
       saving: false,
       error: '',
@@ -19260,14 +19242,37 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
     try {
       if (editor.initialSquad) {
         const latest = await loadMatchStatsData(editor.matchId);
-        if (!latest || !isPreparingInitialSquad(latest)) throw new Error('El partido no está disponible para preparar el XI inicial. Recarga su estado.');
+        if (!latest || (!isPreparingInitialSquad(latest) && !editor.realInitial)) {
+          throw new Error('El XI inicial solo puede guardarse durante la preparación o al corregir explícitamente el inicial real.');
+        }
+        if (editor.realInitial && !canEditMatchSubstitutionEvents({ match: latest })) {
+          throw new Error('Este partido no admite correcciones de alineación inicial por su fecha o estado.');
+        }
+        if (editor.realInitial && !latest.substitutionEventsLoaded) {
+          throw new Error('No se pudo verificar la secuencia de sustituciones. Recarga el partido antes de corregir el XI.');
+        }
         if (initialSquadVersion(createInitialSquad({ match: latest, players })) !== editor.baseline ||
             resolveMatchStatsFormation(latest, ownDefaultFormation) !== editor.baselineSystem ||
             (latest.captainPlayerId || null) !== editor.baselineCaptain)
           throw new Error('El XI, la convocatoria o el capitán han cambiado desde que abriste el editor. Cancela y vuelve a abrirlo.');
         const snapshot = initialSquadSnapshot(editor.initialSquad, editor.matchId, editor.system);
-        // Confirmar el XI usa el contrato de convocatoria existente. No registra
-        // cambios de partido, snapshots de juego ni minutos de participación.
+        const initialInterval = editor.realInitial
+          ? getMatchTacticalHistory(latest).intervals.find((interval) => Number(interval.fromMinute) === 0)
+          : null;
+        if (editor.realInitial) {
+          const sequence = getStatsSubstitutionSequence(latest);
+          const continuity = validateInitialSquadSubstitutionContinuity({
+            state: editor.initialSquad,
+            events: sequence.events,
+            duration: getMatchDurationMinutes(latest),
+          });
+          if (!continuity.valid) throw new Error(continuity.errors.join(' '));
+          const hasMinuteZeroSystemEvent = safeArray(latest.systemEvents)
+            .some((event) => parseTacticalMinute(event.minute) === 0);
+          if (hasMinuteZeroSystemEvent && initialInterval?.system !== editor.system) {
+            throw new Error('El sistema táctico del minuto 0 está fijado por un acontecimiento. Corrige ese acontecimiento antes de cambiarlo aquí.');
+          }
+        }
         const { error } = await supabase.rpc('save_match_squad_lineup_atomic', snapshot);
         if (error) throw error;
         if ((latest.captainPlayerId || null) !== (editor.captainPlayerId || null)) {
@@ -19285,31 +19290,44 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
             resolveMatchStatsFormation(reloaded, ownDefaultFormation) !== editor.system ||
             (reloaded.captainPlayerId || null) !== (editor.captainPlayerId || null))
           throw new Error('El servidor no confirmó el XI y la convocatoria. Recarga antes de reintentar.');
+        if (editor.realInitial) {
+          await saveTacticalDispositionWithReload({
+            matchId: editor.matchId,
+            minute: 0,
+            system: editor.system,
+            slots: persistedSlots,
+            identityIndex: tacticalPlayerIdentityIndex,
+            save: async () => {
+              const response = await supabase.rpc('save_match_tactical_snapshot', {
+                p_partido_id: editor.matchId,
+                p_minute: 0,
+                p_period: '1ª parte',
+                p_system: editor.system,
+                p_reason: 'Alineación inicial real corregida desde Estadísticas',
+                p_is_complete: true,
+                p_slots: persistedSlots.map((slot) => ({
+                  slot: slot.slot,
+                  jugador_id: slot.playerId || null,
+                  player_name_snapshot: slot.playerName || null,
+                })),
+                p_source_system_event_id: initialInterval?.sourceSystemEventId || null,
+              });
+              if (response.error) throw response.error;
+              return response.data;
+            },
+            reload: () => loadMatchStatsData(editor.matchId),
+            validateReloadedSnapshot: ({ reloaded: freshMatch }) => isReloadedTacticalDispositionReliable({
+              match: freshMatch,
+              minute: 0,
+              system: editor.system,
+            }),
+          });
+          setSelectedSystemMoment({ minute: 0, system: editor.system });
+        }
         setTacticalDispositionEditor(current => current?.matchId === editor.matchId ? null : current);
         setMobileTacticalSelection(null);
         setStatsSaveStatus('Alineación inicial guardada ✓');
         return;
-      }
-      if (editor.allowKnownPlayerSubset) {
-        const initialLineup = persistedSlots
-          .slice()
-          .sort((left, right) => left.slot - right.slot)
-          .map((slot) => slot.playerName);
-        const calledPlayers = safeArray(editor.knownPlayers).map((participant) => ({
-          id: participant.playerId,
-          name: participant.playerName,
-        }));
-        const squadSnapshot = buildMatchSquadSnapshot({
-          matchId: editor.matchId,
-          system: editor.system,
-          lineup: initialLineup,
-          rosterPlayers: players,
-          calledPlayers,
-          calledPlayerIds: selectedMatch.statsCalledPlayerIds,
-          statsPlayerData: selectedMatch.statsPlayerData,
-        });
-        const { error: squadError } = await supabase.rpc('save_match_squad_lineup_atomic', squadSnapshot);
-        if (squadError) throw squadError;
       }
       await saveTacticalDispositionWithReload({
         matchId: editor.matchId,
@@ -23342,11 +23360,6 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
     type: selectedMatchId && String(selectedMatchId) !== String(match.id) ? 'change-match' : 'change-match-section',
     execute: async () => {
       setSelectedMatchId(match.id);
-      setPostSubstitutionMatchId((current) => {
-        if (section === 'POST') return String(match.id);
-        if (section === 'PRE' || String(current) !== String(match.id)) return '';
-        return current;
-      });
       setMatchView(section === 'PRE' ? 'pre_partido' : section === 'ESTADÍSTICAS' ? 'estadisticas_partido' : section === 'IMPRESIÓN' ? 'impresion_partido' : 'post_partido');
       setMatchViewSection(section);
       if (section === 'PRE') {
@@ -23385,7 +23398,6 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
       setMatchView('lista_partidos');
       setSelectedMatchId(null);
       setMatchViewSection('PRE');
-      setPostSubstitutionMatchId('');
     },
   });
 

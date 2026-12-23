@@ -4,7 +4,6 @@ import {
   resolveMatchPlayerCandidate,
 } from './matchPlayerIdentity.js';
 import { getMatchStatus, isMatchScheduledInFuture } from './matchStatus.js';
-import { isStatsMatchCompleted } from './statsWorkingMinutes.js';
 
 const clean = (value) => String(value ?? '').trim();
 const rows = (value) => Array.isArray(value) ? value : [];
@@ -21,9 +20,8 @@ export const SUBSTITUTION_REASONS = Object.freeze([
   'other',
 ]);
 
-export const canEditMatchSubstitutionEvents = ({ match = {}, postMatchOpened = false, now = new Date() } = {}) => {
-  if (isStatsMatchCompleted(match, now)) return true;
-  if (!postMatchOpened || isMatchScheduledInFuture(match, now)) return false;
+export const canEditMatchSubstitutionEvents = ({ match = {}, now = new Date() } = {}) => {
+  if (!match?.id || isMatchScheduledInFuture(match, now)) return false;
   return !['postponed', 'suspended', 'cancelled'].includes(getMatchStatus(match, now));
 };
 

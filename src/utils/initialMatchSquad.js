@@ -1,4 +1,5 @@
 import { createMatchPlayerIdentityIndex, resolveMatchPlayerCandidate } from './matchPlayerIdentity.js';
+import { projectSubstitutionMinutes } from './matchSubstitutions.js';
 import { getTacticalParticipantKey, normalizeTacticalParticipant, moveTacticalDispositionPlayer, removeTacticalDispositionPlayer } from './tacticalDispositionEditor.js';
 import { validateMatchSquadSnapshot } from './statsSquadSnapshot.js';
 
@@ -87,4 +88,26 @@ export function initialSquadSnapshot(state, matchId, system) {
 export function initialSquadVersion(state) {
   const key = row => getTacticalParticipantKey(row, state.index);
   return JSON.stringify([state.lineup.map(row => row ? key(row) : ''), state.called.map(key).sort()]);
+}
+
+export function validateInitialSquadSubstitutionContinuity({ state, events = [], duration = 90 } = {}) {
+  const key = row => getTacticalParticipantKey(row, state?.index);
+  const projection = projectSubstitutionMinutes({
+    initialPlayers: list(state?.lineup).filter(Boolean),
+    events,
+    duration,
+  });
+  const called = new Set(list(state?.called).map(key).filter(Boolean));
+  const missingCallups = list(events).flatMap(event => [
+    event.outgoingPlayer,
+    event.incomingPlayer,
+  ]).filter(player => {
+    const identity = key(player);
+    return !identity || !called.has(identity);
+  });
+  const errors = [...projection.errors];
+  if (missingCallups.length) {
+    errors.push(`Hay ${missingCallups.length} participantes de sustituciones fuera de la convocatoria propuesta.`);
+  }
+  return { ...projection, valid: projection.valid && !missingCallups.length, errors };
 }

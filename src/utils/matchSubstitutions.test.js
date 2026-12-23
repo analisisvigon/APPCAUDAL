@@ -16,32 +16,36 @@ const starters = [
 ];
 const matchDay = new Date(2026, 6, 20, 12, 0, 0);
 const postMatch = { id: 'post-match', date: '2026-07-20', time: '11:00', status: 'Previa' };
-assert.equal(canEditMatchSubstitutionEvents({ match: postMatch, now: matchDay }), false, 'PRE no habilita sustituciones reales');
-assert.equal(canEditMatchSubstitutionEvents({ match: postMatch, postMatchOpened: true, now: matchDay }), true, 'POST abierto permite registrar cambios antes del cierre');
+assert.equal(canEditMatchSubstitutionEvents({ match: postMatch, now: matchDay }), true, 'Estadísticas habilita el registro sin exigir entrar en POST');
 assert.equal(canEditMatchSubstitutionEvents({
   match: { ...postMatch, date: '2026-07-21' },
-  postMatchOpened: true,
   now: matchDay,
 }), false, 'POST no habilita cambios en partidos futuros');
 assert.equal(canEditMatchSubstitutionEvents({
-  match: { ...postMatch, date: '2026-07-17' },
-  postMatchOpened: true,
+  match: { ...postMatch, time: '21:00' },
   now: matchDay,
-}), true, 'POST permite registrar partidos disputados varios días después');
+}), false, 'un partido de hoy aún no iniciado permanece bloqueado');
+assert.equal(canEditMatchSubstitutionEvents({
+  match: { ...postMatch, date: '2026-07-17' },
+  now: matchDay,
+}), true, 'se pueden registrar partidos disputados varios días después desde Estadísticas');
 assert.equal(canEditMatchSubstitutionEvents({
   match: { ...postMatch, status: 'Aplazado' },
-  postMatchOpened: true,
   now: matchDay,
-}), false, 'POST no habilita sustituciones en partidos aplazados');
+}), false, 'los partidos aplazados permanecen bloqueados');
 assert.equal(canEditMatchSubstitutionEvents({
   match: { ...postMatch, status: 'Cancelado' },
-  postMatchOpened: true,
   now: matchDay,
-}), false, 'POST no habilita sustituciones en partidos cancelados');
+}), false, 'los partidos cancelados permanecen bloqueados');
+assert.equal(canEditMatchSubstitutionEvents({
+  match: { ...postMatch, status: 'Suspendido' },
+  now: matchDay,
+}), false, 'los partidos suspendidos permanecen bloqueados');
 assert.equal(canEditMatchSubstitutionEvents({
   match: { ...postMatch, status: 'Finalizado' },
   now: matchDay,
 }), true, 'el flujo existente para partidos finalizados se conserva');
+assert.equal(canEditMatchSubstitutionEvents({ match: {}, now: matchDay }), false, 'no se habilita sin partido seleccionado');
 
 const chain = [
   {
@@ -207,8 +211,8 @@ assert.equal(ambiguousLegacy.valid, false);
 assert.match(ambiguousLegacy.errors.join(','), /LEGACY_INCOMING_IDENTITY_AMBIGUOUS/);
 
 const appSource = fs.readFileSync(new URL('../App.jsx', import.meta.url), 'utf8');
-assert.match(appSource, /if \(section === 'POST'\) return String\(match\.id\)/, 'entrar en POST autoriza la edición previa al cierre');
-assert.match(appSource, /safeArray\(match\?\.substitutionEvents\)\.length > 0/, 'un evento persistido conserva la edición tras reabrir el partido');
+assert.doesNotMatch(appSource, /postSubstitutionMatchId|Abre POST para registrar sustituciones/);
+assert.match(appSource, /canEditSelectedMatchSubstitutions = \(match = selectedMatch\) => canEditMatchSubstitutionEvents\(\{ match \}\)/, 'Estadísticas habilita el flujo sin depender de POST');
 assert.match(appSource, /onFieldOptions: participants\.filter/);
 assert.match(appSource, /benchOptions: participants\.filter/);
 assert.match(appSource, /mutate_match_substitution_atomic/);
