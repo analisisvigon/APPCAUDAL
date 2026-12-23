@@ -24,15 +24,20 @@ assert.equal(canEditMatchSubstitutionEvents({
   now: matchDay,
 }), false, 'POST no habilita cambios en partidos futuros');
 assert.equal(canEditMatchSubstitutionEvents({
-  match: { ...postMatch, date: '2026-07-19' },
+  match: { ...postMatch, date: '2026-07-17' },
   postMatchOpened: true,
   now: matchDay,
-}), false, 'abrir POST no amplía la edición de partidos históricos pendientes');
+}), true, 'POST permite registrar partidos disputados varios días después');
 assert.equal(canEditMatchSubstitutionEvents({
   match: { ...postMatch, status: 'Aplazado' },
   postMatchOpened: true,
   now: matchDay,
 }), false, 'POST no habilita sustituciones en partidos aplazados');
+assert.equal(canEditMatchSubstitutionEvents({
+  match: { ...postMatch, status: 'Cancelado' },
+  postMatchOpened: true,
+  now: matchDay,
+}), false, 'POST no habilita sustituciones en partidos cancelados');
 assert.equal(canEditMatchSubstitutionEvents({
   match: { ...postMatch, status: 'Finalizado' },
   now: matchDay,
