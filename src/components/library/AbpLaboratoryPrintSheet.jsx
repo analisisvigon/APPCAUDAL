@@ -25,7 +25,7 @@ export default function AbpLaboratoryPrintSheet({ items, includeVideos = true, b
     const play = buildSetPiecePrintPlayModel({ ...item, titulo: item.nombre, consigna: meta.generalInstruction }, [], index+1, { totalPlayCount: items.length });
     const chronology = getSetPieceChronology(item.elements, []);
     const ownIds = new Set(getDrawableSetPieceElements(item.elements).filter(element => element.type === 'player').map(element => element.id));
-    const layers = dorsalMode === 'structure' ? { ...play.displayLayers, dorsals: false, abbreviations: false, roles: false, chronology: false }
+    const layers = dorsalMode === 'structure' ? { ...play.displayLayers, dorsals: false, abbreviations: false, roles: false, chronology: false, zones: false, texts: false }
       : dorsalMode === 'numbers' ? { ...play.displayLayers, dorsals: true } : play.displayLayers;
     const ownIdentity = (row, value) => ownIds.has(row.id) && dorsalMode !== 'numbers'
       ? dorsalMode === 'manual' ? <span className="abp-manual-dorsal-line" aria-label="Dorsal para completar a mano" /> : null

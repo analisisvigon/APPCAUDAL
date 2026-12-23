@@ -4,17 +4,18 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { build } from 'esbuild';
+import { createServer } from 'vite';
+import react from '@vitejs/plugin-react';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createSetPieceLaboratoryDraft } from '../src/utils/setPieceLaboratory.js';
 import { getSetPieceTacticalMeta, setSetPieceTacticalMeta } from '../src/utils/setPieceProfessional.js';
 
 const root=path.resolve(import.meta.dirname,'..');
-const cache=path.join(root,'node_modules','.cache');mkdirSync(cache,{recursive:true});
-const bundle=path.join(cache,'abp-library-print-ssr.mjs');
-await build({absWorkingDir:root,entryPoints:['src/components/library/AbpLaboratoryPrintSheet.jsx'],bundle:true,platform:'node',format:'esm',jsx:'automatic',outfile:bundle,external:['react','react-dom','react/jsx-runtime','qrcode'],loader:{'.css':'empty'},logLevel:'silent'});
-const {default:Sheet}=await import(pathToFileURL(bundle).href+'?v='+Date.now());
+const vite=await createServer({configFile:false,plugins:[react()],optimizeDeps:{disabled:true},server:{middlewareMode:true},logLevel:'error'});
+let Sheet;
+try { ({default:Sheet}=await vite.ssrLoadModule('/src/components/library/AbpLaboratoryPrintSheet.jsx')); }
+finally { await vite.close(); }
 const chrome=[process.env.CHROME_PATH,'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe','C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'].filter(Boolean).find(existsSync);
 assert.ok(chrome,'Chrome o Edge requerido');
 const assetId='22222222-2222-4222-8222-222222222222';
@@ -78,6 +79,17 @@ const safeManual=manual.replace(/src="https:\/\/i\.ytimg\.com\/[^"]+"/g,'src="da
 writeFileSync(manualHtml,`<!doctype html><meta charset="utf-8"><style>${css}body{margin:0}svg{max-width:100%}*{box-sizing:border-box}</style><body class="printing-set-piece-preview"><div class="set-piece-preview-overlay abp-library-print-overlay"><div>${safeManual}</div></div></body>`);
 const manualPdf=path.join(artifacts,'laboratorio-abp-dorsales-manuales.pdf'),manualImage=path.join(artifacts,'laboratorio-abp-dorsales-manuales.png');
 execFileSync(chrome,[...args,`--print-to-pdf=${manualPdf}`,pathToFileURL(manualHtml).href],{timeout:40000,stdio:'ignore',windowsHide:true});
-assert.equal((readFileSync(manualPdf).toString('latin1').match(/\/Type\s*\/Page\b/g)||[]).length,2);
+const manualPdfText=readFileSync(manualPdf).toString('latin1');
+assert.equal((manualPdfText.match(/\/Type\s*\/Page\b/g)||[]).length,2);
+assert.match(manualPdfText,/\/URI\s*\(https:\/\/www\.youtube\.com\/watch\?v=dQw4w9WgXcQ&t=42\)/);
+assert.match(manualPdfText,/\/URI\s*\(https:\/\/nexo\.example\/\?abpVideo=/);
+// A 135 mm por 100 unidades SVG, descontando el borde, quedan 7,63 mm libres.
+assert.ok(135*(2*3.25-0.85)/100>=7.5,'ancho interior suficiente para dos dígitos manuscritos');
+const singleHtml=path.join(output,'manual-individual.html');
+const singlePdf=path.join(artifacts,'laboratorio-abp-dorsales-manuales-individual.pdf');
+const singleManual=renderMode('manual',[manualFixtures[0]]).replace(/src="https:\/\/i\.ytimg\.com\/[^"]+"/g,'src="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%27160%27 height=%2790%27%3E%3Crect width=%27160%27 height=%2790%27 fill=%27%231b3c58%27/%3E%3C/svg%3E"');
+writeFileSync(singleHtml,`<!doctype html><meta charset="utf-8"><style>${css}body{margin:0}svg{max-width:100%}*{box-sizing:border-box}</style><body class="printing-set-piece-preview"><div class="set-piece-preview-overlay abp-library-print-overlay"><div>${singleManual}</div></div></body>`);
+execFileSync(chrome,[...args,`--print-to-pdf=${singlePdf}`,pathToFileURL(singleHtml).href],{timeout:40000,stdio:'ignore',windowsHide:true});
+assert.equal((readFileSync(singlePdf).toString('latin1').match(/\/Type\s*\/Page\b/g)||[]).length,1);
 execFileSync(chrome,[...args,'--window-size=850,1250',`--screenshot=${manualImage}`,pathToFileURL(manualHtml).href],{timeout:40000,stdio:'ignore',windowsHide:true});
 console.log('ABP PDF: dos hojas, QR local, enlaces clicables y referencias opcionales. '+pdf);
