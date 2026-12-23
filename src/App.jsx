@@ -9,6 +9,7 @@ import { groupRosterPlayers } from './utils/rosterGroups';
 import { SportsContextCoordinator, loadAuthorizedSportsContexts, loadOperationalPreferredContextId, verifySelectableSportsContext, verifySportsContext } from './sports/authorizedContext';
 import { authorizeMatchCreation, chooseMatchCreateCtsId } from './sports/matchCreationContext.js';
 import { savePreMatchLineup } from './utils/preMatchLineupStore.js';
+import { createInitialSquad, editInitialSquad, initialSquadRows, initialSquadSnapshot, initialSquadVersion } from './utils/initialMatchSquad.js';
 import {
   assertCtsCreate, assertCtsMatchWrite, canWriteOperationalCts,
   createAndConfirmCtsPlayer, resolveRosterContext,
@@ -7014,7 +7015,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
       const [partidoResponse, convocadosResponse, slotsResponse, notesResponse, rivalPlayersResponse] = await Promise.all([
         supabase.from("partidos").select("*").eq("id", partidoId).single(),
         supabase.from("partido_convocados").select("*").eq("partido_id", partidoId),
-        supabase.from("partido_alineacion_slots").select("*").eq("partido_id", partidoId).in("scope", ["pre_caudal", "pre_rival"]).order("slot", { ascending: true }),
+        supabase.from("partido_alineacion_slots").select("*").eq("partido_id", partidoId).in("scope", ["pre_caudal", "pre_rival", "stats"]).order("slot", { ascending: true }),
         supabase.from("partido_notas_individuales_pre").select("*").eq("partido_id", partidoId),
         supabase.from("jugadores_rivales").select("*"),
       ]);
@@ -7060,6 +7061,10 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
           .filter((row) => row.player_name && isUuid(row.jugador_id))
           .map((row) => [row.player_name, row.jugador_id])),
         preCaudalLineup,
+        statsLineup: hydrateStatsLineup((slotsResponse.data || []).filter(slot => slot.scope === 'stats')),
+        lineupSlots: { stats: (slotsResponse.data || []).filter(slot => slot.scope === 'stats').map(slot => ({
+          scope: 'stats', slot: Number(slot.slot), playerName: slot.player_name || '', jugadorId: slot.jugador_id || null,
+        })) },
         preRivalLineup,
         preRivalLineupPlayers,
         prePlayerNotes,
@@ -8003,6 +8008,9 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
     const match = matches.find((item) => item.id === selectedMatchId) ?? null;
     if (!match) return null;
     const statsSystem = resolveMatchStatsFormation(match, ownDefaultFormation);
+    if (getMatchStatus(match) === 'scheduled' && safeArray(match.lineupSlots?.stats).length) {
+      return { ...match, statsSystem, preCaudalLineup: safeArray(match.statsLineup) };
+    }
     return match.statsSystem === statsSystem ? match : { ...match, statsSystem };
   }, [selectedMatchId, matches, ownDefaultFormation]);
   const selectedMatchCaptainResolution = useMemo(() => resolveMatchCaptain({
@@ -16020,6 +16028,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
 
   const openStatsCallupPanel = async () => {
     if (!selectedMatch) return;
+    if (tacticalDispositionEditor && !tacticalDispositionEditor.initialSquad) return;
     setStatsCallupError('');
     setSelectedStatsCallups([]);
     setStatsCallupFilter('TODOS');
@@ -16042,6 +16051,11 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
 
   const removeStatsCalledPlayer = async (playerName) => {
     if (!selectedMatch) return;
+    if (tacticalDispositionEditor?.initialSquad || isPreparingInitialSquad(selectedMatch)) {
+      const candidates = players.filter(player => player.name === playerName);
+      if (candidates.length === 1) changeInitialSquad(candidates[0], 'Fuera');
+      return;
+    }
     const sourceMatch = selectedMatch.statsDataLoaded ? selectedMatch : await loadMatchStatsData(selectedMatch.id);
     if (!sourceMatch) return null;
     const nextCalledNames = safeArray(sourceMatch.statsCalledPlayers).filter((name) => name !== playerName);
@@ -16056,6 +16070,23 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
 
   const addStatsCalledPlayersBulk = async (playerNames) => {
     if (!selectedMatch) return 0;
+    if (tacticalDispositionEditor?.initialSquad || isPreparingInitialSquad(selectedMatch)) {
+      const candidates = playerNames.flatMap(name => {
+        const matches = players.filter(player => player.name === name);
+        return matches.length === 1 && isPlayerAvailable(matches[0]) ? matches : [];
+      });
+      setTacticalDispositionEditor(current => {
+        const editor = current || createInitialSquadEditor(selectedMatch);
+        if (editor.saving || !editor.initialSquad) return current;
+        const initialSquad = candidates.reduce((state, player) => {
+          const identity = getTacticalParticipantKey(player, state.index);
+          return state.called.some(row => getTacticalParticipantKey(row, state.index) === identity)
+            ? state : editInitialSquad(state, player, 'Suplente');
+        }, editor.initialSquad);
+        return { ...editor, initialSquad, lineup: initialSquad.lineup, knownPlayers: initialSquad.called };
+      });
+      return candidates.length;
+    }
     const currentCalled = new Set(getStatsCalledPlayerNames().map(normalizePlayerIdentityName));
     const uniqueNames = Array.from(new Set(playerNames)).filter(
       (playerName) => playerName && !currentCalled.has(normalizePlayerIdentityName(playerName))
@@ -16114,6 +16145,15 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
   };
 
   const markAllStatsCalledAsSubstitutes = async () => {
+    if (selectedMatch && (tacticalDispositionEditor?.initialSquad || isPreparingInitialSquad(selectedMatch))) {
+      setTacticalDispositionEditor(current => {
+        const editor = current || createInitialSquadEditor(selectedMatch);
+        if (!editor.initialSquad || editor.saving) return current;
+        const initialSquad = { ...editor.initialSquad, lineup: Array(11).fill(null) };
+        return { ...editor, initialSquad, lineup: initialSquad.lineup, captainPlayerId: null };
+      });
+      return;
+    }
     if (!selectedMatch) return;
     const calledPlayers = getStatsCalledPlayers();
     if (!calledPlayers.length) return;
@@ -16126,6 +16166,10 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
 
   const markStatsLineupAsStarters = async () => {
     if (!selectedMatch) return;
+    if (tacticalDispositionEditor?.initialSquad || isPreparingInitialSquad(selectedMatch)) {
+      setTacticalDispositionEditor(current => current || createInitialSquadEditor(selectedMatch));
+      return;
+    }
     const starterNames = Array.from(new Set((selectedMatch.statsLineup || []).filter(Boolean)));
     if (!starterNames.length) return;
     return persistStatsSquadSnapshot({
@@ -16615,6 +16659,9 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
   };
 
   const getStatsParticipationSummary = () => {
+    if (isPreparingInitialSquad(selectedMatch)) return {
+      starters: getStatsCallupCounts().starters, used: 0, unusedSubs: 0, substitutions: 0,
+    };
     const called = getStatsCalledPlayers();
     const starters = normalizeStatsLineup(selectedMatch?.statsLineup || []).filter(Boolean);
     const used = called.filter((player) => {
@@ -16634,6 +16681,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
   };
 
   const getStatsMvp = () => {
+    if (isPreparingInitialSquad(selectedMatch)) return null;
     const called = getStatsCalledPlayers();
     if (!called.length) return null;
     const ranked = called
@@ -16667,6 +16715,24 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
   };
 
   const getStatsSquadRows = () => {
+    if (tacticalDispositionEditor?.initialSquad && tacticalDispositionEditor.matchId === selectedMatch?.id) {
+      return initialSquadRows(tacticalDispositionEditor.initialSquad).map(row => ({
+        ...row, stats: row.status === 'Fuera' ? null : { ...getStatsPlayerData(row.player.name), role: row.status },
+      }));
+    }
+    if (statsLineupProposal?.matchId === selectedMatch?.id && statsLineupProposal) {
+      const state = createInitialSquad({ players,
+        lineup: statsLineupProposal.lineup.map(playerName => ({ playerName, playerId: statsLineupProposal.playerIdsByName?.[playerName] })),
+        called: statsLineupProposal.calledPlayerNames.map(playerName => ({ playerName, playerId: statsLineupProposal.playerIdsByName?.[playerName] })),
+      });
+      return initialSquadRows(state).map(row => ({ ...row, stats: row.status === 'Fuera' ? null : { ...getStatsPlayerData(row.player.name), role: row.status } }));
+    }
+    if (selectedMatch && !statsLineupProposal && (isPreparingInitialSquad(selectedMatch) ||
+        safeArray(selectedMatch.lineupSlots?.stats).length || safeArray(selectedMatch.statsLineup).some(Boolean))) {
+      return initialSquadRows(createInitialSquad({ match: selectedMatch, players })).map(row => ({
+        ...row, stats: row.status === 'Fuera' ? null : { ...getStatsPlayerData(row.player.name), role: row.status },
+      }));
+    }
     const calledPlayers = getStatsCalledPlayers();
     const calledNames = new Set(calledPlayers.map((player) => normalizePlayerIdentityName(player.name)));
     const rosterNames = new Set(players.map((player) => normalizePlayerIdentityName(player.name)));
@@ -16786,6 +16852,16 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
       ...nextLineup.filter(Boolean),
     ]));
     const nextCalledPlayerIds = { ...safeObject(selectedMatch.statsCalledPlayerIds), ...safeObject(playerIdsByName) };
+    if (isPreparingInitialSquad(selectedMatch)) {
+      const editor = createInitialSquadEditor(selectedMatch);
+      const initialSquad = createInitialSquad({ players,
+        lineup: nextLineup.map(playerName => ({ playerName, playerId: nextCalledPlayerIds[playerName] })),
+        called: nextCalledPlayerNames.map(playerName => ({ playerName, playerId: nextCalledPlayerIds[playerName] })),
+      });
+      setTacticalDispositionEditor({ ...editor, system: nextSystem, initialSquad,
+        lineup: initialSquad.lineup, knownPlayers: initialSquad.called, error: [...warnings, ...initialSquad.warnings].join(' ') });
+      return;
+    }
     setStatsLineupProposal((current) => ({
       matchId: selectedMatch.id,
       originalLineup: current?.matchId === selectedMatch.id ? current.originalLineup : normalizeStatsLineup(selectedMatch.statsLineup || []),
@@ -16900,6 +16976,13 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
   };
 
   const saveStatsPlayerRole = async (playerName, role) => {
+    const reference = typeof playerName === 'object' ? playerName : players.find(player => player.name === playerName);
+    if (selectedMatch && (tacticalDispositionEditor?.initialSquad || isPreparingInitialSquad(selectedMatch))) {
+      if (reference) changeInitialSquad(reference, role);
+      return;
+    }
+    if (tacticalDispositionEditor) return;
+    if (typeof playerName === 'object') playerName = playerName.name || playerName.playerName;
     if (!selectedMatch || !playerName) return;
     if (statsLineupProposal?.matchId === selectedMatch.id) {
       const nextLineup = normalizeStatsLineup(selectedMatch.statsLineup || []);
@@ -17039,6 +17122,12 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
   };
 
   const updateStatsLineupSlot = async (slotIndex, playerName) => {
+    const reference = typeof playerName === 'object' ? playerName : players.find(player => player.name === playerName);
+    if (selectedMatch && (tacticalDispositionEditor?.initialSquad || isPreparingInitialSquad(selectedMatch))) {
+      if (reference) changeInitialSquad(reference, 'Titular', slotIndex);
+      return;
+    }
+    if (typeof playerName === 'object') playerName = playerName.name || playerName.playerName;
     if (!selectedMatch || !playerName) return;
     if (statsSquadSaveInFlightRef.current) return;
     if (statsLineupProposal?.matchId === selectedMatch.id) {
@@ -17078,6 +17167,13 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
 
   const updateStatsSystem = async (system) => {
     if (!selectedMatch) return;
+    if (tacticalDispositionEditor?.initialSquad || isPreparingInitialSquad(selectedMatch)) {
+      setTacticalDispositionEditor(current => {
+        const editor = current || createInitialSquadEditor(selectedMatch);
+        return editor.saving ? editor : { ...editor, system };
+      });
+      return;
+    }
     if (statsLineupProposal?.matchId === selectedMatch.id) {
       stageStatsLineupProposal({
         lineup: selectedMatch.statsLineup,
@@ -17257,6 +17353,14 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
   const updateMatchCaptain = async (captainPlayerId) => {
     if (!selectedMatch) return;
     const nextCaptainId = captainPlayerId || null;
+    if (tacticalDispositionEditor?.initialSquad || isPreparingInitialSquad(selectedMatch)) {
+      setTacticalDispositionEditor(current => {
+        const editor = current || createInitialSquadEditor(selectedMatch);
+        if (editor.saving || (nextCaptainId && !editor.lineup.some(row => row?.playerId === nextCaptainId))) return current;
+        return { ...editor, captainPlayerId: nextCaptainId };
+      });
+      return;
+    }
     if (nextCaptainId && !selectedMatchCaptainResolution.starterPlayerIds.includes(String(nextCaptainId))) {
       setStatsError('El override de capitán solo puede asignarse a un jugador del XI inicial real.');
       return;
@@ -17276,7 +17380,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
 
   const handleDropOnStatsLineupSlot = (slotIndex) => {
     if (!draggedPlayer || statsSquadSaveInFlightRef.current) return;
-    updateStatsLineupSlot(slotIndex, normalizeSquadEntry(draggedPlayer).name);
+    updateStatsLineupSlot(slotIndex, draggedPlayer);
     setDraggedPlayer(null);
   };
 
@@ -18887,6 +18991,44 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
 
   const tacticalPlayerIdentityIndex = createMatchPlayerIdentityIndex(players);
 
+  const isPreparingInitialSquad = match => Boolean(match) && ['scheduled','pending_result'].includes(getMatchStatus(match))
+    && !['finalizado','jugado','played','finished','cerrado','closed','revisado','reviewed'].includes(String(match?.status || '').toLowerCase().trim())
+    && !safeArray(match.substitutionEvents).length && !safeArray(match.systemEvents).length
+    && !safeArray(match.quickEvents).length && !safeArray(match.statsGoalEvents).length
+    && !Object.values(safeObject(match.statsPlayerData)).some(row => Number(row?.minutes) > 0 ||
+      row?.replacementName || row?.red || row?.yellow || Number(row?.yellowCount) > 0 || Number(row?.rating) > 0);
+
+  const createInitialSquadEditor = (match, interval = null) => {
+    const initialSquad = createInitialSquad({ match, players });
+    return {
+      matchId: match.id, intervalId: interval?.id || '', minute: 0,
+      toMinute: interval?.toMinute || getMatchDurationMinutes(match), period: '1ª parte',
+      system: resolveMatchStatsFormation(match, ownDefaultFormation), initialSquad,
+      captainPlayerId: match.captainPlayerId || null,
+      baseline: initialSquadVersion(initialSquad),
+      baselineSystem: resolveMatchStatsFormation(match, ownDefaultFormation),
+      baselineCaptain: match.captainPlayerId || null,
+      lineup: initialSquad.lineup, knownPlayers: initialSquad.called, allowKnownPlayerSubset: true,
+      saving: false, error: initialSquad.warnings.join(' '),
+    };
+  };
+
+  const changeInitialSquad = (player, role, targetSlot) => {
+    if (!selectedMatch || statsSquadSaveInFlightRef.current) return;
+    setTacticalDispositionEditor(current => {
+      if (current?.saving || (current && !current.initialSquad)) return current;
+      const editor = current || createInitialSquadEditor(selectedMatch);
+      if (editor.matchId !== selectedMatch.id) return current;
+      try {
+        const initialSquad = editInitialSquad(editor.initialSquad, player, role, targetSlot);
+        return { ...editor, initialSquad, lineup: initialSquad.lineup, knownPlayers: initialSquad.called,
+          captainPlayerId: initialSquad.lineup.some(row => row?.playerId === editor.captainPlayerId) ? editor.captainPlayerId : null, error: '' };
+      } catch (error) {
+        return { ...editor, error: error.message };
+      }
+    });
+  };
+
   const enrichTacticalParticipant = (row = {}) => {
     const participant = normalizeTacticalParticipant(row);
     const rosterPlayer = resolveMatchPlayerCandidate({
@@ -18908,6 +19050,12 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
 
   const openTacticalDispositionEditor = ({ interval, history, match = selectedMatch }) => {
     if (!match || !interval || statsLineupProposal?.matchId === match.id) return;
+    if (Number(interval.fromMinute) === 0 && isPreparingInitialSquad(match)) {
+      setTacticalDispositionEditor(createInitialSquadEditor(match, interval));
+      setDraggedPlayer(null);
+      setMobileTacticalSelection(null);
+      return;
+    }
     const reconstructed = buildKnownOnFieldPlayers({
       initialSlots: getMatchInitialTacticalSlots(match),
       playerStats: safeObject(match.statsPlayerData),
@@ -18977,6 +19125,11 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
   };
 
   const moveTacticalEditorPlayer = (player, targetSlot) => {
+    if (tacticalDispositionEditor?.initialSquad) {
+      changeInitialSquad(player, 'Titular', targetSlot);
+      setDraggedPlayer(null);
+      return;
+    }
     setTacticalDispositionEditor((current) => current ? {
       ...current,
       lineup: moveTacticalDispositionPlayer({ lineup: current.lineup, player, targetSlot, identityIndex: tacticalPlayerIdentityIndex }),
@@ -19015,6 +19168,11 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
     suppressStatsDispositionClickRef.current = true;
     window.setTimeout(() => { suppressStatsDispositionClickRef.current = false; }, 0);
     const targetElement = document.elementFromPoint(event.clientX, event.clientY);
+    const squadZone = targetElement?.closest('[data-initial-squad-zone]');
+    if (squadZone && tacticalDispositionEditor?.initialSquad) {
+      changeInitialSquad(drag.participant, squadZone.dataset.initialSquadZone);
+      return;
+    }
     const targetSlot = targetElement?.closest('[data-stats-slot-index]');
     const sourcePitch = event.currentTarget.closest('.stats-match-pitch');
     if (!targetSlot || targetSlot.closest('.stats-match-pitch') !== sourcePitch) return;
@@ -19028,6 +19186,12 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
   };
 
   const sendTacticalEditorPlayerToBench = (player) => {
+    if (tacticalDispositionEditor?.initialSquad) {
+      changeInitialSquad(player, 'Suplente');
+      setDraggedPlayer(null);
+      setMobileTacticalSelection(null);
+      return;
+    }
     setTacticalDispositionEditor((current) => current ? {
       ...current,
       lineup: removeTacticalDispositionPlayer({ lineup: current.lineup, player, identityIndex: tacticalPlayerIdentityIndex }),
@@ -19047,7 +19211,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
 
   const saveTacticalDispositionEditor = async () => {
     const editor = tacticalDispositionEditor;
-    if (!selectedMatch || !editor || editor.matchId !== selectedMatch.id || editor.saving) return;
+    if (!selectedMatch || !editor || editor.matchId !== selectedMatch.id || editor.saving || statsSquadSaveInFlightRef.current) return;
     const systemSlots = getTacticalSnapshotFormationSlots(editor.system);
     const validation = validateTacticalDisposition({
       lineup: editor.lineup,
@@ -19070,7 +19234,40 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
     setTacticalDispositionEditor((current) => current ? { ...current, saving: true, error: '' } : current);
     setStatsError('');
     setStatsSaveStatus('Guardando disposición…');
+    if (editor.initialSquad) statsSquadSaveInFlightRef.current = true;
     try {
+      if (editor.initialSquad) {
+        const latest = await loadMatchStatsData(editor.matchId);
+        if (!latest || !isPreparingInitialSquad(latest)) throw new Error('El partido no está disponible para preparar el XI inicial. Recarga su estado.');
+        if (initialSquadVersion(createInitialSquad({ match: latest, players })) !== editor.baseline ||
+            resolveMatchStatsFormation(latest, ownDefaultFormation) !== editor.baselineSystem ||
+            (latest.captainPlayerId || null) !== editor.baselineCaptain)
+          throw new Error('El XI, la convocatoria o el capitán han cambiado desde que abriste el editor. Cancela y vuelve a abrirlo.');
+        const snapshot = initialSquadSnapshot(editor.initialSquad, editor.matchId, editor.system);
+        // Confirmar el XI usa el contrato de convocatoria existente. No registra
+        // cambios de partido, snapshots de juego ni minutos de participación.
+        const { error } = await supabase.rpc('save_match_squad_lineup_atomic', snapshot);
+        if (error) throw error;
+        if ((latest.captainPlayerId || null) !== (editor.captainPlayerId || null)) {
+          const { data: updated, error: captainError } = await supabase.from('partidos')
+            .update({ captain_player_id: editor.captainPlayerId || null }).eq('id', editor.matchId).select('id').maybeSingle();
+          if (captainError || !updated) throw captainError || new Error('No se pudo confirmar el capitán.');
+        }
+        const reloaded = await loadMatchStatsData(editor.matchId);
+        if (!reloaded) throw new Error('No se pudo verificar el guardado del XI.');
+        const fresh = createInitialSquad({ match: reloaded, players });
+        const key = row => getTacticalParticipantKey(row, tacticalPlayerIdentityIndex);
+        if (fresh.lineup.some((row, i) => key(row) !== key(editor.lineup[i])) ||
+            fresh.called.length !== editor.knownPlayers.length ||
+            fresh.called.some(row => !editor.knownPlayers.some(player => key(player) === key(row))) ||
+            resolveMatchStatsFormation(reloaded, ownDefaultFormation) !== editor.system ||
+            (reloaded.captainPlayerId || null) !== (editor.captainPlayerId || null))
+          throw new Error('El servidor no confirmó el XI y la convocatoria. Recarga antes de reintentar.');
+        setTacticalDispositionEditor(current => current?.matchId === editor.matchId ? null : current);
+        setMobileTacticalSelection(null);
+        setStatsSaveStatus('Alineación inicial guardada ✓');
+        return;
+      }
       if (editor.allowKnownPlayerSubset) {
         const initialLineup = persistedSlots
           .slice()
@@ -19132,15 +19329,18 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
     } catch (saveError) {
       console.error('Error guardando y verificando la disposición táctica:', saveError);
       const message = saveError.message || 'No se pudo guardar la disposición táctica.';
-      setTacticalDispositionEditor((current) => current ? { ...current, saving: false, error: message } : current);
+      setTacticalDispositionEditor((current) => current?.matchId === editor.matchId ? { ...current, saving: false, error: message } : current);
       setStatsSaveStatus('Error al guardar');
       setStatsError(message);
+    } finally {
+      if (editor.initialSquad) statsSquadSaveInFlightRef.current = false;
     }
   };
 
   const renderStatsPitch = () => {
     if (!selectedMatch) return null;
     const hasLocalProposal = statsLineupProposal?.matchId === selectedMatch.id;
+    const preparing = isPreparingInitialSquad(selectedMatch) && !hasLocalProposal;
     const tacticalHistory = getMatchTacticalHistory(selectedMatch);
     const tacticalCoverage = buildSeasonTacticalCoverageAudit([{
       matchId: selectedMatch.id,
@@ -19158,13 +19358,13 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
       || selectedSegment?.intervals[selectedSegment.intervals.length - 1]
       || null;
     const editingDisposition = tacticalDispositionEditor?.matchId === selectedMatch.id
-      && tacticalDispositionEditor.minute === selectedInterval?.fromMinute
-      && tacticalDispositionEditor.system === selectedInterval?.system;
+      && (Boolean(tacticalDispositionEditor.initialSquad) || (tacticalDispositionEditor.minute === selectedInterval?.fromMinute
+      && tacticalDispositionEditor.system === selectedInterval?.system));
     const activeSystem = hasLocalProposal
       ? statsLineupProposal.system
       : editingDisposition
         ? tacticalDispositionEditor.system
-        : selectedSegment?.system || resolveMatchStatsFormation(selectedMatch, ownDefaultFormation);
+        : preparing ? resolveMatchStatsFormation(selectedMatch, ownDefaultFormation) : selectedSegment?.system || resolveMatchStatsFormation(selectedMatch, ownDefaultFormation);
     const activeSystemFromMinute = hasLocalProposal ? 0 : selectedInterval?.fromMinute ?? selectedSegment?.fromMinute ?? 0;
     const activeSystemToMinute = hasLocalProposal ? getMatchDurationMinutes(selectedMatch) : selectedInterval?.toMinute ?? selectedSegment?.toMinute ?? getMatchDurationMinutes(selectedMatch);
     const activeSnapshotParticipants = selectedInterval?.isComplete
@@ -19173,13 +19373,14 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
           return lineup;
         }, Array(11).fill(null))
       : [];
+    const preparedSquad = preparing ? createInitialSquad({ match: selectedMatch, players }) : null;
     const visibleParticipants = editingDisposition
       ? safeArray(tacticalDispositionEditor.lineup)
       : hasLocalProposal
         ? safeArray(selectedMatch.statsLineup).map((playerName) => enrichTacticalParticipant({ playerName }))
-        : activeSnapshotParticipants;
-    const dispositionAvailable = hasLocalProposal || editingDisposition || Boolean(selectedInterval?.isComplete && activeSnapshotParticipants.filter(Boolean).length === 11);
-    const historyBrowsing = !hasLocalProposal && !editingDisposition && (tacticalHistory.systemSegments.length > 1 || tacticalHistory.intervals.length > 1);
+        : preparing ? preparedSquad.lineup : activeSnapshotParticipants;
+    const dispositionAvailable = preparing || hasLocalProposal || editingDisposition || Boolean(selectedInterval?.isComplete && activeSnapshotParticipants.filter(Boolean).length === 11);
+    const historyBrowsing = !preparing && !hasLocalProposal && !editingDisposition && (tacticalHistory.systemSegments.length > 1 || tacticalHistory.intervals.length > 1);
     const tacticalFormationSlots = getTacticalSnapshotFormationSlots(activeSystem);
     const coordinates = tacticalFormationSlots.map(({ x, y }) => ({ x, y }));
     const pendingTacticalPlayers = editingDisposition ? getTacticalEditorPendingPlayers() : [];
@@ -19221,7 +19422,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
         identityIndex: tacticalPlayerIdentityIndex,
       }).candidate;
       const stats = playerName ? getStatsPlayerData(playerName) : null;
-      const isCaptain = Boolean(player?.id && selectedMatchCaptainResolution.playerId === player.id);
+      const isCaptain = Boolean(player?.id && (tacticalDispositionEditor?.initialSquad ? tacticalDispositionEditor.captainPlayerId : selectedMatchCaptainResolution.playerId) === player.id);
       const indicators = playerName ? getPlayerMatchIndicators({
         player: player || { name: playerName },
         goalEvents: getStatsGoalEvents(),
@@ -19246,7 +19447,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
     }) : [];
     return (
       <div className="space-y-2">
-        {!hasLocalProposal && tacticalHistory.systemSegments.length ? (
+        {!preparing && !hasLocalProposal && tacticalHistory.systemSegments.length ? (
           <div className="space-y-1.5" data-testid="tactical-system-history">
             <div className="flex items-center justify-between gap-3">
               <p className="text-[9px] font-black uppercase tracking-[0.18em] text-slate-500">Tramos de sistema</p>
@@ -19302,17 +19503,17 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
           <div className="border border-caudal-electric/35 bg-caudal-electric/[0.07] p-3" data-testid="tactical-disposition-editor">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <p className="text-[9px] font-black uppercase tracking-[0.16em] text-caudal-electric">Editando disposición</p>
-                <p className="mt-0.5 text-sm font-black text-white">{tacticalDispositionEditor.minute}'–{tacticalDispositionEditor.toMinute}' · {tacticalDispositionEditor.system}</p>
+                <p className="text-[9px] font-black uppercase tracking-[0.16em] text-caudal-electric">{tacticalDispositionEditor.initialSquad ? 'Preparando el XI inicial' : 'Editando disposición'}</p>
+                <p className="mt-0.5 text-sm font-black text-white">{tacticalDispositionEditor.initialSquad ? 'Borrador sin confirmar' : `${tacticalDispositionEditor.minute}'–${tacticalDispositionEditor.toMinute}'`} · {tacticalDispositionEditor.system}</p>
               </div>
               <div className="flex gap-2">
                 <button type="button" disabled={tacticalDispositionEditor.saving} onClick={cancelTacticalDispositionEditor} className="min-h-9 border border-white/10 bg-white/[0.06] px-3 text-[10px] font-black uppercase text-slate-200 disabled:opacity-60">Cancelar</button>
-                <button type="button" disabled={tacticalDispositionEditor.saving || !editorValidation?.valid} onClick={saveTacticalDispositionEditor} className="min-h-9 bg-caudal-electric px-3 text-[10px] font-black uppercase text-slate-950 disabled:cursor-not-allowed disabled:opacity-45">{tacticalDispositionEditor.saving ? 'Guardando…' : 'Guardar disposición'}</button>
+                <button type="button" disabled={tacticalDispositionEditor.saving || !editorValidation?.valid} onClick={saveTacticalDispositionEditor} className="min-h-9 bg-caudal-electric px-3 text-[10px] font-black uppercase text-slate-950 disabled:cursor-not-allowed disabled:opacity-45">{tacticalDispositionEditor.saving ? 'Guardando…' : tacticalDispositionEditor.initialSquad ? 'Guardar alineación' : 'Guardar disposición'}</button>
               </div>
             </div>
             {pendingTacticalPlayers.length ? (
               <div className="desktop-mobile-edit-fallback mt-2 flex flex-wrap items-center gap-1.5">
-                <span className="mr-1 text-[8px] font-black uppercase tracking-[0.12em] text-amber-200">Pendientes de colocar</span>
+                <span className="mr-1 text-[8px] font-black uppercase tracking-[0.12em] text-amber-200">{tacticalDispositionEditor.initialSquad ? 'Banquillo' : 'Pendientes de colocar'}</span>
                 {pendingTacticalPlayers.map((participant) => {
                   const player = resolveMatchPlayerCandidate({
                     reference: participant,
@@ -19357,6 +19558,8 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
             </button>
             {tacticalDispositionEditor.error ? <p className="mt-2 text-[10px] font-bold text-red-200">{tacticalDispositionEditor.error}</p> : null}
           </div>
+        ) : preparing ? (
+          <div className="flex flex-wrap items-center justify-between gap-2">{preparedSquad.warnings.map(warning => <p key={warning} className="text-xs text-amber-200">{warning}</p>)}<button type="button" onClick={() => setTacticalDispositionEditor(createInitialSquadEditor(selectedMatch))} className="border border-white/10 bg-white/[0.055] px-3 py-2 text-[9px] font-black uppercase text-slate-300">Editar alineación inicial</button></div>
         ) : dispositionAvailable && !hasLocalProposal && selectedInterval ? (
           <div className="flex justify-end">
             <button type="button" onClick={() => openTacticalDispositionEditor({ interval: selectedInterval, history: tacticalHistory })} className="border border-white/10 bg-white/[0.055] px-3 py-2 text-[9px] font-black uppercase tracking-[0.1em] text-slate-300 transition hover:bg-white/10 hover:text-white">Editar disposición</button>
@@ -19445,7 +19648,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
         className={`stats-match-pitch relative mx-auto aspect-[7/8.9] w-full max-w-[560px] min-w-0 overflow-hidden rounded-3xl border border-white/20 bg-[#102616] shadow-inner [container-type:inline-size] ${statsReadonlyMode ? 'desktop-readonly-tactical-surface' : ''} ${editingDisposition ? 'desktop-mobile-edit-fallback' : ''}`}
         onDragOver={(event) => event.preventDefault()}
         onDrop={() => {
-          if (editingDisposition || historyBrowsing || !dispositionAvailable || !draggedPlayer || statsSquadSaving) return;
+          if (preparing || editingDisposition || historyBrowsing || !dispositionAvailable || !draggedPlayer || statsSquadSaving) return;
           saveStatsPlayerRole(normalizeSquadEntry(draggedPlayer).name, 'Suplente');
           setDraggedPlayer(null);
         }}
@@ -19456,7 +19659,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
         <div className="absolute left-1/2 top-4 h-24 w-56 -translate-x-1/2 rounded-b-3xl border-x-2 border-b-2 border-white/45" />
         <div className="absolute bottom-4 left-1/2 h-24 w-56 -translate-x-1/2 rounded-t-3xl border-x-2 border-t-2 border-white/45" />
         <div className="absolute left-5 top-5 z-10 rounded-2xl border border-white/15 bg-black/55 px-3 py-2 text-xs font-black text-white shadow-lg">
-          <p className="text-[9px] uppercase tracking-[0.14em] text-slate-300">{hasLocalProposal ? 'Propuesta local sin guardar' : `Disposición ${activeSystemFromMinute}'–${activeSystemToMinute}'`}</p>
+          <p className="text-[9px] uppercase tracking-[0.14em] text-slate-300">{preparing ? 'Alineación inicial · preparación' : hasLocalProposal ? 'Propuesta local sin guardar' : `Disposición ${activeSystemFromMinute}'–${activeSystemToMinute}'`}</p>
           <p className="mt-0.5 text-base text-caudal-electric">{activeSystem}</p>
         </div>
         {!dispositionAvailable ? (
@@ -19475,7 +19678,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
           }).candidate;
           const shortName = player ? displayPlayerName(player) : playerName.split(' ').slice(-1)[0] || '';
           const stats = playerName ? getStatsPlayerData(playerName) : null;
-          const isCaptain = player?.id && selectedMatchCaptainResolution.playerId === player.id;
+          const isCaptain = player?.id && (tacticalDispositionEditor?.initialSquad ? tacticalDispositionEditor.captainPlayerId : selectedMatchCaptainResolution.playerId) === player.id;
           const indicators = playerName ? getPlayerMatchIndicators({
             player: player || { name: playerName },
             goalEvents: getStatsGoalEvents(),
@@ -19598,7 +19801,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
     );
   };
 
-  const renderCompleteStatsView = () => {
+  const renderCompleteStatsView = (preparationOnly = false) => {
     if (!selectedMatch) return null;
     const score = getStatsScore();
     const timelineEvents = getStatsKeyEvents();
@@ -19625,6 +19828,11 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
     const awayTeamName = selectedMatch.isHome ? selectedMatch.opponent || 'Rival' : OWN_CLUB_IDENTITY.shortName;
     const homeTeamCrest = selectedMatch.isHome ? clubCrest : selectedMatch.opponentCrest;
     const awayTeamCrest = selectedMatch.isHome ? selectedMatch.opponentCrest : clubCrest;
+    const renderInitialCaptainSelector = () => (
+      <label className="text-xs font-bold text-slate-300">Capitán <select value={tacticalDispositionEditor?.initialSquad ? tacticalDispositionEditor.captainPlayerId || '' : selectedMatch.captainPlayerId || ''}
+        disabled={Boolean(tacticalDispositionEditor?.saving)} onChange={event => updateMatchCaptain(event.target.value)} className="rounded-lg bg-slate-800 p-2 text-white">
+        <option value="">Automático</option>{getStatsSquadRows().filter(row => row.status === 'Titular' && row.player.id).map(({player}) => <option key={player.id} value={player.id}>{displayPlayerName(player)}</option>)}</select></label>
+    );
     const renderStatsSquadCard = ({ player, status }) => {
       const availability = getPlayerAvailabilityPresentation(player);
       return (
@@ -19659,8 +19867,8 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
           </div>
           <select
             value={status}
-            onChange={(event) => saveStatsPlayerRole(player.name, event.target.value)}
-            disabled={statsSquadSaving}
+            onChange={(event) => saveStatsPlayerRole(player, event.target.value)}
+            disabled={statsSquadSaving || Boolean(tacticalDispositionEditor?.saving || (tacticalDispositionEditor && !tacticalDispositionEditor.initialSquad))}
             aria-label={`Estado de convocatoria de ${displayPlayerName(player) || player.name}`}
             className="min-h-10 w-24 shrink-0 rounded-lg border border-white/10 bg-black/25 px-2 py-1.5 text-[9px] font-black uppercase text-white"
           >
@@ -19675,11 +19883,12 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
       const positionGroups = status === 'Titular' ? [] : groupStatsCallupRowsByPosition(rows);
       const handleDrop = () => {
         if (!draggedPlayer || statsSquadSaving) return;
-        saveStatsPlayerRole(normalizeSquadEntry(draggedPlayer).name, status);
+        saveStatsPlayerRole(draggedPlayer, status);
         setDraggedPlayer(null);
       };
       return (
         <div
+          data-initial-squad-zone={status}
           onDragOver={(event) => event.preventDefault()}
           onDrop={handleDrop}
         >
@@ -19723,6 +19932,32 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
       );
     };
 
+    if (preparationOnly) return (
+      <section className="rounded-3xl border border-white/10 bg-[#091428]/85 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h3 className="text-lg font-black text-white">Alineación inicial y convocatoria</h3>
+          <div className="flex flex-wrap gap-2">
+            <label className="text-xs font-bold text-slate-300">Sistema <select value={tacticalDispositionEditor?.system || resolveMatchStatsFormation(selectedMatch, ownDefaultFormation)}
+              disabled={Boolean(tacticalDispositionEditor?.saving)} onChange={event => updateStatsSystem(event.target.value)} className="rounded-lg bg-slate-800 p-2 text-white">
+              {STATS_FORMATION_OPTIONS.map(system => <option key={system}>{system}</option>)}</select></label>
+            {renderInitialCaptainSelector()}
+          </div>
+        </div>
+        {statsError && <p role="alert" className="mt-2 text-sm text-red-200">{statsError}</p>}
+        <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,7fr)_minmax(260px,3fr)]">
+          <div className="min-w-0">{renderStatsPitch()}</div>
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-2 text-xs font-bold text-slate-300">
+              <span>Convocados {callupCounts.called}</span><span>Titulares {callupCounts.starters}/11</span>
+              <span>Suplentes {callupCounts.substitutes}</span><span>Fuera {callupCounts.outside}</span>
+            </div>
+            {renderStatsSquadGroup('Titulares', 'Titular')}
+            {renderStatsSquadGroup('Suplentes', 'Suplente')}
+            {renderStatsSquadGroup('Fuera', 'Fuera')}
+          </div>
+        </div>
+      </section>
+    );
     return (
       <>
       <div className="space-y-5">
@@ -19932,11 +20167,12 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
                 <p className="mt-1 text-sm font-semibold text-slate-400">Dorsal, nombre corto y foto si existe</p>
               </div>
               <div className="flex flex-wrap gap-2">
-                <select disabled={statsSquadSaving || Boolean(tacticalDispositionEditor)} value={resolveMatchStatsFormation(selectedMatch, ownDefaultFormation)} onChange={(event) => updateStatsSystem(event.target.value)} className="border border-white/10 bg-white px-4 py-2 text-sm font-black text-slate-950 disabled:cursor-wait disabled:opacity-60">
+                <select disabled={statsSquadSaving || Boolean(tacticalDispositionEditor && (!tacticalDispositionEditor.initialSquad || tacticalDispositionEditor.saving))} value={tacticalDispositionEditor?.initialSquad ? tacticalDispositionEditor.system : resolveMatchStatsFormation(selectedMatch, ownDefaultFormation)} onChange={(event) => updateStatsSystem(event.target.value)} className="border border-white/10 bg-white px-4 py-2 text-sm font-black text-slate-950 disabled:cursor-wait disabled:opacity-60">
                   {STATS_FORMATION_OPTIONS.map((system) => <option key={system} value={system}>{system}</option>)}
                 </select>
-                <button type="button" disabled={statsSquadSaving || statsLineupHistoryLoading} onClick={autoPlaceStatsStarters} className="bg-white/10 px-4 py-2 text-xs font-black uppercase tracking-[0.12em] text-slate-200 disabled:cursor-wait disabled:opacity-60">{statsLineupHistoryLoading ? 'Calculando…' : 'Auto colocar titulares'}</button>
-                <button type="button" disabled={statsSquadSaving || statsLineupHistoryLoading} onClick={openStatsLineupHistory} className="bg-white/10 px-4 py-2 text-xs font-black uppercase tracking-[0.12em] text-slate-200 disabled:cursor-wait disabled:opacity-60">Cargar alineación anterior</button>
+                {isPreparingInitialSquad(selectedMatch) && renderInitialCaptainSelector()}
+                <button type="button" disabled={statsSquadSaving || statsLineupHistoryLoading || Boolean(tacticalDispositionEditor)} onClick={autoPlaceStatsStarters} className="bg-white/10 px-4 py-2 text-xs font-black uppercase tracking-[0.12em] text-slate-200 disabled:cursor-wait disabled:opacity-60">{statsLineupHistoryLoading ? 'Calculando…' : 'Auto colocar titulares'}</button>
+                <button type="button" disabled={statsSquadSaving || statsLineupHistoryLoading || Boolean(tacticalDispositionEditor)} onClick={openStatsLineupHistory} className="bg-white/10 px-4 py-2 text-xs font-black uppercase tracking-[0.12em] text-slate-200 disabled:cursor-wait disabled:opacity-60">Cargar alineación anterior</button>
                 <button type="button" disabled={Boolean(statsLineupProposal)} title={statsLineupProposal ? 'Guarda o descarta primero la propuesta local.' : ''} onClick={openStatsCallupPanel} className="bg-caudal-electric px-4 py-2 text-xs font-black uppercase tracking-[0.12em] text-slate-950 disabled:cursor-not-allowed disabled:opacity-50">Añadir convocados</button>
               </div>
             </div>
@@ -34352,7 +34588,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
                               </div>
                             </section>
 
-                            {ENABLE_PRE_OWN_LINEUP ? (
+                            {!preLoading && isPreparingInitialSquad(selectedMatch) && !isPreTalkMode ? renderCompleteStatsView(true) : ENABLE_PRE_OWN_LINEUP ? (
                             <PreBlockErrorBoundary label="mi alineacion" resetKey={`${selectedMatch?.id || 'sin-partido'}-mi-alineacion`} fallbackText="Alineación semanal no disponible temporalmente">
                             {(() => {
                               const preMobileSelection = mobileTacticalSelection?.scope === 'pre' ? mobileTacticalSelection : null;

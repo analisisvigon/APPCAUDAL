@@ -345,6 +345,8 @@ const getLineupStarters = ({ match, playersByName, playersById }) => {
 };
 
 const getLineupBench = ({ match, players, starters, playersByName, playersById }) => {
+  const starterIds = new Set(starters.map(player => String(player.id || '')).filter(Boolean));
+  const legacyStarterNames = new Set(starters.filter(player => !player.id).map(player => normalizeText(player.name)));
   const starterNames = new Set(
     starters
       .map((player) => normalizeText(player.name))
@@ -367,8 +369,10 @@ const getLineupBench = ({ match, players, starters, playersByName, playersById }
 
   const byName = new Map();
   calledPlayers.forEach((player) => {
-    const key = normalizeText(player.name);
-    if (!starterNames.has(key) && !byName.has(key)) byName.set(key, player);
+    const name = normalizeText(player.name);
+    const id = String(player.id || '');
+    const key = id ? `id:${id}` : `name:${name}`;
+    if (!(id ? starterIds.has(id) || legacyStarterNames.has(name) : starterNames.has(name)) && !byName.has(key)) byName.set(key, player);
   });
 
   return Array.from(byName.values());
