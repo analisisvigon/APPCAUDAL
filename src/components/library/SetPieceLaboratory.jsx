@@ -120,6 +120,7 @@ function LaboratoryPreview({ item, onClose }) {
 function LaboratoryPrintPreview({ items, onClose }) {
   const closeButtonRef = useRef(null);
   const [includeVideos, setIncludeVideos] = useState(true);
+  const [dorsalMode, setDorsalMode] = useState('numbers');
   useEffect(() => {
     closeButtonRef.current?.focus();
     const close = (event) => { if (event.key === 'Escape') onClose(); };
@@ -138,9 +139,16 @@ function LaboratoryPrintPreview({ items, onClose }) {
       <div className="print-hidden sticky top-0 z-10 mx-auto mb-4 flex max-w-[297mm] flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-[#0b1629]/95 p-3 shadow-2xl backdrop-blur">
         <div><p className="text-xs font-black uppercase tracking-[0.18em] text-caudal-electric">Impresión ABP</p><p className="mt-1 text-xs text-slate-400">{items.length} {items.length === 1 ? 'jugada' : 'jugadas'} · A4</p></div>
         <label className="flex items-center gap-2 text-sm text-white"><input type="checkbox" checked={includeVideos} onChange={event => setIncludeVideos(event.target.checked)} /> Incluir vídeos de referencia</label>
+        <label className="flex items-center gap-2 text-sm text-white">Dorsales
+          <select value={dorsalMode} onChange={event => setDorsalMode(event.target.value)} className="min-h-11 rounded-xl bg-[#101d31] px-3 text-white">
+            <option value="numbers">Con dorsales</option>
+            <option value="structure">Sin dorsales (solo estructura)</option>
+            <option value="manual">Dorsales manuales</option>
+          </select>
+        </label>
         <div className="flex gap-2"><button type="button" onClick={printPreview} className={`min-h-11 rounded-xl bg-caudal-electric px-4 text-xs font-black text-slate-950 ${buttonFocus}`}>Imprimir / PDF</button><button ref={closeButtonRef} type="button" onClick={onClose} className={`min-h-11 rounded-xl bg-white/10 px-4 text-xs font-black text-white ${buttonFocus}`}>Cerrar</button></div>
       </div>
-      <div className="mx-auto w-fit shadow-2xl"><AbpLaboratoryPrintSheet items={items} includeVideos={includeVideos} /></div>
+      <div className="mx-auto w-fit shadow-2xl"><AbpLaboratoryPrintSheet items={items} includeVideos={includeVideos} dorsalMode={dorsalMode} /></div>
     </div>,
     document.body
   );

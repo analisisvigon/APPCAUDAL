@@ -53,4 +53,31 @@ execFileSync(chrome,[...args,`--print-to-pdf=${longPdf}`,pathToFileURL(longHtml)
 assert.ok((readFileSync(longPdf).toString('latin1').match(/\/Type\s*\/Page\b/g)||[]).length>2,'el texto largo necesita continuación sin ocupar la página inicial de la siguiente acción');
 const screenshot=path.join(artifacts,'laboratorio-abp-fichas.png');
 execFileSync(chrome,[...args,'--window-size=850,2370',`--screenshot=${screenshot}`,pathToFileURL(html).href],{timeout:40000,stdio:'ignore',windowsHide:true});
+const manualFixtures=fixtures.map(item=>({...item,elements:[...item.elements,
+  {id:'manual-own',type:'player',x:48,y:35,label:'19',roles:['Rechace'],note:'Atento al rechace.'},
+  {id:'manual-linked',type:'player',x:48,y:48,label:'18',player_id:crypto.randomUUID(),roles:['Vigilancia'],note:'Vigila la salida.'},
+  {id:'manual-rival',type:'opponent',x:73,y:28,label:'5',roles:['Marca individual']},
+]}));
+const originals=JSON.stringify(manualFixtures);
+const renderMode=(dorsalMode,items=manualFixtures)=>renderToStaticMarkup(React.createElement(Sheet,{items,includeVideos:true,baseUrl,dorsalMode}));
+const manual=renderMode('manual');
+assert.equal((manual.match(/data-manual-dorsal="true"/g)||[]).length,8);
+assert.equal((manual.match(/Código QR del vídeo/g)||[]).length,4);
+assert.match(manual,/data-manual-dorsal="true"[^>]*r="3.25"[^>]*fill="#fff"[^>]*stroke="#000"[^>]*stroke-width="0.85"/);
+assert.equal((manual.match(/data-participant-side="rival"/g)||[]).length,2);
+assert.match(manual,/set-piece-participant-identity[^>]*>5</);
+assert.match(manual,/abp-manual-dorsal-line/);
+assert.doesNotMatch(manual,/set-piece-participant-identity[^>]*>19</);
+assert.match(manual,/Atento al rechace/);
+assert.equal(JSON.stringify(manualFixtures),originals);
+assert.equal((renderMode('manual',[manualFixtures[0]]).match(/data-manual-dorsal="true"/g)||[]).length,4);
+assert.match(renderMode('numbers'),/set-piece-participant-identity[^>]*>19</);
+assert.doesNotMatch(renderMode('structure'),/set-piece-participant-identity[^>]*>19</);
+const manualHtml=path.join(output,'manual.html');
+const safeManual=manual.replace(/src="https:\/\/i\.ytimg\.com\/[^"]+"/g,'src="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%27160%27 height=%2790%27%3E%3Crect width=%27160%27 height=%2790%27 fill=%27%231b3c58%27/%3E%3C/svg%3E"');
+writeFileSync(manualHtml,`<!doctype html><meta charset="utf-8"><style>${css}body{margin:0}svg{max-width:100%}*{box-sizing:border-box}</style><body class="printing-set-piece-preview"><div class="set-piece-preview-overlay abp-library-print-overlay"><div>${safeManual}</div></div></body>`);
+const manualPdf=path.join(artifacts,'laboratorio-abp-dorsales-manuales.pdf'),manualImage=path.join(artifacts,'laboratorio-abp-dorsales-manuales.png');
+execFileSync(chrome,[...args,`--print-to-pdf=${manualPdf}`,pathToFileURL(manualHtml).href],{timeout:40000,stdio:'ignore',windowsHide:true});
+assert.equal((readFileSync(manualPdf).toString('latin1').match(/\/Type\s*\/Page\b/g)||[]).length,2);
+execFileSync(chrome,[...args,'--window-size=850,1250',`--screenshot=${manualImage}`,pathToFileURL(manualHtml).href],{timeout:40000,stdio:'ignore',windowsHide:true});
 console.log('ABP PDF: dos hojas, QR local, enlaces clicables y referencias opcionales. '+pdf);
