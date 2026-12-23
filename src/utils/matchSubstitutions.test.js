@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import {
+  canEditMatchSubstitutionEvents,
   buildSubstitutionTimelineEvents,
   deriveLegacySubstitutionEvents,
   getMatchSubstitutionEvents,
@@ -12,6 +14,30 @@ const starters = [
   player('borja', 'Borja'),
   ...Array.from({ length: 10 }, (_, index) => player(`starter-${index}`, `Titular ${index}`)),
 ];
+const matchDay = new Date(2026, 6, 20, 12, 0, 0);
+const postMatch = { id: 'post-match', date: '2026-07-20', time: '11:00', status: 'Previa' };
+assert.equal(canEditMatchSubstitutionEvents({ match: postMatch, now: matchDay }), false, 'PRE no habilita sustituciones reales');
+assert.equal(canEditMatchSubstitutionEvents({ match: postMatch, postMatchOpened: true, now: matchDay }), true, 'POST abierto permite registrar cambios antes del cierre');
+assert.equal(canEditMatchSubstitutionEvents({
+  match: { ...postMatch, date: '2026-07-21' },
+  postMatchOpened: true,
+  now: matchDay,
+}), false, 'POST no habilita cambios en partidos futuros');
+assert.equal(canEditMatchSubstitutionEvents({
+  match: { ...postMatch, date: '2026-07-19' },
+  postMatchOpened: true,
+  now: matchDay,
+}), false, 'abrir POST no amplía la edición de partidos históricos pendientes');
+assert.equal(canEditMatchSubstitutionEvents({
+  match: { ...postMatch, status: 'Aplazado' },
+  postMatchOpened: true,
+  now: matchDay,
+}), false, 'POST no habilita sustituciones en partidos aplazados');
+assert.equal(canEditMatchSubstitutionEvents({
+  match: { ...postMatch, status: 'Finalizado' },
+  now: matchDay,
+}), true, 'el flujo existente para partidos finalizados se conserva');
+
 const chain = [
   {
     id: 'sub-60', minute: 60, eventOrder: 0,
@@ -31,6 +57,28 @@ assert.equal(projection.minutesByPlayer.borja, 60, 'B: el titular sale en el 60'
 assert.equal(projection.minutesByPlayer.josin, 15, 'D: el suplente juega del 60 al 75');
 assert.equal(projection.minutesByPlayer.julio, 15, 'E: el segundo suplente juega del 75 al final');
 assert.equal(projection.minutesByPlayer['starter-0'], 90, 'A: un titular sin cambio completa la duración');
+const minute65Projection = projectSubstitutionMinutes({
+  initialPlayers: starters,
+  events: [{
+    id: 'sub-65', minute: 65, eventOrder: 0,
+    outgoingPlayerId: 'borja', incomingPlayerId: 'josin',
+  }],
+  duration: 90,
+});
+assert.equal(minute65Projection.minutesByPlayer.borja, 65, 'el titular sustituido en el 65 conserva 65 minutos');
+assert.equal(minute65Projection.minutesByPlayer.josin, 25, 'el suplente incorporado en el 65 disputa los últimos 25 minutos');
+const editedMinute65Projection = projectSubstitutionMinutes({
+  initialPlayers: starters,
+  events: [{
+    id: 'sub-65', minute: 70, eventOrder: 0,
+    outgoingPlayerId: 'borja', incomingPlayerId: 'josin',
+  }],
+  duration: 90,
+});
+assert.equal(editedMinute65Projection.minutesByPlayer.borja, 70, 'editar el minuto recalcula minutos del titular');
+assert.equal(editedMinute65Projection.minutesByPlayer.josin, 20, 'editar el minuto recalcula minutos del suplente');
+const deletedSubstitutionProjection = projectSubstitutionMinutes({ initialPlayers: starters, events: [], duration: 90 });
+assert.equal(deletedSubstitutionProjection.minutesByPlayer.borja, 90, 'eliminar el cambio restaura el tiempo de juego completo');
 
 const davoChain = [
   {
@@ -136,6 +184,11 @@ assert.equal(legacy.events[0].source, 'legacy');
 const canonicalPriority = getMatchSubstitutionEvents({ canonicalEvents: chain, playerStats, lineup: starters, duration: 90 });
 assert.equal(canonicalPriority.source, 'canonical');
 assert.equal(canonicalPriority.events.length, 2, 'no mezcla replacement_name cuando existen canónicos');
+assert.deepEqual(
+  getMatchSubstitutionEvents({ canonicalEvents: JSON.parse(JSON.stringify(chain)), playerStats, lineup: starters, duration: 90 }).events.map((event) => event.id),
+  chain.map((event) => event.id),
+  'reabrir vuelve a cargar la misma secuencia canónica ordenada',
+);
 
 const ambiguousLegacy = deriveLegacySubstitutionEvents({
   playerStats: {
@@ -147,5 +200,12 @@ const ambiguousLegacy = deriveLegacySubstitutionEvents({
 });
 assert.equal(ambiguousLegacy.valid, false);
 assert.match(ambiguousLegacy.errors.join(','), /LEGACY_INCOMING_IDENTITY_AMBIGUOUS/);
+
+const appSource = fs.readFileSync(new URL('../App.jsx', import.meta.url), 'utf8');
+assert.match(appSource, /if \(section === 'POST'\) return String\(match\.id\)/, 'entrar en POST autoriza la edición previa al cierre');
+assert.match(appSource, /safeArray\(match\?\.substitutionEvents\)\.length > 0/, 'un evento persistido conserva la edición tras reabrir el partido');
+assert.match(appSource, /onFieldOptions: participants\.filter/);
+assert.match(appSource, /benchOptions: participants\.filter/);
+assert.match(appSource, /mutate_match_substitution_atomic/);
 
 console.log('Canonical chained substitutions: OK');

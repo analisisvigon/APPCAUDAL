@@ -204,6 +204,7 @@ import {
   parseTacticalMinute,
 } from './utils/tacticalSnapshots';
 import {
+  canEditMatchSubstitutionEvents,
   getMatchSubstitutionEvents,
   projectSubstitutionMinutes,
 } from './utils/matchSubstitutions';
@@ -5530,6 +5531,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
   const [statsError, setStatsError] = useState('');
   const [statsSaveStatus, setStatsSaveStatus] = useState('');
   const [statsSubstitutionEditor, setStatsSubstitutionEditor] = useState(null);
+  const [postSubstitutionMatchId, setPostSubstitutionMatchId] = useState('');
   const [statsSubstitutionSaving, setStatsSubstitutionSaving] = useState(false);
   const [statsSquadSaving, setStatsSquadSaving] = useState(false);
   const [statsLineupProposal, setStatsLineupProposal] = useState(null);
@@ -16201,6 +16203,12 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
     });
   };
 
+  const canEditSelectedMatchSubstitutions = (match = selectedMatch) => canEditMatchSubstitutionEvents({
+    match,
+    postMatchOpened: String(postSubstitutionMatchId) === String(match?.id || '')
+      || safeArray(match?.substitutionEvents).length > 0,
+  });
+
   const getStatsSubstitutionProjection = (match = selectedMatch) => {
     const sequence = getStatsSubstitutionSequence(match);
     if (!sequence.valid || !sequence.events.length) return null;
@@ -16330,6 +16338,8 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
     return {
       valid: true,
       eventOrder,
+      onFieldOptions: participants.filter((participant) => onField.has(participant.playerId)),
+      benchOptions: participants.filter((participant) => !onField.has(participant.playerId)),
       outgoingOptions: participants.filter((participant) => onField.has(participant.playerId)),
       incomingOptions: participants.filter((participant) => !onField.has(participant.playerId) && !exitedPlayers.has(participant.playerId)),
     };
@@ -16350,7 +16360,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
   };
 
   const openStatsSubstitutionEditor = ({ playerName = '', event = null } = {}) => {
-    if (!selectedMatch?.substitutionEventsLoaded || !isStatsMatchCompleted(selectedMatch)) return;
+    if (!selectedMatch?.substitutionEventsLoaded || !canEditSelectedMatchSubstitutions()) return;
     const duration = getMatchDurationMinutes(selectedMatch);
     setStatsSubstitutionEditor({
       matchId: selectedMatch.id,
@@ -16368,8 +16378,8 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
   const saveStatsSubstitutionEvent = async () => {
     const draft = statsSubstitutionEditor;
     if (!selectedMatch || !draft || draft.matchId !== selectedMatch.id || statsSubstitutionSaving) return;
-    if (!isStatsMatchCompleted(selectedMatch)) {
-      setStatsSubstitutionEditor((current) => current ? { ...current, error: 'Los cambios y minutos se pueden cerrar cuando haya evidencia de finalización del partido.' } : current);
+    if (!canEditSelectedMatchSubstitutions()) {
+      setStatsSubstitutionEditor((current) => current ? { ...current, error: 'Abre POST para registrar sustituciones reales antes del cierre definitivo.' } : current);
       return;
     }
     const context = getStatsSubstitutionEditorContext(draft);
@@ -16430,7 +16440,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
   };
 
   const deleteStatsSubstitutionEvent = async (event) => {
-    if (!selectedMatch || !isStatsMatchCompleted(selectedMatch) || !event?.id || statsSubstitutionSaving) return;
+    if (!selectedMatch || !canEditSelectedMatchSubstitutions() || !event?.id || statsSubstitutionSaving) return;
     if (!window.confirm(`¿Eliminar el cambio de ${event.outPlayer} por ${event.inPlayer} en el ${event.minute}'? Se recalcularán los minutos.`)) return;
     const removedEvent = getStatsSubstitutionSequence().events.find((candidate) => candidate.id === event.id) || null;
     setStatsSubstitutionSaving(true);
@@ -16460,14 +16470,14 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
   const renderStatsSubstitutionAction = (playerName) => {
     const playerId = getStatsPlayerId(playerName);
     const activeOnPitch = getStatsActiveSubstitutionPlayerIds().has(playerId);
-    const canEditEvents = Boolean(selectedMatch?.substitutionEventsLoaded && isStatsMatchCompleted(selectedMatch));
+    const canEditEvents = Boolean(selectedMatch?.substitutionEventsLoaded && canEditSelectedMatchSubstitutions());
     return (
       <button
         type="button"
         disabled={!canEditEvents || !activeOnPitch || statsSubstitutionSaving}
         onClick={() => openStatsSubstitutionEditor({ playerName })}
         className="min-h-9 border border-white/10 bg-white/[0.06] px-2.5 text-[9px] font-black uppercase tracking-[0.08em] text-slate-200 disabled:cursor-not-allowed disabled:opacity-40"
-        title={!isStatsMatchCompleted(selectedMatch) ? 'Disponible al confirmar el cierre del partido' : activeOnPitch ? `Registrar salida de ${playerName}` : 'El jugador no está actualmente en campo'}
+        title={!canEditSelectedMatchSubstitutions() ? 'Entra en POST antes del cierre definitivo para registrar sustituciones' : activeOnPitch ? `Registrar salida de ${playerName}` : 'El jugador no está actualmente en campo'}
       >
         {activeOnPitch ? 'Cambio' : 'Fuera'}
       </button>
@@ -16488,9 +16498,9 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <p className="text-[9px] font-black uppercase tracking-[0.14em] text-slate-400">Sustituciones</p>
-              {selectedMatch.substitutionEventsLoaded && isStatsMatchCompleted(selectedMatch) ? <p className="mt-1 text-xs font-semibold text-slate-500">Los cambios se ordenan por minuto y secuencia.</p> : <p role="status" className="mt-1 text-xs font-semibold text-amber-200">{selectedMatch.substitutionEventsLoaded ? 'El editor se habilita al confirmar el cierre del partido.' : `Editor canónico no disponible: ${selectedMatch.substitutionEventsLoadError || 'se necesita acceso STAFF y Core 31 desplegado.'}`}</p>}
+              {selectedMatch.substitutionEventsLoaded && canEditSelectedMatchSubstitutions() ? <p className="mt-1 text-xs font-semibold text-slate-500">Los cambios se ordenan por minuto y secuencia.</p> : <p role="status" className="mt-1 text-xs font-semibold text-amber-200">{selectedMatch.substitutionEventsLoaded ? 'Entra en POST para registrar sustituciones reales antes del cierre definitivo.' : `Editor canónico no disponible: ${selectedMatch.substitutionEventsLoadError || 'se necesita acceso STAFF y Core 31 desplegado.'}`}</p>}
             </div>
-            <button type="button" disabled={!selectedMatch.substitutionEventsLoaded || !isStatsMatchCompleted(selectedMatch) || statsSubstitutionSaving} onClick={() => openStatsSubstitutionEditor()} className="min-h-10 border border-caudal-electric/35 bg-caudal-electric/10 px-3 text-[10px] font-black uppercase tracking-[0.1em] text-caudal-electric disabled:cursor-not-allowed disabled:opacity-45">+ Añadir cambio</button>
+            <button type="button" disabled={!selectedMatch.substitutionEventsLoaded || !canEditSelectedMatchSubstitutions() || statsSubstitutionSaving} onClick={() => openStatsSubstitutionEditor()} className="min-h-10 border border-caudal-electric/35 bg-caudal-electric/10 px-3 text-[10px] font-black uppercase tracking-[0.1em] text-caudal-electric disabled:cursor-not-allowed disabled:opacity-45">+ Añadir cambio</button>
           </div>
         ) : (
           <div className="space-y-3">
@@ -16500,7 +16510,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
             </div>
             <div className="grid gap-2 sm:grid-cols-4">
               <label className="text-[9px] font-black uppercase tracking-[0.08em] text-slate-400">Minuto
-                <input type="number" min="1" max={getMatchDurationMinutes(selectedMatch)} value={draft.minute} disabled={statsSubstitutionSaving} onChange={(event) => setStatsSubstitutionEditor((current) => current ? { ...current, minute: event.target.value, incomingPlayerId: '', error: '' } : current)} className="mt-1 min-h-10 w-full border border-white/10 bg-white px-2 text-sm font-black text-slate-950" />
+                <input type="number" min="1" max={getMatchDurationMinutes(selectedMatch)} value={draft.minute} disabled={statsSubstitutionSaving} onChange={(event) => setStatsSubstitutionEditor((current) => current ? { ...current, minute: event.target.value, outgoingPlayerId: '', incomingPlayerId: '', error: '' } : current)} className="mt-1 min-h-10 w-full border border-white/10 bg-white px-2 text-sm font-black text-slate-950" />
               </label>
               <label className="text-[9px] font-black uppercase tracking-[0.08em] text-slate-400">Sale
                 <select value={draft.outgoingPlayerId} disabled={statsSubstitutionSaving || !context?.valid} onChange={(event) => setStatsSubstitutionEditor((current) => current ? { ...current, outgoingPlayerId: event.target.value, incomingPlayerId: '', error: '' } : current)} className="mt-1 min-h-10 w-full border border-white/10 bg-white px-2 text-xs font-bold text-slate-950 disabled:opacity-50">
@@ -16524,6 +16534,18 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
                 </select>
               </label>
             </div>
+            {context?.valid ? (
+              <div className="grid gap-2 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-xs sm:grid-cols-2" aria-live="polite" aria-label={`Situación antes del cambio ${context.eventOrder + 1} en el minuto ${draft.minute}`}>
+                <div>
+                  <p className="font-black uppercase tracking-[0.1em] text-emerald-200">En el campo · {context.onFieldOptions.length}</p>
+                  <p className="mt-1 text-slate-200">{context.onFieldOptions.map(participantLabel).join(' · ') || 'Sin jugadores'}</p>
+                </div>
+                <div>
+                  <p className="font-black uppercase tracking-[0.1em] text-slate-400">En el banquillo · {context.benchOptions.length}</p>
+                  <p className="mt-1 text-slate-300">{context.benchOptions.map(participantLabel).join(' · ') || 'Sin jugadores'}</p>
+                </div>
+              </div>
+            ) : null}
             {!context?.valid ? <p role="alert" className="text-xs font-bold text-amber-200">{context?.error || 'No se conoce la secuencia de jugadores de este minuto.'}</p> : null}
             {draft.error ? <p role="alert" className="text-xs font-bold text-red-200">{draft.error}</p> : null}
             <div className="flex justify-end">
@@ -20079,13 +20101,13 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
                             </div>
                           ) : event.source === 'substitution' && event.substitutionSource === 'canonical' ? (
                             <div className="flex gap-1.5">
-                              <button type="button" disabled={!isStatsMatchCompleted(selectedMatch) || statsSubstitutionSaving} title="Editar cambio" aria-label="Editar cambio" onClick={(clickEvent) => { clickEvent.stopPropagation(); openStatsSubstitutionEditor({ event: { ...event, id: event.rawId } }); }} className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/10 text-slate-200 hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-40">
+                              <button type="button" disabled={!canEditSelectedMatchSubstitutions() || statsSubstitutionSaving} title="Editar cambio" aria-label="Editar cambio" onClick={(clickEvent) => { clickEvent.stopPropagation(); openStatsSubstitutionEditor({ event: { ...event, id: event.rawId } }); }} className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/10 text-slate-200 hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-40">
                                 <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                                   <path d="M12 20h9" />
                                   <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
                                 </svg>
                               </button>
-                              <button type="button" disabled={!isStatsMatchCompleted(selectedMatch) || statsSubstitutionSaving} title="Eliminar cambio" aria-label="Eliminar cambio" onClick={(clickEvent) => { clickEvent.stopPropagation(); deleteStatsSubstitutionEvent({ ...event, id: event.rawId }); }} className="flex h-7 w-7 items-center justify-center rounded-lg bg-red-500/15 text-red-100 hover:bg-red-500/25 disabled:cursor-not-allowed disabled:opacity-40">
+                              <button type="button" disabled={!canEditSelectedMatchSubstitutions() || statsSubstitutionSaving} title="Eliminar cambio" aria-label="Eliminar cambio" onClick={(clickEvent) => { clickEvent.stopPropagation(); deleteStatsSubstitutionEvent({ ...event, id: event.rawId }); }} className="flex h-7 w-7 items-center justify-center rounded-lg bg-red-500/15 text-red-100 hover:bg-red-500/25 disabled:cursor-not-allowed disabled:opacity-40">
                                 <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                                   <path d="M3 6h18" />
                                   <path d="M8 6V4h8v2" />
@@ -23320,6 +23342,11 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
     type: selectedMatchId && String(selectedMatchId) !== String(match.id) ? 'change-match' : 'change-match-section',
     execute: async () => {
       setSelectedMatchId(match.id);
+      setPostSubstitutionMatchId((current) => {
+        if (section === 'POST') return String(match.id);
+        if (section === 'PRE' || String(current) !== String(match.id)) return '';
+        return current;
+      });
       setMatchView(section === 'PRE' ? 'pre_partido' : section === 'ESTADÍSTICAS' ? 'estadisticas_partido' : section === 'IMPRESIÓN' ? 'impresion_partido' : 'post_partido');
       setMatchViewSection(section);
       if (section === 'PRE') {
@@ -23358,6 +23385,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
       setMatchView('lista_partidos');
       setSelectedMatchId(null);
       setMatchViewSection('PRE');
+      setPostSubstitutionMatchId('');
     },
   });
 
