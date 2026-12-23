@@ -25,7 +25,8 @@ const proCssStart = css.indexOf('.set-piece-pro-sheet');
 const proCssEnd = css.indexOf('.player-profile-print-portal', proCssStart);
 const proCss = css.slice(proCssStart, proCssEnd);
 
-assert.ok(sheet.includes('buildSetPiecePrintPages(diagrams, players, { totalPlayCount, startOrder })'), 'renderer y vista previa consumen un único modelo de impresión con el total real de la sección');
+assert.ok(sheet.includes('buildSetPiecePrintPages(diagrams, players, { totalPlayCount, startOrder, dorsalMode })'), 'renderer y vista previa consumen un único modelo con total real y modalidad seleccionada');
+assert.ok(editor.includes('dorsalMode={dorsalMode}'), 'la vista previa documental del editor recibe la modalidad activa');
 assert.ok(sheet.includes('abp-print-page'), 'cada bloque de dos jugadas se renderiza como una página independiente');
 assert.equal((sheet.match(/<article/g) || []).length, 1, 'el renderer crea un nodo por página de impresión');
 assert.ok(sheet.includes('play.chronology.map'), 'se imprimen todos los pasos cronológicos');
@@ -157,6 +158,29 @@ assert.deepEqual(identityOnModel.individualInstructions.map((item) => item.dorsa
 assert.deepEqual(identityOnModel.instructionGroups.map((group) => group.label), ['Movimientos', 'Bloqueos', 'Remate'], 'la ofensiva separa Arrastre de Bloqueos y omite grupos vacíos');
 assert.deepEqual(identityOnModel.instructionGroups.find((group) => group.id === 'movement').items.map((item) => item.dorsal), ['4'], 'Movimientos contiene Arrastre');
 assert.deepEqual(identityOnModel.instructionGroups.find((group) => group.id === 'blocks').items.map((item) => item.dorsal), ['10'], 'Bloqueos contiene únicamente funciones de bloqueo');
+const manualIdentityDiagram = {
+  ...identityDiagram,
+  elements: setSetPieceTacticalMeta([
+    ...identityElements,
+    { id: 'rival-el', type: 'opponent', x: 84, y: 30, label: '8', player_id: 'rival-8', printName: 'RIVAL OCHO', roles: ['Marca'], note: 'seguir al rematador', sequenceOrder: 4 },
+  ], {
+    ...printMeta,
+    displayLayers: { dorsals: true, abbreviations: true, roles: true, chronology: true, zones: true, texts: true },
+  }),
+};
+const originalManualIdentityElements = JSON.stringify(manualIdentityDiagram.elements);
+const manualIdentityModel = buildSetPiecePrintPlayModel(manualIdentityDiagram, identityPlayers, 1, { dorsalMode: 'manual' });
+assert.equal(manualIdentityModel.chronology.find((step) => step.id === 'agus-el')?.manualOwnIdentity, true, 'dorsal manual identifica propios en la secuencia');
+assert.equal(manualIdentityModel.chronology.find((step) => step.id === 'rival-el')?.manualOwnIdentity, false, 'dorsal manual no oculta identidades rivales');
+assert.equal(manualIdentityModel.individualInstructions.find((item) => item.id === 'agus-el')?.manualOwnIdentity, true, 'dorsal manual marca las fichas propias para dejar espacio en blanco');
+assert.equal(manualIdentityModel.individualInstructions.find((item) => item.id === 'rival-el')?.manualOwnIdentity, false, 'dorsal manual mantiene la identidad rival en las fichas');
+assert.equal(manualIdentityModel.displayLayers.dorsals, true, 'manual conserva la estructura y los dorsales rivales');
+const structureModel = buildSetPiecePrintPlayModel(identityDiagram, identityPlayers, 1, { dorsalMode: 'structure' });
+assert.equal(structureModel.displayLayers.dorsals || structureModel.displayLayers.abbreviations || structureModel.displayLayers.roles || structureModel.displayLayers.chronology || structureModel.displayLayers.zones || structureModel.displayLayers.texts, false, 'Solo estructura transforma todas las capas informativas en impresión');
+assert.equal(structureModel.chronology.length, 0, 'Solo estructura oculta las fichas cronológicas');
+const restoredNumbersModel = buildSetPiecePrintPlayModel(manualIdentityDiagram, identityPlayers, 1, { dorsalMode: 'numbers' });
+assert.equal(restoredNumbersModel.displayLayers.dorsals, true, 'Con dorsales recupera la identidad original después de alternar modalidades');
+assert.equal(JSON.stringify(manualIdentityDiagram.elements), originalManualIdentityElements, 'alternar modalidades no modifica dorsales, jugadores, roles, asignaciones ni elementos originales');
 
 const lateralFreeKickPlayers = [
   { id: 'drag-5', name: 'ARRASTRE CINCO', number: 5 },
@@ -253,13 +277,13 @@ assert.deepEqual(undefinedHeaderModel.headerFacts, [], 'si ambos valores faltan 
   assert.deepEqual(model.headerFacts.map((fact) => fact.value), [zone, deliveryLabel], `${zone} + ${deliveryLabel} conserva los valores persistidos`);
 });
 assert.equal((sheet.match(/<h3>Consigna<\/h3>/g) || []).length, 1, 'la consigna se renderiza una sola vez por jugada');
-assert.ok(sheet.includes('visibleLayers={play.displayLayers}'), 'preview y PDF respetan las capas persistidas de cada jugada');
+assert.ok(sheet.includes('visibleLayers={play.displayLayers}') && sheet.includes('manualOwnDorsals={play.dorsalMode === \'manual\'}'), 'preview y PDF comparten capas y modalidad manual de cada jugada');
 assert.equal(sheet.includes('visibleLayers={{ numbers: true'), false, 'el dossier ya no fuerza capas propias');
 assert.ok(sheet.includes('set-piece-print-play-body--field-forward') && css.includes('.set-piece-print-play-body--field-forward'), 'sin consigna ni cronología el campo aprovecha el espacio liberado');
 assert.ok(canvas.includes("element.type === 'zone'") && canvas.includes("['text', 'text_box'].includes(element.type)"), 'Zonas y Textos se ocultan solo en render, sin borrar datos');
 assert.ok(canvas.includes('const showDorsal = normalizedVisibleLayers.dorsals') && canvas.includes('const showAbbreviation = normalizedVisibleLayers.abbreviations'), 'Dorsales y Abreviaturas admiten las cuatro combinaciones sin fallback automático');
 assert.ok(editor.includes('{visibleLayers.chronology ? <section') && sheet.includes('play.chronology.length > 0'), 'Cronología OFF elimina el bloque inferior del editor y la Secuencia impresa');
-assert.ok(sheet.includes("step.role ? <span>{step.identity ? ' · ' : ''}{step.role}</span> : null"), 'Roles OFF no deja etiquetas de rol en la Secuencia');
+assert.ok(sheet.includes("step.role ? <span>{step.identity || step.manualOwnIdentity ? ' · ' : ''}{step.role}</span> : null"), 'Roles OFF no deja etiquetas de rol en la Secuencia');
 assert.ok(sheet.includes('<h3>Indicaciones</h3>') && sheet.includes('play.individualInstructions'), 'las consignas individuales tienen un bloque independiente de Cronología');
 assert.ok(sheet.includes('const indications = play.individualInstructions;'), 'Indicaciones no se deduplica contra Cronología');
 assert.ok(sheet.includes('play.instructionGroups.map') && sheet.includes('<h4>{group.label}</h4>'), 'las indicaciones se renderizan bajo encabezados funcionales');
@@ -283,6 +307,10 @@ assert.match(css, /\.set-piece-pro-plays\[data-count="2"\] \{[\s\S]*row-gap: 1pt
 assert.doesNotMatch(css, /\.set-piece-print-play \+ \.set-piece-print-play \{[\s\S]*border-top:/, 'la segunda jugada no pinta un borde superpuesto a la primera');
 assert.ok(sheet.includes('preparedForPrint') && sheet.includes('data-render-model="set-piece-print"'), 'preview y PDF comparten elementos preparados y el mismo renderer táctico');
 assert.ok(sheet.includes('headerFacts.length') && sheet.includes('fact.label') && sheet.includes('fact.value'), 'preview, PDF e impresión comparten la cabecera Destino/Golpeo/Estructura y la Clave densa');
+assert.ok(sheet.includes('!item.manualOwnIdentity && item.playerName') && sheet.includes('item.manualOwnIdentity ? <span className="abp-manual-dorsal-line"'), 'las fichas propias en modo manual ocultan identidad y reservan el espacio para escribir');
+assert.equal((matchPrint.match(/dorsalMode=\{dorsalMode\}\s+onDorsalModeChange=\{setDorsalMode\}/g) || []).length, 2, 'ABP ofensiva y defensiva comparten las tres modalidades en sus editores');
+assert.ok(matchPrint.includes('dorsalMode={dorsalMode}') && matchPrint.includes('onDorsalModeChange={setDorsalMode}'), 'la modalidad seleccionada alcanza el renderer individual y el dossier conjunto');
+assert.ok(canvas.includes('const manualRival = manualOwnDorsals && isOpponent') && canvas.includes("manualRival ? '#111827'") && canvas.includes("manualRival ? '#fff'"), 'los rivales siguen diferenciados durante la escritura manual');
 assert.equal(sheet.includes('play.classifications'), false, 'la cabecera ya no renderiza chips tácticos genéricos');
 assert.ok(css.includes('.set-piece-print-header-facts strong') && css.includes('font-size: 9pt') && css.includes('border-left: 1.25pt solid #111827'), 'Destino/Golpeo tienen jerarquía compacta y contraste apto para B/N');
 assert.match(css, /\.set-piece-print-signal \{[\s\S]*border: 1\.4pt solid #111827;/, 'SEÑAL conserva jerarquía visible también en blanco y negro');

@@ -389,6 +389,7 @@ export default function SetPieceDiagramCanvas({ elements = [], selectedId, onSel
         }
         const isOpponent = element.type === 'opponent';
         const manualOwn = manualOwnDorsals && element.type === 'player';
+        const manualRival = manualOwnDorsals && isOpponent;
         const manualRadius = 3.25;
         const sourceName = element.printName || getPlayerName(element, playersById);
         const name = printOptimized ? String(sourceName || '').trim() : compactDiagramLabel(sourceName, 18);
@@ -418,10 +419,10 @@ export default function SetPieceDiagramCanvas({ elements = [], selectedId, onSel
                 <circle cx={element.x} cy={element.y} r={tokens.selectedPlayerRadius + 1.3} fill="none" stroke="white" strokeWidth="0.26" opacity="0.95" />
               </>
             ) : null}
-            <circle className="set-piece-participant-marker" data-manual-dorsal={manualOwn ? 'true' : undefined} cx={element.x} cy={element.y} r={manualOwn ? manualRadius : selected ? tokens.selectedPlayerRadius : tokens.playerRadius} fill={manualOwn ? '#fff' : participantFill} stroke={manualOwn ? '#000' : usesMatchPlanIdentity ? '#111827' : 'currentColor'} strokeWidth={manualOwn ? '0.85' : usesMatchPlanIdentity ? '0.68' : '0.55'} />
+            <circle className="set-piece-participant-marker" data-manual-dorsal={manualOwn ? 'true' : undefined} cx={element.x} cy={element.y} r={manualOwn ? manualRadius : selected ? tokens.selectedPlayerRadius : tokens.playerRadius} fill={manualOwn ? '#fff' : manualRival ? '#111827' : participantFill} stroke={manualOwn || manualRival ? '#000' : usesMatchPlanIdentity ? '#111827' : 'currentColor'} strokeWidth={manualOwn ? '0.85' : usesMatchPlanIdentity || manualRival ? '0.68' : '0.55'} />
             {element.primaryResponsibility ? <circle className="set-piece-primary-responsibility-ring" cx={element.x} cy={element.y} r={manualOwn ? manualRadius + 0.65 : tokens.responsibilityRadius} fill="none" stroke="currentColor" strokeWidth="0.48" /> : null}
             {preparedForPrint && primaryFinisher ? <circle className="set-piece-primary-finisher-ring" cx={element.x} cy={element.y} r={manualOwn ? manualRadius + 1.15 : tokens.responsibilityRadius + 0.72} fill="none" stroke="currentColor" strokeWidth="0.32" /> : null}
-            {!manualOwn && <text className="set-piece-participant-identity" x={element.x} y={element.y + (usesMatchPlanIdentity ? 0.12 : tokens.dorsalSize * 0.34)} textAnchor="middle" dominantBaseline="middle" fontSize={usesMatchPlanIdentity ? (printOptimized ? 1.55 : 1.45) : tokens.dorsalSize} fontWeight="900" fill={participantText} stroke="none">
+            {!manualOwn && <text className="set-piece-participant-identity" x={element.x} y={element.y + (usesMatchPlanIdentity ? 0.12 : tokens.dorsalSize * 0.34)} textAnchor="middle" dominantBaseline="middle" fontSize={usesMatchPlanIdentity ? (printOptimized ? 1.55 : 1.45) : tokens.dorsalSize} fontWeight="900" fill={manualRival ? '#fff' : participantText} stroke="none">
               {interiorIdentity}
             </text>}
             {!manualOwn && !usesMatchPlanIdentity && name && showAbbreviation ? (

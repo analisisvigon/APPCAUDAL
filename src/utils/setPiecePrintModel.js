@@ -11,6 +11,7 @@ import {
   optimizeSetPieceElementsForPrint,
 } from './setPieceProfessional.js';
 import { getSetPieceLabType } from './setPieceLaboratory.js';
+import { getAbpDorsalLayers } from './abpDorsalMode.js';
 
 const PLACEHOLDER_VALUES = new Set([
   'consigna pendiente de definir',
@@ -102,7 +103,9 @@ export const buildSetPiecePrintPlayModel = (diagram, players = [], fallbackOrder
   const order = Number(fallbackOrder) || 1;
   const typeLabel = getSetPiecePrintTypeLabel(diagram?.tipo);
   const defensive = isDefensiveSetPieceType(diagram?.tipo);
-  const displayLayers = meta.displayLayers;
+  const dorsalMode = ['numbers', 'structure', 'manual'].includes(options.dorsalMode) ? options.dorsalMode : null;
+  const displayLayers = dorsalMode ? getAbpDorsalLayers(meta.displayLayers, dorsalMode, true) : meta.displayLayers;
+  const ownPlayerIds = new Set(elements.filter((element) => element.type === 'player').map((element) => element.id));
   const destination = defensive ? '' : getMeaningfulSetPiecePrintText(meta.libraryZone);
   const delivery = defensive ? '' : getMeaningfulSetPiecePrintText(getSetPieceDeliveryTypeLabel(meta.deliveryType));
   const defenseTypeLabel = defensive ? getSetPieceDefenseTypeLabel(meta.libraryMarking) : '';
@@ -113,6 +116,7 @@ export const buildSetPiecePrintPlayModel = (diagram, players = [], fallbackOrder
   const chronology = (displayLayers.chronology ? getSetPieceChronology(diagram?.elements, players) : []).map((step) => ({
     ...step,
     identity: formatIdentity(elementsById.get(step.id), displayLayers),
+    manualOwnIdentity: dorsalMode === 'manual' && ownPlayerIds.has(step.id),
     role: displayLayers.roles ? getMeaningfulSetPiecePrintText(step.role) : '',
     instruction: getMeaningfulSetPiecePrintText(step.instruction),
   }));
@@ -124,6 +128,7 @@ export const buildSetPiecePrintPlayModel = (diagram, players = [], fallbackOrder
       roles,
       primaryFinisher,
       identity: formatIdentity(elementsById.get(item.id), displayLayers),
+      manualOwnIdentity: dorsalMode === 'manual' && ownPlayerIds.has(item.id),
       role: displayLayers.roles ? getMeaningfulSetPiecePrintText(item.role) : '',
       roleLabel: displayLayers.roles
         ? roles.map((role) => (primaryFinisher && role === 'Rematador' ? 'Rematador principal' : role)).join(' · ')
@@ -169,6 +174,7 @@ export const buildSetPiecePrintPlayModel = (diagram, players = [], fallbackOrder
     alternative: getMeaningfulSetPiecePrintText(meta.alternative),
     observations: getMeaningfulSetPiecePrintText(meta.observations),
     displayLayers,
+    dorsalMode,
     chronology,
     individualInstructions,
     instructionGroups: groupSetPieceIndividualInstructions(individualInstructions, diagram?.tipo),
@@ -182,7 +188,10 @@ export const buildSetPiecePrintPages = (diagrams = [], players = [], options = {
     ? Number(options.totalPlayCount)
     : diagrams.length;
   const startOrder = Number.isFinite(Number(options.startOrder)) ? Number(options.startOrder) : 1;
-  const printPlays = diagrams.map((diagram, index) => buildSetPiecePrintPlayModel(diagram, players, startOrder + index, { totalPlayCount }));
+  const printPlays = diagrams.map((diagram, index) => buildSetPiecePrintPlayModel(diagram, players, startOrder + index, {
+    totalPlayCount,
+    dorsalMode: options.dorsalMode,
+  }));
   return paginateSetPiecePrintPlays(printPlays).map((pagePlays, pageIndex) => ({
     pageNumber: pageIndex + 1,
     plays: pagePlays,

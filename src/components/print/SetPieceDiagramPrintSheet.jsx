@@ -86,6 +86,7 @@ function PrintPlay({ play, rivalCornerReferences = [] }) {
             printOptimized
             preparedForPrint
             visibleLayers={play.displayLayers}
+            manualOwnDorsals={play.dorsalMode === 'manual'}
           />
         </div>
 
@@ -100,7 +101,7 @@ function PrintPlay({ play, rivalCornerReferences = [] }) {
                   <li key={step.id}>
                     <b>{step.order}</b>
                     <div>
-                      <p className="set-piece-print-step-identity">{step.identity ? <strong>{step.identity}</strong> : null}{step.role ? <span>{step.identity ? ' · ' : ''}{step.role}</span> : null}{step.instruction ? <span className="set-piece-print-step-instruction">{step.identity || step.role ? ' — ' : ''}{step.instruction}</span> : null}</p>
+                      <p className="set-piece-print-step-identity">{step.manualOwnIdentity ? <span className="abp-manual-dorsal-line" aria-label="Dorsal para completar a mano" /> : step.identity ? <strong>{step.identity}</strong> : null}{step.role ? <span>{step.identity || step.manualOwnIdentity ? ' · ' : ''}{step.role}</span> : null}{step.instruction ? <span className="set-piece-print-step-instruction">{step.identity || step.manualOwnIdentity || step.role ? ' — ' : ''}{step.instruction}</span> : null}</p>
                     </div>
                   </li>
                 ))}
@@ -119,9 +120,9 @@ function PrintPlay({ play, rivalCornerReferences = [] }) {
                       {group.items.map((item) => (
                         <li key={item.id} data-primary-finisher={item.primaryFinisher ? 'true' : 'false'}>
                           <div className="set-piece-print-indication-identity">
-                            {item.dorsal ? <b>{item.dorsal}</b> : null}
+                            {item.manualOwnIdentity ? <span className="abp-manual-dorsal-line" aria-label="Dorsal para completar a mano" /> : item.dorsal ? <b>{item.dorsal}</b> : null}
                             <span className="set-piece-print-indication-person">
-                              {item.playerName && item.playerName !== item.dorsal ? <strong>{item.playerName}</strong> : null}
+                              {!item.manualOwnIdentity && item.playerName && item.playerName !== item.dorsal ? <strong>{item.playerName}</strong> : null}
                               {item.roleLabel ? <em>{item.roleLabel}</em> : null}
                             </span>
                           </div>
@@ -150,8 +151,8 @@ function PrintPlay({ play, rivalCornerReferences = [] }) {
   );
 }
 
-export default function SetPieceDiagramPrintSheet({ match, title = 'ABP', diagrams = [], players = [], preview = false, totalPlayCount = diagrams.length, startOrder = 1, rivalCornerReferences = [] }) {
-  const pages = buildSetPiecePrintPages(diagrams, players, { totalPlayCount, startOrder });
+export default function SetPieceDiagramPrintSheet({ match, title = 'ABP', diagrams = [], players = [], preview = false, totalPlayCount = diagrams.length, startOrder = 1, rivalCornerReferences = [], dorsalMode = 'numbers' }) {
+  const pages = buildSetPiecePrintPages(diagrams, players, { totalPlayCount, startOrder, dorsalMode });
   if (!pages.length) return null;
   const matchLabel = getMatchLabel(match);
   const matchDate = formatDate(match?.date);

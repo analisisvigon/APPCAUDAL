@@ -44,7 +44,7 @@ const editorSource = fs.readFileSync(new URL('../components/print/SetPieceDiagra
 const matchPrintSource = fs.readFileSync(new URL('../components/print/MatchPrintTab.jsx', import.meta.url), 'utf8');
 const laboratorySource = fs.readFileSync(new URL('../components/library/SetPieceLaboratory.jsx', import.meta.url), 'utf8');
 const cssSource = fs.readFileSync(new URL('../styles/print.css', import.meta.url), 'utf8');
-assert.match(sheetSource, /buildSetPiecePrintPages\(diagrams, players, \{ totalPlayCount, startOrder \}\)/, 'F: preview y PDF consumen el mismo modelo con el total y el desplazamiento de sección');
+assert.match(sheetSource, /buildSetPiecePrintPages\(diagrams, players, \{ totalPlayCount, startOrder, dorsalMode \}\)/, 'F: preview y PDF consumen el mismo modelo con total, desplazamiento y modalidad');
 assert.match(editorSource, /preview totalPlayCount=\{totalPlayCount\}/, 'F: la vista previa comunica el total real al renderer PDF');
 assert.match(matchPrintSource, /totalPlayCount=\{dossierContent\.defensiveDiagrams\.length\}/, 'F: el dossier conserva la numeración aunque una página aislada contenga una sola jugada de varias');
 assert.match(matchPrintSource, /if \(diagrams\.length <= 1\) return null;/, 'el editor tampoco reserva el selector JUGADA 1 cuando solo existe una');

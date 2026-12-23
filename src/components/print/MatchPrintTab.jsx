@@ -387,6 +387,7 @@ export function MatchPrintSetPieceSheet({
   title,
   totalPlayCount,
   startOrder,
+  dorsalMode,
 }) {
   const hasDefensiveCorner = Array.isArray(diagrams)
     && diagrams.some((diagram) => isDefensiveCornerSetPieceType(diagram?.tipo));
@@ -405,6 +406,7 @@ export function MatchPrintSetPieceSheet({
       totalPlayCount={totalPlayCount}
       startOrder={startOrder}
       rivalCornerReferences={rivalCornerReferences}
+      dorsalMode={dorsalMode}
     />
   );
 }
@@ -421,6 +423,7 @@ export default function MatchPrintTab({
   onMatchPrintSettingsChange,
 }) {
   const [printView, setPrintView] = useState('alineacion');
+  const [dorsalMode, setDorsalMode] = useState('numbers');
   const kit = getOwnPrintKitForMatch(match);
   const [setPieceTakers, setSetPieceTakers] = useState([]);
   const [setPieceLoading, setSetPieceLoading] = useState(false);
@@ -1864,12 +1867,12 @@ export default function MatchPrintTab({
     }
     if (page.id === 'offensive') {
       return chunkDiagrams(dossierContent.offensiveDiagrams).map((diagrams, index) => (
-        <SetPieceDiagramPrintSheet key={`offensive-dossier-${index}`} match={match} title="ABP ofensiva" diagrams={diagrams} players={players} totalPlayCount={dossierContent.offensiveDiagrams.length} startOrder={index * 2 + 1} />
+        <SetPieceDiagramPrintSheet key={`offensive-dossier-${index}`} match={match} title="ABP ofensiva" diagrams={diagrams} players={players} totalPlayCount={dossierContent.offensiveDiagrams.length} startOrder={index * 2 + 1} dorsalMode={dorsalMode} />
       ));
     }
     if (page.id === 'defensive') {
       return chunkDiagrams(dossierContent.defensiveDiagrams).map((diagrams, index) => (
-        <MatchPrintSetPieceSheet key={`defensive-dossier-${index}`} match={match} title="ABP defensiva" diagrams={diagrams} players={players} rivalPlayers={rivalPlayers} totalPlayCount={dossierContent.defensiveDiagrams.length} startOrder={index * 2 + 1} includeRivalCornerReferences={diagrams.some((diagram) => isDefensiveCornerSetPieceType(diagram.tipo))} />
+        <MatchPrintSetPieceSheet key={`defensive-dossier-${index}`} match={match} title="ABP defensiva" diagrams={diagrams} players={players} rivalPlayers={rivalPlayers} totalPlayCount={dossierContent.defensiveDiagrams.length} startOrder={index * 2 + 1} includeRivalCornerReferences={diagrams.some((diagram) => isDefensiveCornerSetPieceType(diagram.tipo))} dorsalMode={dorsalMode} />
       ));
     }
     if (page.id === 'kickoff') {
@@ -2120,6 +2123,8 @@ export default function MatchPrintTab({
                 suggestions={professionalSetPieceSuggestions}
                 printDiagrams={getCurrentPrintPageDiagrams('offensive')}
                 totalPrintPlayCount={getTypeDiagrams('offensive').length}
+                dorsalMode={dorsalMode}
+                onDorsalModeChange={setDorsalMode}
                 onChange={(diagram) => updateCurrentDiagram('offensive', diagram)}
               />
             ) : null}
@@ -2202,6 +2207,8 @@ export default function MatchPrintTab({
                 suggestions={professionalSetPieceSuggestions}
                 printDiagrams={getCurrentPrintPageDiagrams('defensive')}
                 totalPrintPlayCount={getTypeDiagrams('defensive').length}
+                dorsalMode={dorsalMode}
+                onDorsalModeChange={setDorsalMode}
                 onChange={(diagram) => updateCurrentDiagram('defensive', diagram)}
               />
             ) : null}
@@ -2282,6 +2289,7 @@ export default function MatchPrintTab({
               players={players}
               totalPlayCount={getPrintDiagrams('offensive').length}
               startOrder={index * 2 + 1}
+              dorsalMode={dorsalMode}
             />
           ))
         ) : (
@@ -2296,6 +2304,7 @@ export default function MatchPrintTab({
               totalPlayCount={getPrintDiagrams('defensive').length}
               startOrder={index * 2 + 1}
               includeRivalCornerReferences={isDefensiveCornerSetPieceType(defensiveType)}
+              dorsalMode={dorsalMode}
             />
           ))
         )}
