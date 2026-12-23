@@ -28,6 +28,7 @@ import {
   setSetPieceTacticalMeta,
 } from '../../utils/setPieceProfessional';
 import SetPieceDiagramCanvas from './SetPieceDiagramCanvas';
+import { getAbpDorsalLayers } from '../../utils/abpDorsalMode';
 import MatchPlanIdentityLegend from './MatchPlanIdentityLegend';
 import SetPieceDiagramPrintSheet from './SetPieceDiagramPrintSheet';
 import SetPieceDiagramToolbar from './SetPieceDiagramToolbar';
@@ -152,6 +153,8 @@ export default function SetPieceDiagramEditor({
   participantRoleMode = 'multiple',
   fullFieldOverride,
   renderMode = 'default',
+  dorsalMode,
+  onDorsalModeChange,
   onChange,
 }) {
   const drawableElements = useMemo(() => getDrawableSetPieceElements(diagram.elements), [diagram.elements]);
@@ -174,7 +177,8 @@ export default function SetPieceDiagramEditor({
     observations: false,
   });
   const historyChangeRef = useRef(false);
-  const visibleLayers = tacticalMeta.displayLayers;
+  const laboratoryDorsalModes = typeof onDorsalModeChange === 'function';
+  const visibleLayers = laboratoryDorsalModes ? getAbpDorsalLayers(tacticalMeta.displayLayers, dorsalMode) : tacticalMeta.displayLayers;
 
   const selectedElement = useMemo(() => drawableElements.find((element) => element.id === selectedId) || null, [drawableElements, selectedId]);
   const linkedPlayerOptions = useMemo(() => buildSetPieceLinkedPlayerOptions({
@@ -189,7 +193,7 @@ export default function SetPieceDiagramEditor({
   const responsibilities = useMemo(() => getSetPieceResponsibilities(diagram.elements, players), [diagram.elements, players]);
   const crowdedParticipants = useMemo(() => findCrowdedSetPieceParticipants(drawableElements), [drawableElements]);
   const isSelectedPlayer = ['player', 'opponent'].includes(selectedElement?.type);
-  const structureOnly = !visibleLayers.dorsals
+  const structureOnly = laboratoryDorsalModes ? dorsalMode === 'structure' : !visibleLayers.dorsals
     && !visibleLayers.abbreviations
     && !visibleLayers.roles
     && !visibleLayers.chronology
@@ -202,7 +206,8 @@ export default function SetPieceDiagramEditor({
     updateDiagram({ elements: setSetPieceTacticalMeta(diagram.elements, next) });
   };
   const toggleDisplayLayer = (key) => {
-    const displayLayers = { ...visibleLayers, [key]: !visibleLayers[key] };
+    if (laboratoryDorsalModes) onDorsalModeChange('numbers');
+    const displayLayers = { ...tacticalMeta.displayLayers, [key]: !visibleLayers[key] };
     updateMeta({
       displayLayers,
       printIdentityMode: ['dorsals', 'abbreviations'].includes(key)
@@ -452,15 +457,18 @@ export default function SetPieceDiagramEditor({
                   {layer.label}
                 </button>
               ))}
-              <button type="button" title={structureOnly ? 'Restaurar la selección de capas anterior' : 'Ocultar las capas informativas'} aria-pressed={structureOnly} onClick={structureOnly ? restoreDisplayLayers : activateStructureOnly} className={`ml-auto min-h-9 rounded-full px-3 text-[10px] font-black outline-none focus-visible:ring-2 focus-visible:ring-caudal-electric ${structureOnly ? 'bg-caudal-electric text-slate-950' : 'bg-caudal-electric/10 text-caudal-electric'}`}>
-                {structureOnly ? 'Restaurar capas' : 'Solo estructura'}
+              <button type="button" title={structureOnly ? 'Restaurar la selección de capas anterior' : 'Ocultar las capas informativas'} aria-pressed={structureOnly} onClick={laboratoryDorsalModes ? () => onDorsalModeChange(structureOnly ? 'numbers' : 'structure') : structureOnly ? restoreDisplayLayers : activateStructureOnly} className={`ml-auto min-h-9 rounded-full px-3 text-[10px] font-black outline-none focus-visible:ring-2 focus-visible:ring-caudal-electric ${structureOnly ? 'bg-caudal-electric text-slate-950' : 'bg-caudal-electric/10 text-caudal-electric'}`}>
+                {structureOnly && !laboratoryDorsalModes ? 'Restaurar capas' : 'Solo estructura'}
               </button>
+              {laboratoryDorsalModes && <button type="button" aria-pressed={dorsalMode === 'manual'} onClick={() => onDorsalModeChange(dorsalMode === 'manual' ? 'numbers' : 'manual')}
+                className={`min-h-9 rounded-full px-3 text-[10px] font-black outline-none focus-visible:ring-2 focus-visible:ring-caudal-electric ${dorsalMode === 'manual' ? 'bg-caudal-electric text-slate-950' : 'bg-caudal-electric/10 text-caudal-electric'}`}>Dorsales manuales</button>}
+              {laboratoryDorsalModes && dorsalMode !== 'numbers' && <button type="button" onClick={() => onDorsalModeChange('numbers')} className="min-h-9 rounded-full bg-white/10 px-3 text-[10px] font-bold text-white focus-visible:ring-2 focus-visible:ring-caudal-electric">Con dorsales</button>}
             </div>
           </section>
           <p className="flex items-center gap-2 px-1 text-[10px] font-bold text-slate-500 sm:hidden" aria-hidden="true"><span>↔</span> Desliza dentro del campo para recorrerlo</p>
           <div className={`set-piece-diagram-scroll-shell relative mx-auto w-full min-w-0 overflow-auto rounded-[28px] bg-[linear-gradient(180deg,#ffffff_0%,#f7fbff_100%)] p-2 text-black shadow-[0_24px_70px_rgba(0,0,0,0.24)] ${roleOnly ? 'max-w-[820px]' : 'max-w-[940px]'}`}>
             <div style={{ width: `${zoom * 100}%`, minWidth: '100%' }}>
-              <SetPieceDiagramCanvas elements={drawableElements} selectedId={selectedId} onSelect={selectElement} onChange={updateElements} players={players} snap={snapEnabled} fullField={fullFieldOverride ?? String(diagram.tipo || '').includes('saque_inicio')} visibleLayers={visibleLayers} identityConvention={editorContext === 'match-plan' ? 'match-plan' : 'default'} renderMode={renderMode} optimizeLabels={renderMode === 'abp'} />
+              <SetPieceDiagramCanvas elements={drawableElements} selectedId={selectedId} onSelect={selectElement} onChange={updateElements} players={players} snap={snapEnabled} fullField={fullFieldOverride ?? String(diagram.tipo || '').includes('saque_inicio')} visibleLayers={visibleLayers} identityConvention={editorContext === 'match-plan' ? 'match-plan' : 'default'} renderMode={renderMode} optimizeLabels={renderMode === 'abp'} manualOwnDorsals={laboratoryDorsalModes && dorsalMode === 'manual'} />
             </div>
             {!drawableElements.length ? <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-8"><div className="max-w-xs rounded-2xl bg-slate-950/80 px-5 py-4 text-center text-white shadow-xl backdrop-blur-sm"><p className="text-sm font-black">El campo está listo</p><p className="mt-1 text-xs leading-5 text-slate-300">Empieza añadiendo participantes, balón o trazados.</p></div></div> : null}
           </div>

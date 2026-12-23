@@ -388,7 +388,7 @@ export default function SetPieceDiagramCanvas({ elements = [], selectedId, onSel
           );
         }
         const isOpponent = element.type === 'opponent';
-        const manualOwn = manualOwnDorsals && readOnly && printOptimized && element.type === 'player';
+        const manualOwn = manualOwnDorsals && element.type === 'player';
         const manualRadius = 3.25;
         const sourceName = element.printName || getPlayerName(element, playersById);
         const name = printOptimized ? String(sourceName || '').trim() : compactDiagramLabel(sourceName, 18);
@@ -399,7 +399,7 @@ export default function SetPieceDiagramCanvas({ elements = [], selectedId, onSel
         const roleCode = String(role || '').split(/\s+/).map((part) => part[0]).join('').slice(0, 2).toUpperCase();
         const showDorsal = normalizedVisibleLayers.dorsals;
         const showAbbreviation = normalizedVisibleLayers.abbreviations;
-        const showRoleCode = normalizedVisibleLayers.roles && roleCode;
+        const showRoleCode = !manualOwn && normalizedVisibleLayers.roles && roleCode;
         const showSequenceNumber = normalizedVisibleLayers.chronology && Number(element.sequenceOrder) > 0;
         const matchPlanIdentity = compactDiagramLabel(role || sourceName || element.label, 4).toUpperCase();
         const interiorIdentity = usesMatchPlanIdentity

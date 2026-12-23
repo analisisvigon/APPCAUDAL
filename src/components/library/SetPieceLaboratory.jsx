@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { supabase } from '../../lib/supabase';
 import {
@@ -41,6 +41,7 @@ import AbpVideoReferences from './AbpVideoReferences';
 import { cleanupAbpVideoUploads, discardAbpVideo, listAbpVideoRefs, saveAbpActionWithVideos } from '../../utils/abpVideos';
 import { areSetPieceLabelsEquivalent } from '../../utils/setPiecePrintModel';
 import { createSetPieceThumbnailLayers } from '../../utils/setPieceRenderLayout';
+import { getAbpDorsalLayers } from '../../utils/abpDorsalMode';
 
 const controlClass = 'min-h-11 w-full rounded-xl border border-white/10 bg-white px-3 py-2.5 text-sm font-bold text-slate-950 outline-none focus-visible:ring-2 focus-visible:ring-caudal-electric';
 const darkControlClass = 'min-h-11 w-full rounded-xl border border-white/10 bg-white/[0.05] px-3 py-2.5 text-sm text-white outline-none placeholder:text-slate-500 focus-visible:ring-2 focus-visible:ring-caudal-electric';
@@ -60,8 +61,9 @@ function ClassificationPill({ children }) {
   return <span className="rounded-full border border-white/10 bg-white/[0.06] px-2.5 py-1 text-[10px] font-bold text-slate-300">{children}</span>;
 }
 
-function LaboratoryPreview({ item, onClose }) {
+function LaboratoryPreview({ item, onClose, onPrint, dorsalMode }) {
   const meta = getSetPieceLaboratoryMeta(item);
+  const layers = getAbpDorsalLayers(meta.displayLayers, dorsalMode);
   const classificationLabel = getSetPieceClassificationLabel(item);
   const displayName = areSetPieceLabelsEquivalent(classificationLabel, item.nombre, item.orden) ? '' : item.nombre;
   const defensive = getSetPiecePhase(item) === SET_PIECE_PHASES.DEFENSIVE;
@@ -96,18 +98,18 @@ function LaboratoryPreview({ item, onClose }) {
               <ClassificationPill>{statusLabel(meta.libraryStatus)}</ClassificationPill>
             </div>
           </div>
-          <button ref={closeButtonRef} type="button" onClick={onClose} className={`min-h-11 rounded-xl bg-white/10 px-5 text-sm font-black text-white ${buttonFocus}`}>Cerrar</button>
+          <div className="flex flex-wrap gap-2"><button type="button" onClick={onPrint} className={`min-h-11 rounded-xl bg-caudal-electric px-5 text-sm font-black text-slate-950 ${buttonFocus}`}>Imprimir / PDF</button><button ref={closeButtonRef} type="button" onClick={onClose} className={`min-h-11 rounded-xl bg-white/10 px-5 text-sm font-black text-white ${buttonFocus}`}>Cerrar</button></div>
         </header>
         {!item.videosOnly && <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(300px,0.6fr)]">
           <div className="rounded-3xl bg-white p-3 text-black">
-            <SetPieceDiagramCanvas elements={item.elements || []} players={[]} readOnly printOptimized visibleLayers={meta.displayLayers} fullField={String(item.tipo).includes('saque_inicio')} />
+            <SetPieceDiagramCanvas elements={item.elements || []} players={[]} readOnly printOptimized visibleLayers={layers} manualOwnDorsals={dorsalMode === 'manual'} fullField={String(item.tipo).includes('saque_inicio')} />
           </div>
           <div className="space-y-4 text-sm text-slate-300">
             {meta.signal ? <section className="rounded-2xl border border-caudal-electric/25 bg-caudal-electric/[0.08] p-4"><h3 className="text-[10px] font-black uppercase tracking-[0.16em] text-caudal-electric">Señal</h3><p className="mt-2 text-lg font-black text-white">{meta.signal}</p></section> : null}
             {defensiveStructure ? <section className="rounded-2xl bg-white/[0.05] p-4"><h3 className="text-[10px] font-black uppercase tracking-[0.16em] text-caudal-electric">Estructura</h3><p className="mt-2 font-black uppercase leading-6 text-white">{defensiveStructure}</p></section> : null}
             <section className="rounded-2xl bg-white/[0.05] p-4"><h3 className="text-[10px] font-black uppercase tracking-[0.16em] text-caudal-electric">{defensive ? 'Clave defensiva' : 'Objetivo'}</h3><p className="mt-2 leading-6">{meta.objective || 'Sin definir.'}</p></section>
             <section className="rounded-2xl bg-white/[0.05] p-4"><h3 className="text-[10px] font-black uppercase tracking-[0.16em] text-caudal-electric">Consigna</h3><p className="mt-2 leading-6">{meta.generalInstruction || 'Sin consigna definida.'}</p></section>
-            {meta.displayLayers.chronology ? <section className="rounded-2xl bg-white/[0.05] p-4"><h3 className="text-[10px] font-black uppercase tracking-[0.16em] text-caudal-electric">Cronología</h3>{chronology.length ? <ol className="mt-2 space-y-2">{chronology.map((step) => <li key={step.id} className="grid grid-cols-[28px_1fr] gap-2"><b className="flex h-7 w-7 items-center justify-center rounded-full bg-caudal-electric text-slate-950">{step.order}</b><span><strong className="text-white">{step.playerName}</strong>{meta.displayLayers.roles && step.role ? ` · ${step.role}` : ''}{step.instruction ? ` — ${step.instruction}` : ''}</span></li>)}</ol> : <p className="mt-2 text-slate-500">Sin pasos definidos.</p>}</section> : null}
+            {layers.chronology ? <section className="rounded-2xl bg-white/[0.05] p-4"><h3 className="text-[10px] font-black uppercase tracking-[0.16em] text-caudal-electric">Cronología</h3>{chronology.length ? <ol className="mt-2 space-y-2">{chronology.map((step) => <li key={step.id} className="grid grid-cols-[28px_1fr] gap-2"><b className="flex h-7 w-7 items-center justify-center rounded-full bg-caudal-electric text-slate-950">{step.order}</b><span><strong className="text-white">{step.playerName}</strong>{layers.roles && step.role ? ` · ${step.role}` : ''}{step.instruction ? ` — ${step.instruction}` : ''}</span></li>)}</ol> : <p className="mt-2 text-slate-500">Sin pasos definidos.</p>}</section> : null}
           </div>
         </div>}
         {item.videoReferences?.length > 0 && <div className="mt-5"><AbpVideoReferences references={item.videoReferences} readOnly /></div>}
@@ -117,10 +119,9 @@ function LaboratoryPreview({ item, onClose }) {
   );
 }
 
-function LaboratoryPrintPreview({ items, onClose }) {
+function LaboratoryPrintPreview({ items, onClose, dorsalMode, onDorsalModeChange }) {
   const closeButtonRef = useRef(null);
   const [includeVideos, setIncludeVideos] = useState(true);
-  const [dorsalMode, setDorsalMode] = useState('numbers');
   useEffect(() => {
     closeButtonRef.current?.focus();
     const close = (event) => { if (event.key === 'Escape') onClose(); };
@@ -139,8 +140,8 @@ function LaboratoryPrintPreview({ items, onClose }) {
       <div className="print-hidden sticky top-0 z-10 mx-auto mb-4 flex max-w-[297mm] flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-[#0b1629]/95 p-3 shadow-2xl backdrop-blur">
         <div><p className="text-xs font-black uppercase tracking-[0.18em] text-caudal-electric">Impresión ABP</p><p className="mt-1 text-xs text-slate-400">{items.length} {items.length === 1 ? 'jugada' : 'jugadas'} · A4</p></div>
         <label className="flex items-center gap-2 text-sm text-white"><input type="checkbox" checked={includeVideos} onChange={event => setIncludeVideos(event.target.checked)} /> Incluir vídeos de referencia</label>
-        <label className="flex items-center gap-2 text-sm text-white">Dorsales
-          <select value={dorsalMode} onChange={event => setDorsalMode(event.target.value)} className="min-h-11 rounded-xl bg-[#101d31] px-3 text-white">
+        <label className="flex min-w-0 flex-col gap-1 text-sm font-semibold text-white">Modalidad de impresión
+          <select value={dorsalMode} onChange={event => onDorsalModeChange(event.target.value)} className={`min-h-11 max-w-full rounded-xl border border-white/20 bg-[#101d31] px-3 text-white ${buttonFocus}`}>
             <option value="numbers">Con dorsales</option>
             <option value="structure">Sin dorsales (solo estructura)</option>
             <option value="manual">Dorsales manuales</option>
@@ -160,6 +161,14 @@ export default function SetPieceLaboratory({ clubId }) {
   const [draft, setDraft] = useState(null);
   const [previewItem, setPreviewItem] = useState(null);
   const [printPreviewItems, setPrintPreviewItems] = useState([]);
+  const [dorsalMode, setDorsalMode] = useState('numbers');
+  const closePrintPreview = useCallback(() => setPrintPreviewItems([]), []);
+  const closeLaboratoryPreview = useCallback(() => setPreviewItem(null), []);
+  const openPreviewPrint = () => {
+    if (!previewItem) return;
+    setPrintPreviewItems([previewItem]);
+    setPreviewItem(null);
+  };
   const [selectedPrintIds, setSelectedPrintIds] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -388,7 +397,7 @@ export default function SetPieceLaboratory({ clubId }) {
         <header className="rounded-[28px] bg-[#071327]/95 p-4 shadow-[0_18px_50px_rgba(0,0,0,0.22)] backdrop-blur sm:p-5 xl:sticky xl:top-2 xl:z-30">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
             <div className="min-w-0 flex-1"><p className="text-[9px] font-black uppercase tracking-[0.22em] text-caudal-electric">Laboratorio ABP · Editor</p><label className="mt-1 block min-w-0"><span className="sr-only">Nombre de la jugada</span><input id="laboratory-editor-title" value={draft.nombre} onChange={(event) => setDraft((current) => ({ ...current, nombre: event.target.value }))} className="w-full min-w-0 max-w-full border-0 bg-transparent p-0 text-2xl font-black text-white outline-none placeholder:text-slate-600 focus-visible:ring-2 focus-visible:ring-caudal-electric sm:text-3xl" placeholder={draft.isNew ? 'Nueva jugada' : 'Nombre de la jugada'} /></label><p className="mt-1 text-xs text-slate-500">Plantilla maestra · participantes por roles</p></div>
-            <div className="flex flex-wrap gap-2"><button type="button" onClick={() => setPreviewItem(draft)} className={`min-h-11 rounded-xl bg-white/[0.07] px-4 text-xs font-black text-white ${buttonFocus}`}>Vista previa</button><button type="button" onClick={cancelDraft} disabled={saving || uploading} className={`min-h-11 rounded-xl bg-white/[0.07] px-4 text-xs font-black text-white ${buttonFocus}`}>Cancelar</button><button type="button" onClick={saveDraft} disabled={saving || uploading} className={`min-h-11 rounded-xl bg-caudal-electric px-5 text-xs font-black text-slate-950 disabled:opacity-50 ${buttonFocus}`}>{saving ? 'Guardando…' : 'Guardar y volver'}</button></div>
+            <div className="flex flex-wrap gap-2"><button type="button" onClick={() => setPreviewItem(draft)} className={`min-h-11 rounded-xl bg-white/[0.07] px-4 text-xs font-black text-white ${buttonFocus}`}>Vista previa</button><button type="button" onClick={() => setPrintPreviewItems([draft])} className={`min-h-11 rounded-xl bg-white/[0.07] px-4 text-xs font-black text-white ${buttonFocus}`}>Imprimir / PDF</button><button type="button" onClick={cancelDraft} disabled={saving || uploading} className={`min-h-11 rounded-xl bg-white/[0.07] px-4 text-xs font-black text-white ${buttonFocus}`}>Cancelar</button><button type="button" onClick={saveDraft} disabled={saving || uploading} className={`min-h-11 rounded-xl bg-caudal-electric px-5 text-xs font-black text-slate-950 disabled:opacity-50 ${buttonFocus}`}>{saving ? 'Guardando…' : 'Guardar y volver'}</button></div>
           </div>
           {error ? <p role="alert" className="mt-3 rounded-xl bg-red-500/10 p-3 text-sm font-bold text-red-100">{error}</p> : null}
           <div className="mt-4 grid min-w-0 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-[1.15fr_repeat(4,minmax(0,1fr))_0.85fr_auto]">
@@ -408,11 +417,14 @@ export default function SetPieceLaboratory({ clubId }) {
           players={[]}
           roleOnly
           renderMode="abp"
+          dorsalMode={dorsalMode}
+          onDorsalModeChange={setDorsalMode}
           onChange={(next) => setDraft((current) => mergeSetPieceLaboratoryEditorChange(current, next))}
         />
         {videoError && <p className="text-sm text-amber-200">{videoError}</p>}
         <AbpVideoReferences references={draft.videoReferences || []} onChange={references => setDraft(current => ({ ...current, videoReferences: references }))} clubId={clubId} onPending={id => pendingAssets.current.add(id)} onDiscard={discardPendingAsset} onUploading={setUploading} disabled={!videosReady || saving} />
-        {previewItem ? <LaboratoryPreview item={previewItem} onClose={() => setPreviewItem(null)} /> : null}
+        {previewItem ? <LaboratoryPreview item={previewItem} dorsalMode={dorsalMode} onPrint={openPreviewPrint} onClose={closeLaboratoryPreview} /> : null}
+        {printPreviewItems.length ? <LaboratoryPrintPreview items={printPreviewItems} dorsalMode={dorsalMode} onDorsalModeChange={setDorsalMode} onClose={closePrintPreview} /> : null}
       </section>
     );
   }
@@ -499,8 +511,8 @@ export default function SetPieceLaboratory({ clubId }) {
         </div>
       ) : null}
       {!loading && !visibleItems.length ? <div className="rounded-3xl border border-dashed border-white/10 bg-white/[0.03] p-8 text-center"><p className="text-lg font-black text-white">No hay jugadas que coincidan</p><p className="mt-2 text-sm text-slate-500">Crea la primera jugada o limpia los filtros activos.</p><button type="button" onClick={startNew} disabled={loading || saving} className={`mt-5 min-h-11 rounded-xl bg-caudal-electric px-5 text-sm font-black text-slate-950 ${buttonFocus}`}>+ Nueva jugada</button></div> : null}
-      {previewItem ? <LaboratoryPreview item={previewItem} onClose={() => setPreviewItem(null)} /> : null}
-      {printPreviewItems.length ? <LaboratoryPrintPreview items={printPreviewItems} onClose={() => setPrintPreviewItems([])} /> : null}
+      {previewItem ? <LaboratoryPreview item={previewItem} dorsalMode={dorsalMode} onPrint={openPreviewPrint} onClose={closeLaboratoryPreview} /> : null}
+      {printPreviewItems.length ? <LaboratoryPrintPreview items={printPreviewItems} dorsalMode={dorsalMode} onDorsalModeChange={setDorsalMode} onClose={closePrintPreview} /> : null}
     </section>
   );
 }
