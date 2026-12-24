@@ -16359,9 +16359,10 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
     const duration = getMatchDurationMinutes(selectedMatch);
     setStatsSubstitutionEditor({
       matchId: selectedMatch.id,
+      rowPlayerId: playerName ? getStatsPlayerId(playerName) : '',
       eventId: event?.id || '',
       originalMinute: event?.minute ?? null,
-      minute: String(event?.minute ?? Math.max(1, duration - 1)),
+      minute: String(event?.minute ?? Math.max(1, duration - 1, ...getStatsSubstitutionSequence().events.map((entry) => entry.minute))),
       eventOrder: event?.eventOrder ?? 0,
       outgoingPlayerId: event?.outPlayerId || getStatsPlayerId(playerName),
       incomingPlayerId: event?.inPlayerId || '',
@@ -16466,8 +16467,24 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
     const playerId = getStatsPlayerId(playerName);
     const activeOnPitch = getStatsActiveSubstitutionPlayerIds().has(playerId);
     const canEditEvents = Boolean(selectedMatch?.substitutionEventsLoaded && canEditSelectedMatchSubstitutions());
+    const outgoingEvents = getStatsSubstitutionEvents().filter((event) => playerId && event.outPlayerId === playerId);
+    const rowDraft = Boolean(playerId && statsSubstitutionEditor?.matchId === selectedMatch?.id && statsSubstitutionEditor.rowPlayerId === playerId);
+    if (rowDraft) return <div className="mx-auto w-44 text-left">{renderStatsSubstitutionEditor(playerId)}</div>;
+    if (outgoingEvents.length) return (
+      <div className="mx-auto w-44 space-y-1">
+        {outgoingEvents.map((event) => (
+          <div key={event.id} className="rounded-lg bg-white/[0.05] p-1.5">
+            <p className="break-words text-xs font-bold text-emerald-200">{event.minute}' → {event.inPlayer}</p>
+            {event.source === 'canonical' && <div className="mt-1 flex justify-center gap-1">
+              <button type="button" disabled={!canEditEvents || statsSubstitutionSaving} onClick={() => openStatsSubstitutionEditor({ playerName, event })} aria-label={`Editar cambio de ${playerName}`} className="min-h-9 rounded border border-white/10 px-2 text-[10px] font-bold text-slate-200 disabled:opacity-40">Editar</button>
+              <button type="button" disabled={!canEditEvents || statsSubstitutionSaving} onClick={() => deleteStatsSubstitutionEvent(event)} aria-label={`Eliminar cambio de ${playerName}`} className="min-h-9 rounded border border-red-400/20 px-2 text-[10px] font-bold text-red-200 disabled:opacity-40">Eliminar</button>
+            </div>}
+          </div>
+        ))}
+      </div>
+    );
     return (
-      <button
+      <div className="mx-auto w-44"><button
         type="button"
         disabled={!canEditEvents || !activeOnPitch || statsSubstitutionSaving}
         onClick={() => openStatsSubstitutionEditor({ playerName })}
@@ -16475,20 +16492,23 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
         title={!canEditSelectedMatchSubstitutions() ? 'Partido futuro, aplazado, suspendido o cancelado' : activeOnPitch ? `Registrar salida de ${playerName}` : 'El jugador no está actualmente en campo'}
       >
         {activeOnPitch ? 'Cambio' : 'Fuera'}
-      </button>
+      </button></div>
     );
   };
 
-  const renderStatsSubstitutionEditor = () => {
+  const renderStatsSubstitutionEditor = (rowPlayerId = '') => {
     if (!selectedMatch) return null;
-    const draft = statsSubstitutionEditor?.matchId === selectedMatch.id ? statsSubstitutionEditor : null;
+    const draft = statsSubstitutionEditor?.matchId === selectedMatch.id && (statsSubstitutionEditor.rowPlayerId || '') === rowPlayerId ? statsSubstitutionEditor : null;
     const context = draft ? getStatsSubstitutionEditorContext(draft) : null;
     const participantLabel = (participant) => {
       const player = players.find((candidate) => String(candidate.id) === String(participant.playerId));
       return player ? displayPlayerName(player) : participant.playerName;
     };
+    const outgoingValid = context?.outgoingOptions?.some((participant) => participant.playerId === draft?.outgoingPlayerId);
+    const incomingValid = context?.incomingOptions?.some((participant) => participant.playerId === draft?.incomingPlayerId);
+    const changeMinute = (minute) => setStatsSubstitutionEditor((current) => current ? { ...current, minute, error: '' } : current);
     return (
-      <div className="mt-4 border border-white/10 bg-black/15 p-3" data-testid="stats-substitution-editor">
+      <div className={rowPlayerId ? 'rounded-lg border border-caudal-electric/30 bg-[#091428] p-2' : 'mt-4 border border-white/10 bg-black/15 p-3'} data-testid={rowPlayerId ? 'stats-substitution-row-editor' : 'stats-substitution-editor'}>
         {!draft ? (
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -16503,24 +16523,26 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
               <p className="text-[10px] font-black uppercase tracking-[0.12em] text-caudal-electric">{draft.eventId ? 'Editar cambio' : 'Añadir cambio'}</p>
               <button type="button" disabled={statsSubstitutionSaving} onClick={() => setStatsSubstitutionEditor(null)} className="min-h-9 border border-white/10 px-3 text-[9px] font-black uppercase text-slate-300">Cancelar</button>
             </div>
-            <div className="grid gap-2 sm:grid-cols-4">
+            <div className={rowPlayerId ? "grid gap-2" : "grid gap-2 sm:grid-cols-4"}>
               <label className="text-[9px] font-black uppercase tracking-[0.08em] text-slate-400">Minuto
-                <input type="number" min="1" max={getMatchDurationMinutes(selectedMatch)} value={draft.minute} disabled={statsSubstitutionSaving} onChange={(event) => setStatsSubstitutionEditor((current) => current ? { ...current, minute: event.target.value, outgoingPlayerId: '', incomingPlayerId: '', error: '' } : current)} className="mt-1 min-h-10 w-full border border-white/10 bg-white px-2 text-sm font-black text-slate-950" />
+                <input type="number" min="1" max={getMatchDurationMinutes(selectedMatch)} value={draft.minute} disabled={statsSubstitutionSaving} onChange={(event) => changeMinute(event.target.value)} className="mt-1 min-h-10 w-full min-w-0 max-w-full border border-white/10 bg-white px-2 text-sm font-black text-slate-950" />
               </label>
-              <label className="text-[9px] font-black uppercase tracking-[0.08em] text-slate-400">Sale
-                <select value={draft.outgoingPlayerId} disabled={statsSubstitutionSaving || !context?.valid} onChange={(event) => setStatsSubstitutionEditor((current) => current ? { ...current, outgoingPlayerId: event.target.value, incomingPlayerId: '', error: '' } : current)} className="mt-1 min-h-10 w-full border border-white/10 bg-white px-2 text-xs font-bold text-slate-950 disabled:opacity-50">
+              {rowPlayerId ? <p className="text-xs font-bold text-slate-200">Sale: {participantLabel(getStatsSubstitutionParticipants().find((participant) => participant.playerId === rowPlayerId) || { playerId: rowPlayerId, playerName: "" })}</p> : <label className="text-[9px] font-black uppercase tracking-[0.08em] text-slate-400">Sale
+                <select value={draft.outgoingPlayerId} disabled={statsSubstitutionSaving || !context?.valid} onChange={(event) => setStatsSubstitutionEditor((current) => current ? { ...current, outgoingPlayerId: event.target.value, incomingPlayerId: '', error: '' } : current)} className="mt-1 min-h-10 w-full min-w-0 max-w-full border border-white/10 bg-white px-2 text-xs font-bold text-slate-950 disabled:opacity-50">
                   <option value="">Seleccionar activo</option>
-                  {context?.outgoingOptions.map((participant) => <option key={participant.playerId} value={participant.playerId}>{participantLabel(participant)}</option>)}
+                  {draft.outgoingPlayerId && !outgoingValid && <option value={draft.outgoingPlayerId} disabled>Corrige el jugador que sale</option>}
+                  {context?.outgoingOptions?.map((participant) => <option key={participant.playerId} value={participant.playerId}>{participantLabel(participant)}</option>)}
                 </select>
-              </label>
+              </label>}
               <label className="text-[9px] font-black uppercase tracking-[0.08em] text-slate-400">Entra
-                <select value={draft.incomingPlayerId} disabled={statsSubstitutionSaving || !context?.valid} onChange={(event) => setStatsSubstitutionEditor((current) => current ? { ...current, incomingPlayerId: event.target.value, error: '' } : current)} className="mt-1 min-h-10 w-full border border-white/10 bg-white px-2 text-xs font-bold text-slate-950 disabled:opacity-50">
-                  <option value="">Seleccionar jugador fuera</option>
-                  {context?.incomingOptions.map((participant) => <option key={participant.playerId} value={participant.playerId}>{participantLabel(participant)}</option>)}
+                <select value={draft.incomingPlayerId} disabled={statsSubstitutionSaving || !context?.valid} onChange={(event) => setStatsSubstitutionEditor((current) => current ? { ...current, incomingPlayerId: event.target.value, error: '' } : current)} className="mt-1 min-h-10 w-full min-w-0 max-w-full border border-white/10 bg-white px-2 text-xs font-bold text-slate-950 disabled:opacity-50">
+                  <option value="">Seleccionar reserva</option>
+                  {draft.incomingPlayerId && !incomingValid && <option value={draft.incomingPlayerId} disabled>Corrige el jugador que entra</option>}
+                  {context?.incomingOptions?.map((participant) => <option key={participant.playerId} value={participant.playerId}>{participantLabel(participant)}</option>)}
                 </select>
               </label>
               <label className="text-[9px] font-black uppercase tracking-[0.08em] text-slate-400">Motivo opcional
-                <select value={draft.reason} disabled={statsSubstitutionSaving} onChange={(event) => setStatsSubstitutionEditor((current) => current ? { ...current, reason: event.target.value } : current)} className="mt-1 min-h-10 w-full border border-white/10 bg-white px-2 text-xs font-bold text-slate-950">
+                <select value={draft.reason} disabled={statsSubstitutionSaving} onChange={(event) => setStatsSubstitutionEditor((current) => current ? { ...current, reason: event.target.value } : current)} className="mt-1 min-h-10 w-full min-w-0 max-w-full border border-white/10 bg-white px-2 text-xs font-bold text-slate-950">
                   <option value="">Sin motivo</option>
                   <option value="tactical">Táctico</option>
                   <option value="injury">Lesión</option>
@@ -16529,7 +16551,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
                 </select>
               </label>
             </div>
-            {context?.valid ? (
+            {context?.valid && !rowPlayerId ? (
               <div className="grid gap-2 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-xs sm:grid-cols-2" aria-live="polite" aria-label={`Situación antes del cambio ${context.eventOrder + 1} en el minuto ${draft.minute}`}>
                 <div>
                   <p className="font-black uppercase tracking-[0.1em] text-emerald-200">En el campo · {context.onFieldOptions.length}</p>
@@ -16542,9 +16564,11 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
               </div>
             ) : null}
             {!context?.valid ? <p role="alert" className="text-xs font-bold text-amber-200">{context?.error || 'No se conoce la secuencia de jugadores de este minuto.'}</p> : null}
-            {draft.error ? <p role="alert" className="text-xs font-bold text-red-200">{draft.error}</p> : null}
+            {context?.valid && draft.outgoingPlayerId && !outgoingValid && <p role="alert" className="text-xs text-amber-200">El jugador que sale no está en campo en ese minuto. Corrige el minuto{rowPlayerId ? '.' : ' o el jugador.'}</p>}
+            {context?.valid && draft.incomingPlayerId && !incomingValid && <p role="alert" className="text-xs text-amber-200">El reserva seleccionado no está disponible en ese minuto. Elige otro.</p>}
+            {draft.error ? <p role="alert" className="text-xs font-bold text-red-200 break-words">{draft.error}</p> : null}
             <div className="flex justify-end">
-              <button type="button" disabled={statsSubstitutionSaving || !context?.valid || !draft.outgoingPlayerId || !draft.incomingPlayerId} onClick={saveStatsSubstitutionEvent} className="min-h-10 bg-caudal-electric px-4 text-[10px] font-black uppercase text-slate-950 disabled:cursor-not-allowed disabled:opacity-45">{statsSubstitutionSaving ? 'Guardando…' : draft.eventId ? 'Guardar cambio' : 'Añadir cambio'}</button>
+              <button type="button" disabled={statsSubstitutionSaving || !context?.valid || !outgoingValid || !incomingValid} onClick={saveStatsSubstitutionEvent} className="min-h-10 bg-caudal-electric px-4 text-[10px] font-black uppercase text-slate-950 disabled:cursor-not-allowed disabled:opacity-45">{statsSubstitutionSaving ? 'Guardando…' : draft.eventId || rowPlayerId ? 'Guardar cambio' : 'Añadir cambio'}</button>
             </div>
           </div>
         )}
