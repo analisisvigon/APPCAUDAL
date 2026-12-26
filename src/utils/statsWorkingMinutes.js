@@ -9,6 +9,8 @@ const isBlankMinutes = (value) => (
 export const DEFAULT_STATS_MATCH_DURATION_MINUTES = 90;
 
 export const getStatsMatchDurationMinutes = (match = {}) => {
+  const incidentDuration = Number(match.incidentProjectionDuration ?? match.incident_projection_duration);
+  if (Number.isInteger(incidentDuration) && incidentDuration > 0) return incidentDuration;
   const persistedCandidates = [
     match.duration,
     match.matchDuration,

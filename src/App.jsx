@@ -16230,7 +16230,8 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
     const totals = getStatsPlayerTotals(playerName);
     const substitutionProjection = getStatsSubstitutionProjection();
     const playerId = getStatsPlayerId(playerName);
-    const projectedMinutes = playerId && (getStatsSubstitutionSequence().events.length || getMatchDismissals(safeObject(selectedMatch?.statsPlayerData), getMatchDurationMinutes(selectedMatch)).some(event => event.playerId === playerId)) ? substitutionProjection?.minutesByPlayer?.[playerId] : undefined;
+    const recordedDismissal = getMatchDismissals({ [playerName]: stored }, getMatchDurationMinutes(selectedMatch)).length > 0;
+    const projectedMinutes = playerId && !recordedDismissal && getStatsSubstitutionSequence().events.length ? substitutionProjection?.minutesByPlayer?.[playerId] : undefined;
     const yellowCount = Number(stored.yellowCount ?? (stored.yellow ? 1 : 0)) || 0;
     const hasProjectedMinutes = Number.isFinite(Number(projectedMinutes));
     const hasStoredMinutes = hasRealValue(stored.minutes);
