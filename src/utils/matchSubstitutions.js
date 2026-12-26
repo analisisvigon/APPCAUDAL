@@ -163,7 +163,7 @@ const normalizeInitialPlayers = (initialPlayers = []) => rows(initialPlayers).ma
   playerName: clean(player?.playerName || player?.player_name || player?.name),
 }));
 
-export const projectSubstitutionMinutes = ({ initialPlayers = [], events = [], duration = 90 } = {}) => {
+export const projectSubstitutionMinutes = ({ initialPlayers = [], events = [], dismissals = [], duration = 90 } = {}) => {
   const normalizedDuration = Number(duration);
   const orderedEvents = sortSubstitutionEvents(events);
   const starters = normalizeInitialPlayers(initialPlayers);
@@ -178,7 +178,25 @@ export const projectSubstitutionMinutes = ({ initialPlayers = [], events = [], d
   const namesByPlayer = new Map(starters.map((player) => [player.playerId, player.playerName]));
   const seenOrders = new Set();
 
-  orderedEvents.forEach((event) => {
+  const sequence = [...orderedEvents, ...dismissals.map(event => ({ ...event, dismissal: true }))]
+    .sort((left, right) => left.minute - right.minute || Number(Boolean(left.dismissal)) - Number(Boolean(right.dismissal)) || (left.eventOrder || 0) - (right.eventOrder || 0));
+  const dismissedPlayers = new Set();
+  sequence.forEach((event) => {
+    if (event.dismissal) {
+      const id = event.playerId;
+      if (!id || !Number.isInteger(event.minute) || event.minute < 1 || event.minute > normalizedDuration || dismissedPlayers.has(id)) {
+        errors.push(`INVALID_DISMISSAL:${id || ''}`);
+        return;
+      }
+      dismissedPlayers.add(id);
+      if (onField.has(id)) {
+        minutesByPlayer.set(id, (minutesByPlayer.get(id) || 0) + event.minute - entryMinute.get(id));
+        onField.delete(id);
+        entryMinute.delete(id);
+      }
+      exitedPlayers.add(id);
+      return;
+    }
     const outgoingId = event.outgoingPlayer.playerId;
     const incomingId = event.incomingPlayer.playerId;
     const orderKey = `${event.minute}:${event.eventOrder}`;
@@ -240,17 +258,25 @@ export const projectSubstitutionMinutes = ({ initialPlayers = [], events = [], d
     duration: normalizedDuration,
     events: orderedEvents,
     onFieldPlayerIds: errors.length ? [] : Array.from(onField),
+    unavailablePlayerIds: Array.from(exitedPlayers),
     minutesByPlayer: errors.length ? {} : Object.fromEntries(minutesByPlayer),
     namesByPlayer: Object.fromEntries(namesByPlayer),
   };
 };
 
-export const getOnFieldPlayerIdsAtMinute = ({ initialPlayers = [], events = [], minute = 0 } = {}) => {
+export const getOnFieldPlayerIdsAtMinute = ({ initialPlayers = [], events = [], dismissals = [], minute = 0 } = {}) => {
   const targetMinute = Number(minute);
   const onField = new Set(normalizeInitialPlayers(initialPlayers).map((player) => player.playerId).filter(Boolean));
   const exitedPlayers = new Set();
-  sortSubstitutionEvents(events).forEach((event) => {
+  const sequence = [...sortSubstitutionEvents(events), ...dismissals.map(event => ({ ...event, dismissal: true }))]
+    .sort((left, right) => left.minute - right.minute || Number(Boolean(left.dismissal)) - Number(Boolean(right.dismissal)) || (left.eventOrder || 0) - (right.eventOrder || 0));
+  sequence.forEach((event) => {
     if (event.minute > targetMinute) return;
+    if (event.dismissal) {
+      onField.delete(event.playerId);
+      exitedPlayers.add(event.playerId);
+      return;
+    }
     if (!onField.has(event.outgoingPlayer.playerId) || onField.has(event.incomingPlayer.playerId) || exitedPlayers.has(event.incomingPlayer.playerId)) return;
     onField.delete(event.outgoingPlayer.playerId);
     exitedPlayers.add(event.outgoingPlayer.playerId);

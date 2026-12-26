@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import React from 'react';
+import { MATCH_INCIDENT_TYPES, getMatchIncidents, parseIncidentMinute, validateMatchIncidents, getMatchDismissals } from './utils/matchIncidents.js';
 import { createPortal, flushSync } from 'react-dom';
 
 import { supabase } from './lib/supabase';
@@ -5532,6 +5533,8 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
   const [statsSaveStatus, setStatsSaveStatus] = useState('');
   const [statsSubstitutionEditor, setStatsSubstitutionEditor] = useState(null);
   const [statsSubstitutionSaving, setStatsSubstitutionSaving] = useState(false);
+  const [statsIncidentEditor, setStatsIncidentEditor] = useState(null);
+  const [statsIncidentSaving, setStatsIncidentSaving] = useState(false);
   const [statsSquadSaving, setStatsSquadSaving] = useState(false);
   const [statsLineupProposal, setStatsLineupProposal] = useState(null);
   const [statsLineupHistoryModalOpen, setStatsLineupHistoryModalOpen] = useState(false);
@@ -6613,7 +6616,8 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
         role: row.role || 'Suplente',
         minutes: row.minutes ?? '',
         yellow: Boolean(row.yellow),
-        yellowCount: Number(row.yellow_count || 0),
+        yellowCount: Number(row.yellow_count ?? (row.yellow ? 1 : 0)),
+        incidentMinutes: row.incident_minutes,
         red: Boolean(row.red),
         injured: Boolean(row.injured),
         rating: row.rating || '',
@@ -6749,7 +6753,8 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
           role: row.role || 'Suplente',
           minutes: row.minutes ?? '',
           yellow: Boolean(row.yellow),
-          yellowCount: Number(row.yellow_count || 0),
+          yellowCount: Number(row.yellow_count ?? (row.yellow ? 1 : 0)),
+        incidentMinutes: row.incident_minutes,
           red: Boolean(row.red),
           injured: Boolean(row.injured),
           rating: row.rating || '',
@@ -6964,7 +6969,8 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
         role: row.role || 'Suplente',
         minutes: row.minutes ?? '',
         yellow: Boolean(row.yellow),
-        yellowCount: Number(row.yellow_count || 0),
+        yellowCount: Number(row.yellow_count ?? (row.yellow ? 1 : 0)),
+        incidentMinutes: row.incident_minutes,
         red: Boolean(row.red),
         injured: Boolean(row.injured),
         rating: row.rating || '',
@@ -7113,7 +7119,8 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
           role: row.role || 'Suplente',
           minutes: row.minutes ?? '',
           yellow: Boolean(row.yellow),
-          yellowCount: Number(row.yellow_count || 0),
+          yellowCount: Number(row.yellow_count ?? (row.yellow ? 1 : 0)),
+        incidentMinutes: row.incident_minutes,
           red: Boolean(row.red),
           injured: Boolean(row.injured),
           rating: row.rating || '',
@@ -7245,7 +7252,8 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
           role: row.role || 'Suplente',
           minutes: row.minutes ?? '',
           yellow: Boolean(row.yellow),
-          yellowCount: Number(row.yellow_count || 0),
+          yellowCount: Number(row.yellow_count ?? (row.yellow ? 1 : 0)),
+        incidentMinutes: row.incident_minutes,
           red: Boolean(row.red),
           injured: Boolean(row.injured),
           rating: row.rating || '',
@@ -15593,11 +15601,17 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
       const eventOrderDiff = Number(a.eventOrder || 0) - Number(b.eventOrder || 0);
       if (eventOrderDiff) return eventOrderDiff;
     }
+    if (a.source === 'stats' || b.source === 'stats') {
+      const incidenceOrder = Number(a.source === 'stats') - Number(b.source === 'stats');
+      if (incidenceOrder) return incidenceOrder;
+      const priorityDiff = (a.priority || 9) - (b.priority || 9);
+      if (priorityDiff) return priorityDiff;
+    }
     const secondDiff = Number(a.second || 0) - Number(b.second || 0);
     if (secondDiff) return secondDiff;
     const createdDiff = String(a.createdAt || '').localeCompare(String(b.createdAt || ''));
     if (createdDiff) return createdDiff;
-    return (a.priority || 9) - (b.priority || 9);
+    return (a.priority || 9) - (b.priority || 9) || String(a.id || '').localeCompare(String(b.id || ''));
   });
 
   const formatGoalContextLine = (event) => {
@@ -15633,9 +15647,11 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
         source: 'goal',
         rawId: event.id,
         key: isGoalFor ? 'goal_for' : 'goal_against',
-        minute: Number(event.minute || 0),
+        minute: parseMatchEventMinute(event.minute).sortMinute,
+        minuteLabel: parseMatchEventMinute(event.minute).label,
+        sortMinute: parseIncidentMinute(event.minute, getMatchDurationMinutes(selectedMatch)) ? parseIncidentMinute(event.minute, getMatchDurationMinutes(selectedMatch)).order / 100 : parseMatchEventMinute(event.minute).sortMinute,
         half: event.half || '',
-        halfOrder: getEventHalfOrder(event.half),
+        halfOrder: parseIncidentMinute(event.minute, getMatchDurationMinutes(selectedMatch))?.period || getEventHalfOrder(event.half),
         second: Number(event.second || 0),
         createdAt: event.createdAt || '',
         type: event.type,
@@ -15677,7 +15693,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
         key: 'substitution',
         minute: event.minute,
         half: Number(event.minute || 0) <= 45 ? '1ª parte' : '2ª parte',
-        halfOrder: Number(event.minute || 0) <= 45 ? 1 : 2,
+        halfOrder: parseIncidentMinute(event.minute, getMatchDurationMinutes(selectedMatch))?.period || 3,
         second: 0,
         createdAt: '',
         type: meta.label,
@@ -15697,40 +15713,28 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
     });
     const playerIncidents = getStatsCalledPlayers().flatMap((player) => {
       const stats = getStatsPlayerData(player.name);
-      const minute = Number(stats.minutes || 0) || 0;
-      return [
-        stats.red ? { key: 'red_card', playerName: player.name, minute, detail: 'Tarjeta roja registrada.' } : null,
-        stats.injured ? { key: 'injury', playerName: player.name, minute, detail: 'Incidencia médica registrada.' } : null,
-        stats.yellow ? { key: 'yellow_card', playerName: player.name, minute, detail: `${stats.yellowCount} amarilla${stats.yellowCount > 1 ? 's' : ''}.` } : null,
-      ].filter(Boolean).map((event) => {
-        const meta = getMatchEventMeta(event.key);
+      return Object.entries(getMatchIncidents(stats)).map(([kind, value]) => {
+        const type = MATCH_INCIDENT_TYPES[kind];
+        const parsed = parseIncidentMinute(value, getMatchDurationMinutes(selectedMatch));
+        const meta = getMatchEventMeta(type.key);
         return {
-          id: `${event.key}-${player.name}`,
-          source: 'stats',
-          key: event.key,
-          minute: event.minute,
-          half: Number(event.minute || 0) <= 45 ? '1ª parte' : '2ª parte',
-          halfOrder: Number(event.minute || 0) <= 45 ? 1 : 2,
-          second: 0,
-          createdAt: '',
-          type: meta.label,
-          category: meta.category,
-          priority: event.key === 'red_card' ? 2 : event.key === 'injury' ? 3 : 5,
-          tone: meta.tone,
-          icon: meta.icon,
-          badgeIcon: meta.badgeIcon,
-          title: meta.label,
-          playerName: displayPlayerName(player),
-          subtitle: displayPlayerName(player),
-          detail: event.detail,
-          meta: event.minute ? `${event.minute}'` : 'Minuto pendiente',
-          timelineLines: [event.detail].filter(Boolean),
+          id: 'incident-' + player.id + '-' + kind,
+          source: 'stats', key: type.key,
+          minute: parsed?.minute ?? 999, sortMinute: parsed ? parsed.minute + parsed.added / 100 : 999,
+          minuteLabel: parsed ? parsed.label + "'" : 'Sin minuto registrado',
+          half: parsed ? parsed.period + '\u00aa parte' : '', halfOrder: parsed?.period ?? 5,
+          second: 0, createdAt: '', type: type.label, category: meta.category,
+          priority: kind === 'yellow1' ? 5 : kind === 'yellow2' ? 6 : 7,
+          tone: meta.tone, icon: meta.icon, badgeIcon: meta.badgeIcon, title: type.label,
+          playerId: player.id, playerName: displayPlayerName(player), subtitle: displayPlayerName(player),
+          detail: type.label, meta: parsed ? parsed.label + "'" : 'Sin minuto registrado', timelineLines: [type.label],
         };
       });
     });
     const systemChanges = sortSystemEventsChronologically(selectedMatch?.systemEvents).map((event) => {
       const meta = getMatchEventMeta('system_change', event);
       const minuteData = parseMatchEventMinute(event.minute);
+      const incidenceMinute = parseIncidentMinute(event.minute, getMatchDurationMinutes(selectedMatch));
       const fromSystem = getSystemBeforeEvent({
         initialSystem: getInitialMatchSystem(selectedMatch),
         systemEvents: selectedMatch?.systemEvents,
@@ -15745,11 +15749,11 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
         eventType: 'system_change',
         key: 'system_change',
         minute: minuteData.hasMinute ? minuteData.sortMinute : 999,
-        sortMinute: minuteData.sortMinute,
+        sortMinute: incidenceMinute ? incidenceMinute.order / 100 : minuteData.sortMinute,
         minuteLabel: minuteData.label,
         half: event.period || '',
         period: event.period || '',
-        halfOrder: getEventHalfOrder(event.period),
+        halfOrder: incidenceMinute?.period || getEventHalfOrder(event.period),
         second: Number(event.second || 0),
         createdAt: event.createdAt || '',
         type: meta.label,
@@ -16206,13 +16210,15 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
 
   const getStatsSubstitutionProjection = (match = selectedMatch) => {
     const sequence = getStatsSubstitutionSequence(match);
-    if (!sequence.valid || !sequence.events.length) return null;
+    const dismissals = getMatchDismissals(safeObject(match?.statsPlayerData), getMatchDurationMinutes(match));
+    if (!sequence.valid || (!sequence.events.length && !dismissals.length)) return null;
     return projectSubstitutionMinutes({
       initialPlayers: getMatchInitialTacticalSlots(match).map((slot) => ({
         playerId: slot.jugadorId || getStatsPlayerId(slot.playerName, match),
         playerName: slot.playerName,
       })),
       events: sequence.events,
+      dismissals,
       duration: getMatchDurationMinutes(match),
     });
   };
@@ -16224,7 +16230,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
     const totals = getStatsPlayerTotals(playerName);
     const substitutionProjection = getStatsSubstitutionProjection();
     const playerId = getStatsPlayerId(playerName);
-    const projectedMinutes = playerId ? substitutionProjection?.minutesByPlayer?.[playerId] : undefined;
+    const projectedMinutes = playerId && (getStatsSubstitutionSequence().events.length || getMatchDismissals(safeObject(selectedMatch?.statsPlayerData), getMatchDurationMinutes(selectedMatch)).some(event => event.playerId === playerId)) ? substitutionProjection?.minutesByPlayer?.[playerId] : undefined;
     const yellowCount = Number(stored.yellowCount ?? (stored.yellow ? 1 : 0)) || 0;
     const hasProjectedMinutes = Number.isFinite(Number(projectedMinutes));
     const hasStoredMinutes = hasRealValue(stored.minutes);
@@ -16236,6 +16242,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
       minutesReal,
       yellow: yellowCount > 0,
       yellowCount,
+      incidentMinutes: stored.incidentMinutes,
       red: stored.red || false,
       injured: stored.injured || false,
       rating: stored.rating || '',
@@ -16325,11 +16332,11 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
       playerId: slot.jugadorId || getStatsPlayerId(slot.playerName),
       playerName: slot.playerName,
     }));
-    const fieldState = projectSubstitutionMinutes({ initialPlayers, events: eventsBefore, duration });
+    const fieldState = projectSubstitutionMinutes({ initialPlayers, events: eventsBefore, duration, dismissals: getMatchDismissals(safeObject(selectedMatch.statsPlayerData), duration).filter(event => event.minute < minute) });
     if (!fieldState.valid) return { valid: false, error: fieldState.errors.join(' ') || 'No se puede reconstruir quién está en campo.' };
     const participants = getStatsSubstitutionParticipants();
     const onField = new Set(fieldState.onFieldPlayerIds);
-    const exitedPlayers = new Set(eventsBefore.map((event) => event.outgoingPlayer.playerId));
+    const exitedPlayers = new Set(fieldState.unavailablePlayerIds);
     return {
       valid: true,
       eventOrder,
@@ -16349,13 +16356,15 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
         playerName: slot.playerName,
       })),
       events: sequence.events,
+      dismissals: getMatchDismissals(safeObject(selectedMatch.statsPlayerData), getMatchDurationMinutes(selectedMatch)),
       duration: getMatchDurationMinutes(selectedMatch),
     });
     return state.valid ? new Set(state.onFieldPlayerIds) : new Set();
   };
 
   const openStatsSubstitutionEditor = ({ playerName = '', event = null } = {}) => {
-    if (!selectedMatch?.substitutionEventsLoaded || !canEditSelectedMatchSubstitutions()) return;
+    if (!selectedMatch?.substitutionEventsLoaded || !canEditSelectedMatchSubstitutions() || statsIncidentSaving) return;
+    setStatsIncidentEditor(null);
     const duration = getMatchDurationMinutes(selectedMatch);
     setStatsSubstitutionEditor({
       matchId: selectedMatch.id,
@@ -16373,7 +16382,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
 
   const saveStatsSubstitutionEvent = async () => {
     const draft = statsSubstitutionEditor;
-    if (!selectedMatch || !draft || draft.matchId !== selectedMatch.id || statsSubstitutionSaving) return;
+    if (!selectedMatch || !draft || draft.matchId !== selectedMatch.id || statsSubstitutionSaving || statsIncidentSaving) return;
     if (!canEditSelectedMatchSubstitutions()) {
       setStatsSubstitutionEditor((current) => current ? { ...current, error: 'Este partido es futuro, aplazado, suspendido o cancelado y no admite sustituciones.' } : current);
       return;
@@ -16436,7 +16445,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
   };
 
   const deleteStatsSubstitutionEvent = async (event) => {
-    if (!selectedMatch || !canEditSelectedMatchSubstitutions() || !event?.id || statsSubstitutionSaving) return;
+    if (!selectedMatch || !canEditSelectedMatchSubstitutions() || !event?.id || statsSubstitutionSaving || statsIncidentSaving) return;
     if (!window.confirm(`¿Eliminar el cambio de ${event.outPlayer} por ${event.inPlayer} en el ${event.minute}'? Se recalcularán los minutos.`)) return;
     const removedEvent = getStatsSubstitutionSequence().events.find((candidate) => candidate.id === event.id) || null;
     setStatsSubstitutionSaving(true);
@@ -16476,8 +16485,8 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
           <div key={event.id} className="rounded-lg bg-white/[0.05] p-1.5">
             <p className="break-words text-xs font-bold text-emerald-200">{event.minute}' → {event.inPlayer}</p>
             {event.source === 'canonical' && <div className="mt-1 flex justify-center gap-1">
-              <button type="button" disabled={!canEditEvents || statsSubstitutionSaving} onClick={() => openStatsSubstitutionEditor({ playerName, event })} aria-label={`Editar cambio de ${playerName}`} className="min-h-9 rounded border border-white/10 px-2 text-[10px] font-bold text-slate-200 disabled:opacity-40">Editar</button>
-              <button type="button" disabled={!canEditEvents || statsSubstitutionSaving} onClick={() => deleteStatsSubstitutionEvent(event)} aria-label={`Eliminar cambio de ${playerName}`} className="min-h-9 rounded border border-red-400/20 px-2 text-[10px] font-bold text-red-200 disabled:opacity-40">Eliminar</button>
+              <button type="button" disabled={!canEditEvents || statsSubstitutionSaving || statsIncidentSaving} onClick={() => openStatsSubstitutionEditor({ playerName, event })} aria-label={`Editar cambio de ${playerName}`} className="min-h-9 rounded border border-white/10 px-2 text-[10px] font-bold text-slate-200 disabled:opacity-40">Editar</button>
+              <button type="button" disabled={!canEditEvents || statsSubstitutionSaving || statsIncidentSaving} onClick={() => deleteStatsSubstitutionEvent(event)} aria-label={`Eliminar cambio de ${playerName}`} className="min-h-9 rounded border border-red-400/20 px-2 text-[10px] font-bold text-red-200 disabled:opacity-40">Eliminar</button>
             </div>}
           </div>
         ))}
@@ -16486,7 +16495,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
     return (
       <div className="mx-auto w-44"><button
         type="button"
-        disabled={!canEditEvents || !activeOnPitch || statsSubstitutionSaving}
+        disabled={!canEditEvents || !activeOnPitch || statsSubstitutionSaving || statsIncidentSaving}
         onClick={() => openStatsSubstitutionEditor({ playerName })}
         className="min-h-9 border border-white/10 bg-white/[0.06] px-2.5 text-[9px] font-black uppercase tracking-[0.08em] text-slate-200 disabled:cursor-not-allowed disabled:opacity-40"
         title={!canEditSelectedMatchSubstitutions() ? 'Partido futuro, aplazado, suspendido o cancelado' : activeOnPitch ? `Registrar salida de ${playerName}` : 'El jugador no está actualmente en campo'}
@@ -16515,7 +16524,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
               <p className="text-[9px] font-black uppercase tracking-[0.14em] text-slate-400">Sustituciones</p>
               {selectedMatch.substitutionEventsLoaded && canEditSelectedMatchSubstitutions() ? <p className="mt-1 text-xs font-semibold text-slate-500">Los cambios se ordenan por minuto y secuencia.</p> : <p role="status" className="mt-1 text-xs font-semibold text-amber-200">{selectedMatch.substitutionEventsLoaded ? 'El partido no admite sustituciones por su fecha o estado.' : `Editor canónico no disponible: ${selectedMatch.substitutionEventsLoadError || 'se necesita acceso STAFF y Core 31 desplegado.'}`}</p>}
             </div>
-            <button type="button" disabled={!selectedMatch.substitutionEventsLoaded || !canEditSelectedMatchSubstitutions() || statsSubstitutionSaving} onClick={() => openStatsSubstitutionEditor()} className="min-h-10 border border-caudal-electric/35 bg-caudal-electric/10 px-3 text-[10px] font-black uppercase tracking-[0.1em] text-caudal-electric disabled:cursor-not-allowed disabled:opacity-45">+ Añadir cambio</button>
+            <button type="button" disabled={!selectedMatch.substitutionEventsLoaded || !canEditSelectedMatchSubstitutions() || statsSubstitutionSaving || statsIncidentSaving} onClick={() => openStatsSubstitutionEditor()} className="min-h-10 border border-caudal-electric/35 bg-caudal-electric/10 px-3 text-[10px] font-black uppercase tracking-[0.1em] text-caudal-electric disabled:cursor-not-allowed disabled:opacity-45">+ Añadir cambio</button>
           </div>
         ) : (
           <div className="space-y-3">
@@ -16574,6 +16583,55 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
         )}
       </div>
     );
+  };
+
+  const renderStatsIncidentAction = (playerName, kind, editorOnly = false) => {
+    const stored = selectedMatch?.statsPlayerData?.[playerName] || {};
+    const incidents = getMatchIncidents(stored);
+    const active = Object.hasOwn(incidents, kind);
+    const playerId = getStatsPlayerId(playerName);
+    const draft = statsIncidentEditor;
+    const editing = editorOnly && draft?.matchId === selectedMatch?.id && draft?.playerId === playerId && draft?.kind === kind;
+    const label = MATCH_INCIDENT_TYPES[kind].label;
+    const enabled = Boolean(playerId && stored.incidentMinutes !== undefined && canEditSelectedMatchSubstitutions() && !statsIncidentSaving && !statsSubstitutionSaving);
+    const duration = getMatchDurationMinutes(selectedMatch);
+    const save = async (remove = false) => {
+      const parsed = parseIncidentMinute(draft.minute, duration);
+      const next = { ...incidents };
+      if (remove) delete next[kind]; else if (parsed) next[kind] = parsed.label;
+      const error = !remove && !parsed ? 'Introduce un minuto v\u00e1lido (ej. 45+2).' : validateMatchIncidents(next, duration);
+      if (error) { setStatsIncidentEditor(current => ({ ...current, error })); return; }
+      setStatsIncidentSaving(true);
+      try {
+        const { error: rpcError } = await supabase.rpc('mutate_match_incident_atomic', {
+          p_partido_id: selectedMatch.id, p_jugador_id: playerId, p_expected: draft.expected,
+          p_incidents: next, p_match_duration: duration,
+        });
+        if (rpcError) throw rpcError;
+        await loadMatchStatsData(selectedMatch.id);
+        setStatsIncidentEditor(null);
+      } catch (error) {
+        setStatsIncidentEditor(current => current ? { ...current, error: error.message || 'No se pudo guardar la incidencia.' } : current);
+      } finally { setStatsIncidentSaving(false); }
+    };
+    if (editing) return <div className="w-full max-w-[280px] space-y-2 rounded-lg border border-white/15 bg-[#091428] p-2 text-left" data-testid="stats-incident-row-editor">
+      <p className="text-xs font-bold text-white">{playerName} / {label}</p>
+      <label className="block text-xs text-slate-300">Minuto<input type="text" inputMode="text" placeholder="45+2" value={draft.minute} disabled={statsIncidentSaving} onChange={event => setStatsIncidentEditor(current => ({ ...current, minute: event.target.value, error: '' }))} className="mt-1 min-h-9 w-full min-w-0 rounded bg-white px-2 text-slate-950" /></label>
+      {draft.error && <p role="alert" className="break-words text-xs text-red-200">{draft.error}</p>}
+      <button type="button" disabled={!enabled || !draft.minute.trim()} onClick={() => save()} className="min-h-9 w-full rounded bg-caudal-electric text-xs font-bold text-slate-950 disabled:opacity-40">Guardar</button>
+      <div className="flex flex-wrap gap-1"><button type="button" disabled={statsIncidentSaving} onClick={() => setStatsIncidentEditor(null)} className="min-h-9 px-1 text-[10px] text-slate-300">Cancelar</button>{active && <button type="button" disabled={!enabled} onClick={() => save(true)} className="min-h-9 px-1 text-[10px] text-red-200">Eliminar</button>}</div>
+    </div>;
+    if (editorOnly) return null;
+    const tone = kind === 'red' ? 'bg-red-600 text-white' : kind === 'injury' ? 'bg-rose-200 text-rose-800' : 'bg-yellow-300 text-slate-950';
+    return <button type="button" disabled={!enabled} title={stored.incidentMinutes === undefined ? 'Registro cronol\u00f3gico pendiente de migraci\u00f3n' : active ? label + ' \u00b7 ' + (incidents[kind] ?? 'Sin minuto registrado') : label} aria-label={label + ' \u00b7 ' + playerName} onClick={() => { setStatsSubstitutionEditor(null); setStatsIncidentEditor({ matchId: selectedMatch.id, playerId, kind, minute: incidents[kind] || '', expected: incidents, error: '' }); }} className={`min-h-8 rounded px-1.5 text-[10px] font-black disabled:opacity-50 ${active ? tone : 'border border-white/20 bg-white/10 text-slate-400'}`}>
+      {kind === 'yellow1' ? '1' : kind === 'yellow2' ? '2' : kind === 'red' ? 'R' : '+'}{active && <span className="block text-[9px]">{incidents[kind] ? incidents[kind] + "'" : 'Sin minuto registrado'}</span>}
+    </button>;
+  };
+
+  const renderStatsIncidentRow = (playerName, columns) => {
+    const draft = statsIncidentEditor;
+    if (!draft || draft.matchId !== selectedMatch?.id || draft.playerId !== getStatsPlayerId(playerName)) return null;
+    return <tr><td colSpan={columns} className="border-t border-white/10 bg-[#091428] p-2"><div className="sticky left-2 w-[min(280px,calc(100vw-64px))]">{renderStatsIncidentAction(playerName, draft.kind, true)}</div></td></tr>;
   };
 
   const getStatsPlayerVisualEvents = (playerName) => {
@@ -19437,6 +19495,13 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
           return lineup;
         }, Array(11).fill(null))
       : [];
+    const reducedField = selectedInterval && getMatchDismissals(safeObject(selectedMatch.statsPlayerData), getMatchDurationMinutes(selectedMatch)).length
+      ? buildKnownOnFieldPlayers({
+          initialSlots: getMatchInitialTacticalSlots(selectedMatch), playerStats: safeObject(selectedMatch.statsPlayerData),
+          substitutionEvents: safeArray(selectedMatch.substitutionEvents), atMinute: selectedInterval.fromMinute,
+          duration: getMatchDurationMinutes(selectedMatch), identityIndex: tacticalPlayerIdentityIndex,
+        })
+      : null;
     const preparedSquad = preparing ? createInitialSquad({ match: selectedMatch, players }) : null;
     const visibleParticipants = editingDisposition
       ? safeArray(tacticalDispositionEditor.lineup)
@@ -19730,7 +19795,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
           <div className="absolute inset-x-6 top-1/2 z-30 -translate-y-1/2 rounded-2xl border border-amber-200/25 bg-black/75 px-5 py-4 text-center shadow-xl">
             <p className="text-sm font-black text-amber-100">Disposición no registrada para este tramo</p>
             <p className="mt-1 text-[10px] font-semibold text-slate-300">Se conoce el sistema y su intervalo, pero no los once slots. No se reconstruyen posiciones.</p>
-            {selectedInterval ? <button type="button" onClick={() => openTacticalDispositionEditor({ interval: selectedInterval, history: tacticalHistory })} className="mt-3 min-h-9 bg-amber-200 px-3 text-[9px] font-black uppercase tracking-[0.1em] text-slate-950">Completar disposición</button> : null}
+            {reducedField?.valid && reducedField.players.length < 11 ? <div className="mt-3 text-xs text-slate-200"><p className="font-bold">{reducedField.players.length} jugadores disponibles tras expulsión</p><p className="mt-1">{reducedField.players.map(player => getStoredPlayerDisplayName(player.playerName)).join(' · ')}</p></div> : selectedInterval ? <button type="button" onClick={() => openTacticalDispositionEditor({ interval: selectedInterval, history: tacticalHistory })} className="mt-3 min-h-9 bg-amber-200 px-3 text-[9px] font-black uppercase tracking-[0.1em] text-slate-950">Completar disposición</button> : null}
           </div>
         ) : coordinates.map((slot, slotIndex) => {
           const participant = normalizeTacticalParticipant(visibleParticipants[slotIndex] || {});
@@ -20100,7 +20165,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
                     className={`border px-3 py-2.5 ${event.source === 'system' ? 'cursor-pointer hover:border-violet-200/40' : ''} ${getStatsTimelineTone(event)}`}
                   >
                     <div className="flex items-start gap-3">
-                      <span className="w-12 shrink-0 text-right text-xl font-black leading-none text-white">{event.minute || '-'}'</span>
+                      <span className={`shrink-0 text-right font-black leading-tight text-white ${event.minute === 999 ? 'w-20 text-[10px]' : 'w-12 text-xl'}`}>{event.minuteLabel || (event.minute ? event.minute + "'" : '-')}</span>
                       <span className="flex h-7 min-w-7 items-center justify-center rounded-lg bg-black/25 px-1 text-sm font-black">{getStatsTimelineIcon(event)}</span>
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -20307,7 +20372,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
                     const minutesInput = resolveStatsWorkingMinutes({ role: stats.role, minutes: stats.minutes, substituteMinutes, matchDuration });
                     const displayedMinutes = minutesInput.value;
                     return (
-                      <tr key={player.id} className={`group transition hover:bg-white/[0.07] ${stats.red ? 'bg-red-500/[0.06]' : stats.injured ? 'bg-rose-500/[0.06]' : enteredAsSub ? 'bg-emerald-400/[0.05]' : stats.role === 'Titular' ? 'bg-caudal-electric/10' : 'bg-white/[0.02]'}`}>
+                      <React.Fragment key={player.id}><tr className={`group transition hover:bg-white/[0.07] ${stats.red ? 'bg-red-500/[0.06]' : stats.injured ? 'bg-rose-500/[0.06]' : enteredAsSub ? 'bg-emerald-400/[0.05]' : stats.role === 'Titular' ? 'bg-caudal-electric/10' : 'bg-white/[0.02]'}`}>
                         <td className={`sticky left-0 z-10 border-t border-white/10 px-3 py-2 font-bold text-white shadow-[8px_0_18px_rgba(0,0,0,0.22)] transition group-hover:bg-[#10213f] ${stats.red ? 'bg-[#1c1220]' : stats.injured ? 'bg-[#171525]' : stats.role === 'Titular' ? 'bg-[#0d1f3b]' : 'bg-[#091428]'}`}>
                           <div className="flex items-center gap-3">
                             <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-white/10 text-[11px] font-black text-white">
@@ -20325,31 +20390,15 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
                             {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((rating) => <option key={rating} value={rating}>{rating}</option>)}
                           </select>
                         </td>
-                        <td className="border-t border-white/10 px-2 py-2 text-center"><input type="number" min="0" max={matchDuration} value={displayedMinutes} disabled={safeArray(selectedMatch.substitutionEvents).length > 0} title={safeArray(selectedMatch.substitutionEvents).length ? 'Minutos proyectados por la secuencia de cambios' : minutesInput.isUnconfirmedStarterValue ? `${matchDuration} iniciales de trabajo; entra en el campo para confirmarlos` : undefined} onFocus={() => isStatsMatchCompleted(selectedMatch) && minutesInput.isUnconfirmedStarterValue && updateStatsPlayerData(player.name, { minutes: String(minutesInput.value), replacementName: '' })} onChange={(event) => updateStatsPlayerData(player.name, { minutes: event.target.value, replacementName: Number(event.target.value) >= matchDuration ? '' : stats.replacementName })} className="w-14 bg-white px-2 py-2 text-center font-black text-slate-950 disabled:cursor-not-allowed disabled:opacity-70" /></td>
+                        <td className="border-t border-white/10 px-2 py-2 text-center"><input type="number" min="0" max={matchDuration} value={displayedMinutes} disabled={safeArray(selectedMatch.substitutionEvents).length > 0 || getMatchDismissals(safeObject(selectedMatch.statsPlayerData), matchDuration).some(event => event.playerId === getStatsPlayerId(player.name))} title={safeArray(selectedMatch.substitutionEvents).length ? 'Minutos proyectados por la secuencia de cambios' : minutesInput.isUnconfirmedStarterValue ? `${matchDuration} iniciales de trabajo; entra en el campo para confirmarlos` : undefined} onFocus={() => isStatsMatchCompleted(selectedMatch) && minutesInput.isUnconfirmedStarterValue && updateStatsPlayerData(player.name, { minutes: String(minutesInput.value), replacementName: '' })} onChange={(event) => updateStatsPlayerData(player.name, { minutes: event.target.value, replacementName: Number(event.target.value) >= matchDuration ? '' : stats.replacementName })} className="w-14 bg-white px-2 py-2 text-center font-black text-slate-950 disabled:cursor-not-allowed disabled:opacity-70" /></td>
                         <td className="border-t border-white/10 px-2 py-2 text-center text-[10px] font-black uppercase tracking-[0.12em] text-caudal-electric">{enteredAsSub ? 'Entrado' : stats.role}</td>
                         <td className="border-t border-white/10 px-2 py-2 text-center">{renderStatsSubstitutionAction(player.name)}</td>
                         <td className="border-t border-white/10 px-2 py-2 text-center font-black text-white">{stats.goals}</td>
                         <td className="border-t border-white/10 px-2 py-2 text-center font-black text-white">{stats.assists}</td>
-                        <td className="border-t border-white/10 px-2 py-2">
-                          <div className="flex justify-center gap-1">
-                            {[1, 2].map((cardNumber) => {
-                              const active = stats.yellowCount >= cardNumber;
-                              return (
-                                <button key={cardNumber} type="button" onClick={() => {
-                                  const nextCount = active && stats.yellowCount === cardNumber ? cardNumber - 1 : cardNumber;
-                                  updateStatsPlayerData(player.name, { yellowCount: nextCount, yellow: nextCount > 0 });
-                                }} className={`flex h-7 w-7 items-center justify-center border text-[10px] font-black ${active ? 'border-yellow-200 bg-yellow-300 text-slate-950' : 'border-white/20 bg-white/10 text-slate-500 hover:bg-white/15'}`}>
-                                  {cardNumber}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </td>
-                        <td className="border-t border-white/10 px-2 py-2">
-                          <button type="button" onClick={() => updateStatsPlayerData(player.name, { red: !stats.red })} className={`mx-auto flex h-7 w-7 items-center justify-center border text-xs font-black ${stats.red ? 'border-red-200 bg-red-600 text-white' : 'border-white/20 bg-white/10 text-slate-500 hover:bg-white/15'}`}>R</button>
-                        </td>
-                        <td className="border-t border-white/10 px-2 py-2 text-center"><button type="button" onClick={() => updateStatsPlayerData(player.name, { injured: !stats.injured })} className={`mx-auto flex h-7 min-w-7 items-center justify-center px-1.5 text-xs font-black ${stats.injured ? 'bg-rose-200 text-rose-800' : 'bg-white/10 text-slate-300'}`}>+</button></td>
-                      </tr>
+                        <td className="border-t border-white/10 px-2 py-2"><div className="flex justify-center gap-1">{renderStatsIncidentAction(player.name, "yellow1")}{renderStatsIncidentAction(player.name, "yellow2")}</div></td>
+                        <td className="border-t border-white/10 px-2 py-2 text-center">{renderStatsIncidentAction(player.name, "red")}</td>
+                        <td className="border-t border-white/10 px-2 py-2 text-center">{renderStatsIncidentAction(player.name, "injury")}</td>
+                      </tr>{renderStatsIncidentRow(player.name, 10)}</React.Fragment>
                     );
                   })}
                 </tbody>
@@ -21537,10 +21586,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
         const yellowCount = getKnownYellowCount(stats);
         const red = getKnownBoolean(stats.red);
         const injured = getKnownBoolean(stats.injured);
-        const cardActions = [
-          ...Array.from({ length: Number(yellowCount || 0) }, (_, index) => ({ minute: stats.minutes || '', type: `Tarjeta amarilla${yellowCount > 1 ? ` ${index + 1}` : ''}` })),
-          ...(red === true ? [{ minute: stats.minutes || '', type: 'Tarjeta roja' }] : []),
-        ];
+        const cardActions = Object.entries(getMatchIncidents(stats)).filter(([kind]) => kind !== 'injury').map(([kind, minute]) => ({ minute: minute || 'Sin minuto registrado', type: MATCH_INCIDENT_TYPES[kind].label }));
         const row = {
           match,
           isCalled: true,
@@ -22578,7 +22624,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
         const starterMinutes = hasRealValue(stored.minutes) ? Number(stored.minutes || 0) : 0;
         if (starterMinutes <= 0 || starterMinutes >= 90 || !stored.replacementName || !byPlayer.has(stored.replacementName)) return;
         const replacementStored = match.statsPlayerData?.[stored.replacementName] || {};
-        if (Number(replacementStored.minutes || 0) > 0) return;
+        if (Number(replacementStored.minutes || 0) > 0 || getMatchDismissals({ [stored.replacementName]: replacementStored }, getMatchDurationMinutes(match)).length) return;
         const role = roles[slotIndex] || 'Sin posicion';
         const idealSlot = getIdealSlotForStoredSlot(system, slotIndex, role);
         const slotKey = `${system}-${idealSlot?.id || slotIndex}`;
@@ -36052,7 +36098,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
                               const displayedMinutes = minutesInput.value;
                               const rowSummary = `${displayPlayerName(player)}: ${displayedMinutes || 0}' · G${stats.goals} A${stats.assists}${stats.yellow ? ` · AM ${stats.yellowCount}` : ''}${stats.red ? ' · RJ' : ''}${stats.injured ? ' · LES' : ''}`;
                               return (
-                                <tr key={player.id} title={rowSummary} className={`group transition hover:bg-white/[0.07] ${stats.red ? 'bg-red-500/[0.06]' : stats.injured ? 'bg-rose-500/[0.06]' : enteredAsSub ? 'bg-emerald-400/[0.05]' : stats.role === 'Titular' ? 'bg-caudal-electric/10' : 'bg-white/[0.02]'}`}>
+                                <React.Fragment key={player.id}><tr title={rowSummary} className={`group transition hover:bg-white/[0.07] ${stats.red ? 'bg-red-500/[0.06]' : stats.injured ? 'bg-rose-500/[0.06]' : enteredAsSub ? 'bg-emerald-400/[0.05]' : stats.role === 'Titular' ? 'bg-caudal-electric/10' : 'bg-white/[0.02]'}`}>
                                   <td className={`sticky left-0 z-10 border-t border-white/10 px-3 py-2 font-bold text-white shadow-[8px_0_18px_rgba(0,0,0,0.22)] transition group-hover:bg-[#10213f] ${stats.red ? 'bg-[#1c1220]' : stats.injured ? 'bg-[#171525]' : stats.role === 'Titular' ? 'bg-[#0d1f3b]' : 'bg-[#091428]'}`}>
                                     <div className="flex items-center gap-2">
                                       <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white/10 text-[11px] font-black text-white">{player.number || '-'}</span>
@@ -36061,42 +36107,13 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
                                   </td>
                                   <td className="border-t border-white/10 px-2 py-2 text-center text-[10px] font-black uppercase tracking-[0.12em] text-caudal-electric">{enteredAsSub ? 'Entrado' : stats.role}</td>
                                   <td className="border-t border-white/10 px-2 py-2 text-center text-[11px] font-semibold text-slate-300">{getStatsPlayedPosition(player.name)}</td>
-                                  <td className="border-t border-white/10 px-2 py-2 text-center"><input type="number" min="0" max={matchDuration} value={displayedMinutes} disabled={safeArray(selectedMatch.substitutionEvents).length > 0} title={safeArray(selectedMatch.substitutionEvents).length ? 'Minutos proyectados por la secuencia de cambios' : minutesInput.isUnconfirmedStarterValue ? `${matchDuration} iniciales de trabajo; entra en el campo para confirmarlos` : undefined} onFocus={() => isStatsMatchCompleted(selectedMatch) && minutesInput.isUnconfirmedStarterValue && updateStatsPlayerData(player.name, { minutes: String(minutesInput.value), replacementName: '' })} onChange={(event) => updateStatsPlayerData(player.name, { minutes: event.target.value, replacementName: Number(event.target.value) >= matchDuration ? '' : stats.replacementName })} className="w-14 rounded-lg bg-white px-2 py-1.5 text-center font-black text-slate-950 disabled:cursor-not-allowed disabled:opacity-70" /></td>
+                                  <td className="border-t border-white/10 px-2 py-2 text-center"><input type="number" min="0" max={matchDuration} value={displayedMinutes} disabled={safeArray(selectedMatch.substitutionEvents).length > 0 || getMatchDismissals(safeObject(selectedMatch.statsPlayerData), matchDuration).some(event => event.playerId === getStatsPlayerId(player.name))} title={safeArray(selectedMatch.substitutionEvents).length ? 'Minutos proyectados por la secuencia de cambios' : minutesInput.isUnconfirmedStarterValue ? `${matchDuration} iniciales de trabajo; entra en el campo para confirmarlos` : undefined} onFocus={() => isStatsMatchCompleted(selectedMatch) && minutesInput.isUnconfirmedStarterValue && updateStatsPlayerData(player.name, { minutes: String(minutesInput.value), replacementName: '' })} onChange={(event) => updateStatsPlayerData(player.name, { minutes: event.target.value, replacementName: Number(event.target.value) >= matchDuration ? '' : stats.replacementName })} className="w-14 rounded-lg bg-white px-2 py-1.5 text-center font-black text-slate-950 disabled:cursor-not-allowed disabled:opacity-70" /></td>
                                   <td className="border-t border-white/10 px-2 py-2 text-center">{renderStatsSubstitutionAction(player.name)}</td>
                                   <td className="border-t border-white/10 px-2 py-2 text-center font-black text-white">{stats.goals}</td>
                                   <td className="border-t border-white/10 px-2 py-2 text-center font-black text-white">{stats.assists}</td>
-                                  <td className="border-t border-white/10 px-2 py-2">
-                                    <div className="flex justify-center gap-1">
-                                      {[1, 2].map((cardNumber) => {
-                                        const active = stats.yellowCount >= cardNumber;
-                                        return (
-                                          <button
-                                            key={cardNumber}
-                                            type="button"
-                                            onClick={() => {
-                                              const nextCount = active && stats.yellowCount === cardNumber ? cardNumber - 1 : cardNumber;
-                                              updateStatsPlayerData(player.name, { yellowCount: nextCount, yellow: nextCount > 0 });
-                                            }}
-                                            className={`flex h-6 w-6 items-center justify-center rounded-md border text-[10px] font-black transition ${active ? 'border-yellow-200 bg-yellow-300 text-slate-950' : 'border-white/20 bg-white/10 text-slate-500 hover:bg-white/15'}`}
-                                            title={`${cardNumber} amarilla${cardNumber > 1 ? 's' : ''}`}
-                                          >
-                                            {cardNumber}
-                                          </button>
-                                        );
-                                      })}
-                                    </div>
-                                  </td>
-                                  <td className="border-t border-white/10 px-2 py-2">
-                                    <button
-                                      type="button"
-                                      onClick={() => updateStatsPlayerData(player.name, { red: !stats.red })}
-                                      className={`mx-auto flex h-6 w-6 items-center justify-center rounded-md border text-xs font-black transition ${stats.red ? 'border-red-200 bg-red-600 text-white' : 'border-white/20 bg-white/10 text-slate-500 hover:bg-white/15'}`}
-                                      title="Roja"
-                                    >
-                                      R
-                                    </button>
-                                  </td>
-                                  <td className="border-t border-white/10 px-2 py-2 text-center"><button type="button" onClick={() => updateStatsPlayerData(player.name, { injured: !stats.injured })} className={`mx-auto flex h-6 min-w-6 items-center justify-center rounded-md px-1.5 text-xs font-black ${stats.injured ? 'bg-rose-200 text-rose-800' : 'bg-white/10 text-slate-300'}`}>+</button></td>
+                                  <td className="border-t border-white/10 px-2 py-2"><div className="flex justify-center gap-1">{renderStatsIncidentAction(player.name, "yellow1")}{renderStatsIncidentAction(player.name, "yellow2")}</div></td>
+                        <td className="border-t border-white/10 px-2 py-2 text-center">{renderStatsIncidentAction(player.name, "red")}</td>
+                        <td className="border-t border-white/10 px-2 py-2 text-center">{renderStatsIncidentAction(player.name, "injury")}</td>
                                   <td className="border-t border-white/10 px-2 py-2 text-center">
                                     <select
                                       value={stats.rating}
@@ -36109,7 +36126,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
                                       ))}
                                     </select>
                                   </td>
-                                </tr>
+                                </tr>{renderStatsIncidentRow(player.name, 11)}</React.Fragment>
                               );
                             })}
                           </tbody>

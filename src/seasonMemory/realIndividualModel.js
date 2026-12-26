@@ -24,7 +24,14 @@ function contribution(match, player, evidence, { goalsComplete, assistsComplete 
   const assistsMade = goals.filter((row) => row.assistant_id === player.id).length;
   const participated = started || explicit > 0 || exits.length > 0 || entries.length > 0
     || goalsScored > 0 || assistsMade > 0;
-  if (!participated) return null;
+  const yellowCount = nonNegative(stats?.yellow_count);
+  const yellow = yellowCount !== null ? yellowCount
+    : typeof stats?.yellow === 'boolean' ? Number(stats.yellow) : null;
+  const red = typeof stats?.red === 'boolean' ? Number(stats.red) : null;
+  if (!participated && !(yellow > 0 || red > 0)) return null;
+  if (!participated) return { matchId: match.id, competitionId: match.competition.id, date: match.date,
+    played: 0, started: 0, bench: 0, minutes: 0, minuteConflict: false,
+    goals: 0, assists: 0, knownGoals: 0, knownAssists: 0, yellow, red };
   const validExit = exits.length === 1 && Number.isInteger(exits[0].minute)
     && exits[0].minute > 0 && exits[0].minute <= duration;
   const validEntry = entries.length === 1 && Number.isInteger(entries[0].minute)
@@ -35,10 +42,6 @@ function contribution(match, player, evidence, { goalsComplete, assistsComplete 
   if (minuteConflict) minutes = null;
   if (minutes === null && !minuteConflict && started && validExit && !entries.length) minutes = exits[0].minute;
   if (minutes === null && !started && validEntry && !exits.length) minutes = duration - entries[0].minute;
-  const yellowCount = nonNegative(stats?.yellow_count);
-  const yellow = yellowCount !== null ? yellowCount
-    : typeof stats?.yellow === 'boolean' ? Number(stats.yellow) : null;
-  const red = typeof stats?.red === 'boolean' ? Number(stats.red) : null;
   return { matchId: match.id, competitionId: match.competition.id, date: match.date,
     played: 1,
     started: started ? 1 : knownSubstitute || validEntry ? 0 : null,
@@ -49,18 +52,19 @@ function contribution(match, player, evidence, { goalsComplete, assistsComplete 
 }
 
 function summarize(player, contributions) {
-  const minutes = metric(contributions, 'minutes');
-  const goals = metric(contributions, 'goals');
-  const assists = metric(contributions, 'assists');
+  const playedContributions = contributions.filter(row => row.played);
+  const minutes = metric(playedContributions, 'minutes');
+  const goals = metric(playedContributions, 'goals');
+  const assists = metric(playedContributions, 'assists');
   const yellow = metric(contributions, 'yellow');
   const red = metric(contributions, 'red');
-  const starts = metric(contributions, 'started');
-  const bench = metric(contributions, 'bench');
+  const starts = metric(playedContributions, 'started');
+  const bench = metric(playedContributions, 'bench');
   return { id: player.id, globalPlayerId: player.global_player_id || player.globalPlayerId || player.stage?.player_id || null,
     name: clean(player.name) || 'Jugador sin nombre',
     number: player.number, position: clean(player.position),
     retired: player.active_in_squad === false || player.retired === true,
-    played: contributions.length, starts, bench,
+    played: playedContributions.length, starts, bench,
     minutes, goals, assists, yellow, red, contributions };
 }
 

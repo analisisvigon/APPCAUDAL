@@ -1,5 +1,6 @@
 import { getMatchPlayerIdentityKey } from './matchPlayerIdentity.js';
 import { getMatchSubstitutionEvents } from './matchSubstitutions.js';
+import { getMatchDismissals } from './matchIncidents.js';
 
 const clean = (value) => String(value ?? '').trim();
 
@@ -50,14 +51,24 @@ export const buildKnownOnFieldPlayers = ({ initialSlots = [], playerStats = {}, 
   const substitutions = resolveTacticalSubstitutions({ playerStats, substitutionEvents, duration })
     .filter((event) => event.minute <= Number(atMinute));
 
-  substitutions.forEach(({ minute, outPlayer, inPlayer }) => {
+  const dismissals = getMatchDismissals(playerStats, duration).filter(event => event.minute <= Number(atMinute));
+  const sequence = [...substitutions, ...dismissals.map(event => ({ ...event, dismissal: true }))]
+    .sort((a, b) => a.minute - b.minute || Number(Boolean(a.dismissal)) - Number(Boolean(b.dismissal)) || (a.eventOrder || 0) - (b.eventOrder || 0));
+  const dismissed = new Set();
+  sequence.forEach(({ minute, outPlayer, inPlayer, dismissal, playerId, playerName }) => {
+    if (dismissal) {
+      const key = getTacticalParticipantKey({ playerId, playerName }, identityIndex);
+      playersByKey.delete(key);
+      dismissed.add(key);
+      return;
+    }
     const outKey = getTacticalParticipantKey(outPlayer, identityIndex);
     const inKey = getTacticalParticipantKey(inPlayer, identityIndex);
     if (!outKey || !playersByKey.has(outKey)) {
       errors.push(`Sustitución ${minute}': el jugador saliente no estaba identificado en el campo.`);
       return;
     }
-    if (!inKey || playersByKey.has(inKey)) {
+    if (!inKey || playersByKey.has(inKey) || dismissed.has(inKey)) {
       errors.push(`Sustitución ${minute}': el jugador entrante no es válido o ya estaba en el campo.`);
       return;
     }
@@ -66,7 +77,7 @@ export const buildKnownOnFieldPlayers = ({ initialSlots = [], playerStats = {}, 
   });
 
   const players = Array.from(playersByKey.values());
-  if (players.length !== 11 || new Set(players.map((player) => getTacticalParticipantKey(player, identityIndex))).size !== 11) {
+  if ((!dismissals.length && players.length !== 11) || new Set(players.map((player) => getTacticalParticipantKey(player, identityIndex))).size !== players.length) {
     errors.push(`El intervalo contiene ${players.length} jugadores inequívocos en lugar de 11.`);
   }
   return { valid: errors.length === 0, players, substitutions, errors };

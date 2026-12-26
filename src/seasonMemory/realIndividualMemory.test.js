@@ -80,6 +80,13 @@ assert.equal(C.retired, true);
 // 6–9: convocatoria sin juego, titular/suplente, sustituciones y minutos ausentes.
 assert.equal(D.played, 1); // Entró en el tercer partido; la convocatoria del primero no cuenta.
 assert.equal(D.contributions.some((row) => row.matchId === id(201)), false);
+const benchCardMemory = build(matches, { ...source, stats: source.stats.map(row =>
+  row.id === id(403) ? { ...row, yellow_count: 1, red: true, minutes: '0' } : row) });
+const benchCardPlayer = benchCardMemory.individual.rows.find(row => row.id === pD);
+assert.equal(benchCardPlayer.played, D.played);
+assert.equal(benchCardPlayer.minutes.known, D.minutes.known);
+assert.equal(benchCardPlayer.yellow.known, D.yellow.known + 1);
+assert.equal(benchCardPlayer.red.known, D.red.known + 1);
 assert.equal(A.starts.value, 3);
 assert.equal(B.bench.value, 2);
 assert.equal(A.minutes.value, 190);

@@ -15,9 +15,12 @@ const fixture = `
 import React,{useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {projectSubstitutionMinutes,sortSubstitutionEvents} from '/src/utils/matchSubstitutions.js';
+import {MATCH_INCIDENT_TYPES,getMatchIncidents,parseIncidentMinute,validateMatchIncidents,getMatchDismissals} from '/src/utils/matchIncidents.js';
 import '/src/index.css';
 const players = Array.from({length:21},(_,i)=>({id:'00000000-0000-4000-8000-'+String(i+1).padStart(12,'0'),name:i===11?'Madi':'Jugador '+(i+1)}));
 let persisted=[], counter=0;
+let persistedStats=Object.fromEntries(players.map(p=>[p.name,{jugadorId:p.id,incidentMinutes:null}]));
+persistedStats[players[3].name].yellowCount=1;
 const initialPlayers=players.slice(0,11).map(p=>({playerId:p.id,playerName:p.name}));
 const getStatsPlayerId=name=>players.find(p=>p.name===name)?.id||'';
 const getStatsCalledPlayerNames=()=>players.map(p=>p.name);
@@ -32,6 +35,15 @@ const persistAutomaticSubstitutionSnapshot=async()=>{};
 const rebuildTacticalSnapshotAfterSubstitutionRemoval=async()=>{};
 window.confirm=()=>true;
 const supabase={rpc:async(name,args)=>{
+  if(name==='mutate_match_incident_atomic'){
+    const p=players.find(p=>p.id===args.p_jugador_id);
+    if(JSON.stringify(getMatchIncidents(persistedStats[p.name]))!==JSON.stringify(args.p_expected))return {error:Error('Conflict')};
+    const incidents=args.p_incidents;
+    const candidate={...persistedStats,[p.name]:{...persistedStats[p.name],incidentMinutes:incidents,yellowCount:Number('yellow1' in incidents)+Number('yellow2' in incidents),red:'red' in incidents||'yellow2' in incidents,injured:'injury' in incidents}};
+    const projection=projectSubstitutionMinutes({initialPlayers,events:persisted,dismissals:getMatchDismissals(candidate),duration:90});
+    if(!projection.valid)return {error:Error(projection.errors.join(' '))};
+    persistedStats=candidate;return {error:null};
+  }
   if(name!=='mutate_match_substitution_atomic')throw Error(name);
   const updated=persisted.filter(e=>e.id!==args.p_event_id);
   if(args.p_operation!=='delete'){
@@ -45,15 +57,18 @@ const supabase={rpc:async(name,args)=>{
 function Fixture(){
  const [statsSubstitutionEditor,setStatsSubstitutionEditor]=useState(null);
  const [statsSubstitutionSaving,setStatsSubstitutionSaving]=useState(false);
- const [events,setEvents]=useState([]);
+ const [statsIncidentEditor,setStatsIncidentEditor]=useState(null);
+ const [statsIncidentSaving,setStatsIncidentSaving]=useState(false);
+ const [events,setEvents]=useState([...persisted]);
+ const [stats,setStats]=useState({...persistedStats});
  const [error,setStatsError]=useState('');
  const [status,setStatsSaveStatus]=useState('');
- const selectedMatch={id:'match',substitutionEventsLoaded:true,statsPlayerData:{}};
+ const selectedMatch={id:'match',substitutionEventsLoaded:true,statsPlayerData:stats};
  const getStatsSubstitutionSequence=()=>({valid:true,events:sortSubstitutionEvents(events),errors:[]});
- const loadMatchStatsData=async()=>{setEvents([...persisted]);return selectedMatch;};
+ const loadMatchStatsData=async()=>{setEvents([...persisted]);setStats({...persistedStats});return selectedMatch;};
  ${handlers}
- const projection=projectSubstitutionMinutes({initialPlayers,events,duration:90});
- return <main className="p-3"><div style={{height:500}}/><div>{renderStatsSubstitutionEditor()}</div><div id="scroll" className="overflow-auto"><table className="w-full min-w-[980px]"><tbody>{players.map(p=><tr key={p.id} data-player={p.id}><td>{p.name}</td><td className="minutes">{projection.minutesByPlayer[p.id]||0}</td><td>{renderStatsSubstitutionAction(p.name)}</td><td>0</td></tr>)}</tbody></table></div><div id="timeline">{events.length}</div><p>{error||status}</p></main>;
+ const projection=projectSubstitutionMinutes({initialPlayers,events,dismissals:getMatchDismissals(stats),duration:90});
+ return <main className="p-3"><div style={{height:500}}/><div>{renderStatsSubstitutionEditor()}</div><div id="scroll" className="overflow-auto"><table className="w-full min-w-[980px]"><tbody>{players.map(p=><React.Fragment key={p.id}><tr data-player={p.id}><td>{p.name}</td><td className="minutes">{projection.minutesByPlayer[p.id]||0}</td><td>{renderStatsSubstitutionAction(p.name)}</td><td>{renderStatsIncidentAction(p.name,'yellow1')}{renderStatsIncidentAction(p.name,'yellow2')}</td><td>{renderStatsIncidentAction(p.name,'red')}</td><td>{renderStatsIncidentAction(p.name,'injury')}</td></tr>{renderStatsIncidentRow(p.name,6)}</React.Fragment>)}</tbody></table></div><div id="timeline">{events.length}</div><p>{error||status}</p></main>;
 }
 const wait=()=>new Promise(r=>setTimeout(r,60));
 const row=i=>document.querySelector('[data-player="'+players[i].id+'"]');
@@ -66,7 +81,7 @@ const minute=()=>form().querySelector('input');
 const incoming=()=>form().querySelector('select');
 const select=async i=>change(incoming(),players[i].id);
 async function test(){
- createRoot(document.getElementById('app')).render(<Fixture/>);await wait();
+ const root=createRoot(document.getElementById('app'));root.render(<Fixture/>);await wait();
  const scroller=document.getElementById('scroll');
  row(0).scrollIntoView();scroller.scrollLeft=200;const y=scrollY,x=scroller.scrollLeft;
  const width=row(0).children[2].getBoundingClientRect().width;
@@ -94,6 +109,27 @@ async function test(){
  await click(document.querySelector('[data-testid="stats-substitution-editor"]'),'+ Añadir cambio');
  check(document.querySelector('[data-testid="stats-substitution-editor"] select'),'General alternative');
  check(document.getElementById('timeline').textContent==='2','Timeline not synchronized');
+ await click(document.querySelector('[data-testid="stats-substitution-editor"]'),'Cancelar');
+ const incidentForm=()=>document.querySelector('[data-testid="stats-incident-row-editor"]');
+ const openIncident=async(i,kind)=>{
+   const label=MATCH_INCIDENT_TYPES[kind].label;
+   const trigger=[...row(i).querySelectorAll('button')].find(b=>b.getAttribute('aria-label')?.startsWith(label+' '));
+   check(trigger&&!trigger.disabled,'Incident trigger '+kind);trigger.click();await wait();
+   check(row(i).nextElementSibling.contains(incidentForm()),'Incident is outside row');
+ };
+ const record=async(i,kind,value)=>{await openIncident(i,kind);await change(incidentForm().querySelector('input'),value);await click(incidentForm(),'Guardar');};
+ check(row(3).textContent.includes('Sin minuto registrado'),'Legacy incident missing');
+ await record(3,'yellow1','45+2');check(row(3).textContent.includes('45+2'),'Stoppage minute lost');
+ await record(3,'yellow2','65');check(row(3).querySelector('.minutes').textContent==='65','Second-yellow minutes wrong');
+ await record(4,'red','70');check(row(4).querySelector('.minutes').textContent==='70','Red minutes wrong');
+ await record(20,'red','40');check(row(20).querySelector('.minutes').textContent==='0','Bench red');
+ await record(5,'injury','90+4');check(row(5).querySelector('.minutes').textContent==='90','Injury cut minutes');
+ await openIncident(4,'red');await click(incidentForm(),'Eliminar');check(row(4).querySelector('.minutes').textContent==='90','Red removal');
+ await openIncident(3,'yellow1');await change(incidentForm().querySelector('input'),'80');await click(incidentForm(),'Guardar');
+ check(incidentForm().querySelector('[role=alert]'),'Card chronology not validated');await click(incidentForm(),'Cancelar');
+ root.render(<Fixture key="reload"/>);await wait();
+ check(row(3).textContent.includes('45+2')&&row(3).textContent.includes("65'"),'Incident reload');
+ check(row(5).textContent.includes('90+4'),'Injury reload');
  document.getElementById('result').textContent='ok';
 }
 test().catch(e=>document.getElementById('result').textContent=e.message);
@@ -114,4 +150,4 @@ for(const width of [1440,390]){
   const dom=execFileSync(chrome,['--headless=new','--disable-gpu','--no-sandbox','--disable-extensions','--virtual-time-budget=12000','--window-size='+width+',900','--dump-dom',pathToFileURL(html).href],{encoding:'utf8',timeout:45000,windowsHide:true,stdio:['ignore','pipe','ignore']});
   assert.equal(dom.match(/<p id="result">([^<]+)<\/p>/)?.[1],'ok','Viewport '+width);
 }
-console.log('Substitution row: desktop/mobile, scroll, selection validation, same-minute chain, edit/delete, minutes and timeline (mock RPC).');
+console.log('Substitution and incident rows: desktop/mobile, scroll, same-minute chain, cards, injury, stoppage time, edit/delete, reload and minutes (mock RPC).');

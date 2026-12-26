@@ -1,6 +1,8 @@
 import { isOfficialCompetition, normalizeCompetitionKey } from './competitionFilters.js';
 import { goalParticipantMatchesPlayer, hasGoalAssistant } from './goalEvents.js';
 import { getMatchStatus } from './matchStatus.js';
+import { getMatchDismissals } from './matchIncidents.js';
+import { getStatsMatchDurationMinutes } from './statsWorkingMinutes.js';
 
 const safeArray = (value) => (Array.isArray(value) ? value : []);
 const cleanText = (value) => String(value || '').trim();
@@ -104,7 +106,8 @@ export const buildOfficialPlayerTotals = (officialPlayedMatches = [], players = 
       const replacementName = cleanText(starterStats.replacementName ?? starterStats.replacement_name);
       if (!Number.isFinite(starterMinutes) || starterMinutes <= 0 || starterMinutes >= 90 || !replacementName) return;
       const replacementStats = match?.statsPlayerData?.[replacementName] || {};
-      if (Number(replacementStats.minutes) > 0 || !rowsByName.has(replacementName)) return;
+      if (Number(replacementStats.minutes) > 0 || !rowsByName.has(replacementName)
+        || getMatchDismissals({ [replacementName]: replacementStats }, getStatsMatchDurationMinutes(match)).length) return;
       rowsByName.get(replacementName).minutes += 90 - starterMinutes;
     });
 

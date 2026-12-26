@@ -1,3 +1,5 @@
+import { getMatchDismissals } from './matchIncidents.js';
+
 const clean = (value) => String(value ?? '').trim();
 
 const normalizeIdentity = (value) => clean(value)
@@ -71,6 +73,7 @@ export const buildInitialSlotEvidence = ({
   const replacementName = clean(stored.replacementName || stored.replacement_name);
   if (starterMinutes === null || starterMinutes <= 0 || starterMinutes >= duration || !replacementName) return [starter];
   const replacementStored = getStoredPlayerRow(playerStats, replacementName);
+  const dismissal = getMatchDismissals({ [replacementName]: replacementStored }, duration)[0];
   const replacementId = clean(replacementStored.jugadorId || replacementStored.jugador_id);
   const replacementPlayer = resolvePlayer({ playerName: replacementName, playerId: replacementId }) || { id: replacementId, name: replacementName };
   return [starter, {
@@ -81,7 +84,7 @@ export const buildInitialSlotEvidence = ({
     playerId: replacementId,
     playerName: replacementName,
     playerKey: getPlayerKey({ playerId: replacementId, playerName: replacementName, player: replacementPlayer }),
-    minutes: duration - starterMinutes,
+    minutes: dismissal ? (getKnownMinutes(replacementStored.minutes, duration) ?? Math.max(0, dismissal.minute - starterMinutes)) : duration - starterMinutes,
     minutesKnown: true,
     starts: 0,
     source: 'replacement_same_real_slot',

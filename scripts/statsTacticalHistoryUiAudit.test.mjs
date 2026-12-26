@@ -40,7 +40,7 @@ assert.match(appSource, /const activeOnPitch = getStatsActiveSubstitutionPlayerI
 assert.doesNotMatch(appSource, /canReplace = stats\.role === 'Titular'/, 'un suplente activo no queda bloqueado por role');
 assert.match(appSource, /outgoingOptions: participants\.filter\(\(participant\) => onField\.has\(participant\.playerId\)\)/, 'el campo Sale solo ofrece jugadores activos por ID');
 assert.match(appSource, /incomingOptions: participants\.filter\(\(participant\) => !onField\.has\(participant\.playerId\)/, 'el campo Entra excluye jugadores dentro y a quienes ya salieron');
-assert.match(appSource, /disabled=\{safeArray\(selectedMatch\.substitutionEvents\)\.length > 0\}/, 'los minutos se bloquean cuando son proyección de eventos canónicos');
+assert.match(appSource, /disabled=\{safeArray\(selectedMatch\.substitutionEvents\)\.length > 0\s*\|\|\s*getMatchDismissals/, 'los minutos se bloquean cuando son proyección de cambios o expulsiones');
 assert.match(appSource, /substitutionEvents: safeArray\(match\.substitutionEvents\)/, 'la secuencia canónica llega al historial táctico');
 assert.match(appSource, /rebuildTacticalSnapshotAfterSubstitutionRemoval/, 'editar tarde o eliminar un cambio reconcilia su frontera táctica');
 assert.match(appSource, /eventOrderDiff/, 'eventos del mismo minuto mantienen el orden de timeline');

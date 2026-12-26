@@ -1,4 +1,6 @@
 import { hasFormationSlotsForSavedLineup } from './formationSlotCoordinates.js';
+import { getMatchDismissals } from './matchIncidents.js';
+import { getMatchSubstitutionEvents } from './matchSubstitutions.js';
 import {
   buildAutomaticSubstitutionSnapshot,
   buildKnownOnFieldPlayers,
@@ -206,6 +208,7 @@ const tryRepairHistoricalSubstitutionSnapshot = ({
 
 export const auditTacticalMatchSnapshots = ({
   matchId = '',
+  duration = 90,
   initialSystem = '',
   initialSlots = [],
   snapshots = [],
@@ -236,7 +239,7 @@ export const auditTacticalMatchSnapshots = ({
   const analyticsSnapshots = [];
   normalizedSnapshots.forEach((snapshot) => {
     const system = getActiveSystemAtMinute({ initialSystem, systemEvents, minute: snapshot.minute }) || snapshot.system;
-    const expected = buildKnownOnFieldPlayers({ initialSlots, playerStats, substitutionEvents, atMinute: snapshot.minute, identityIndex });
+    const expected = buildKnownOnFieldPlayers({ initialSlots, playerStats, substitutionEvents, atMinute: snapshot.minute, duration, identityIndex });
     const expectedValid = expected.valid && substitutionEvidenceComplete;
     const rawAudit = auditNormalizedSnapshot({ snapshot, system, expectedPlayers: expected.players, expectedValid, identityIndex });
     const rawReliable = rawAudit.declaredComplete && rawAudit.structuralComplete && rawAudit.temporallyConsistent !== false;
@@ -348,6 +351,7 @@ export const buildTacticalSnapshotIntervals = ({
   systemEvents = [],
   substitutionMinutes = [],
   substitutionEvents = [],
+  dismissalMinutes = [],
   initialSystem = '',
 } = {}) => {
   const matchDuration = Math.max(0, Number(duration) || 90);
@@ -386,6 +390,14 @@ export const buildTacticalSnapshotIntervals = ({
       isComplete: false,
       source: 'missing_substitution_snapshot',
       slots: [],
+    }));
+  });
+  rows(dismissalMinutes).forEach((value) => {
+    const minute = parseTacticalMinute(value);
+    if (minute === null || minute <= 0 || minute > matchDuration || candidates.some(snapshot => snapshot.minute === minute)) return;
+    candidates.push(normalizeTacticalSnapshot({
+      id: `dismissal-${minute}`, minute, system: '', reason: 'Expulsión · disposición pendiente de confirmar',
+      isComplete: false, source: 'dismissal', slots: [],
     }));
   });
   if (!candidates.some((snapshot) => snapshot.minute === 0)) {
@@ -568,12 +580,20 @@ export const buildTacticalMatchHistory = ({
   playerStats = {},
   playerIdentities = [],
 } = {}) => {
+  const sequence = getMatchSubstitutionEvents({ canonicalEvents: substitutionEvents, playerStats, lineup: initialSlots, duration });
+  const dismissalMinutes = getMatchDismissals(playerStats, duration).filter(dismissal => {
+    const entered = initialSlots.some(slot => String(slot.jugadorId || slot.playerId || slot.jugador_id || '') === dismissal.playerId)
+      || sequence.events.some(event => event.incomingPlayer.playerId === dismissal.playerId && event.minute <= dismissal.minute);
+    const exited = sequence.events.some(event => event.outgoingPlayer.playerId === dismissal.playerId && event.minute <= dismissal.minute);
+    return entered && !exited;
+  }).map(event => event.minute);
   const effectiveSubstitutionMinutes = rows(substitutionEvents).length
     ? rows(substitutionEvents).map((event) => event.minute)
     : substitutionMinutes;
   let initialSnapshot = buildInitialTacticalSnapshot({ matchId, system: initialSystem, slots: initialSlots });
   const snapshotAudit = auditTacticalMatchSnapshots({
     matchId,
+    duration,
     initialSystem,
     initialSlots,
     snapshots,
@@ -587,6 +607,7 @@ export const buildTacticalMatchHistory = ({
   let analyticsSnapshots = [...snapshotAudit.analyticsSnapshots];
   const initialSnapshotAudit = auditTacticalMatchSnapshots({
     matchId,
+    duration,
     initialSystem,
     initialSlots,
     snapshots: [initialSnapshot],
@@ -649,6 +670,7 @@ export const buildTacticalMatchHistory = ({
     systemEvents,
     substitutionMinutes: effectiveSubstitutionMinutes,
     substitutionEvents,
+    dismissalMinutes,
     initialSystem,
   }).map((interval) => ({ ...interval, matchId: interval.matchId || matchId }));
   const analyticsIntervals = buildTacticalSnapshotIntervals({
@@ -658,6 +680,7 @@ export const buildTacticalMatchHistory = ({
     systemEvents,
     substitutionMinutes: effectiveSubstitutionMinutes,
     substitutionEvents,
+    dismissalMinutes,
     initialSystem,
   }).map((interval) => ({ ...interval, matchId: interval.matchId || matchId }));
   return {
