@@ -104,7 +104,7 @@ create function public.guard_goal_after_match_dismissal_v1()
 returns trigger language plpgsql security definer set search_path=pg_catalog as $$
 declare goal_order integer; duration integer;
 begin
-  if new.scorer_id is null and new.assistant_id is null then return new; end if;
+  if new.partido_id is null or (new.scorer_id is null and new.assistant_id is null) then return new; end if;
   if tg_op='UPDATE' and new.partido_id is not distinct from old.partido_id
     and new.minute is not distinct from old.minute and new.scorer_id is not distinct from old.scorer_id
     and new.assistant_id is not distinct from old.assistant_id then return new; end if;
@@ -112,6 +112,9 @@ begin
     raise exception 'Partido sin permiso de escritura' using errcode='42501';
   end if;
   perform 1 from public.partidos p where p.id=new.partido_id for update;
+  if not found or not exists(select 1 from public.partido_estadisticas_jugador s where s.partido_id=new.partido_id
+    and s.jugador_id in (new.scorer_id,new.assistant_id)
+    and (s.incident_minutes->>'yellow2' is not null or s.incident_minutes->>'red' is not null)) then return new; end if;
   if coalesce(btrim(new.minute::text),'') !~ '^[0-9]{1,3}(\+[0-9]{1,2})?$' then return new; end if;
   goal_order:=split_part(btrim(new.minute::text),'+',1)::integer*100+coalesce(nullif(split_part(btrim(new.minute::text),'+',2),''),'0')::integer;
   duration:=public.match_incident_duration_v1(new.partido_id);
@@ -278,7 +281,8 @@ begin
   select * into m from public.partidos p where p.id=p_partido_id and p.club_team_season_id=scope_id for update;
   if not found or public.can_write_match(p_partido_id) is not true then raise exception 'Partido sin permiso de escritura' using errcode='42501'; end if;
   if m.date is null or m.date>current_date or (m.date=current_date and case when btrim(m.time)~'^([01]?[0-9]|2[0-3]):[0-5][0-9](:[0-5][0-9])?$' then m.time::time>localtime else false end)
-    or lower(btrim(coalesce(m.status,''))) in ('aplazado','suspendido','cancelado','postponed','suspended','cancelled') then
+    or exists(select 1 from unnest(array[m.status,to_jsonb(m)->>'special_status',to_jsonb(m)->>'exception_status']) t(value)
+      where lower(btrim(value)) in ('aplazado','suspendido','cancelado','postponed','suspended','cancelled','canceled')) then
     raise exception 'Este partido no admite incidencias por fecha o estado' using errcode='23514';
   end if;
   if jsonb_typeof(p_incidents) is distinct from 'object' or jsonb_typeof(p_expected) is distinct from 'object' then raise exception 'Incidencias no validas' using errcode='22023'; end if;
