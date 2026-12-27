@@ -28,6 +28,7 @@ const client = {
       contexts: authorized,
     }], error: null };
     if (name === 'my_operational_cts_v1') return { data: 'cts-a', error: null };
+    if (name === 'get_cts_membership_types_v1') return {data: [], error: null};
     if (name === 'my_cts_jugadores_v1') return delayedRoster || { data: [{ id: 'j-a', global_player_id: 'g-a' }], error: null };
     if (name === 'my_cts_roster_links_v1') return { data: [{ legacy_jugador_id: 'j-a', player_id: 'g-a', legacy_ficha_count: 1, has_departed: departedContexts.has(args.p_club_team_season_id) }], error: null };
     if (name === 'depart_roster_player_v1') {

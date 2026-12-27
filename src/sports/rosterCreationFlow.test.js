@@ -21,7 +21,8 @@ const client = { rpc: async (name, args) => {
   if (name === 'my_operational_cts_v1') return { data: preferred };
   if (name === 'can_write_club_team_season') return { data: permission };
   if (name === 'can_open_historical_cts_v1') return { data: archiveAvailable };
-  if (name === 'my_cts_jugadores_v1') return { data: fichas, error: readError };
+  if (name === 'get_cts_membership_types_v1') return {data: [], error: null};
+    if (name === 'my_cts_jugadores_v1') return { data: fichas, error: readError };
   if (name === 'my_cts_roster_links_v1') return { data: links };
   throw new Error(`Unexpected RPC: ${name}`);
 } };

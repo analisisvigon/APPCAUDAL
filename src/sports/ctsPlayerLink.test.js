@@ -16,7 +16,8 @@ const client={rpc: async(name,args)=> {
     const status=linked?'already_linked':'linked'; linked=true;
     return {data:{status,playerId:'global',ctsId:'cts',ownPlayerId:'ficha',membershipId:'stage'}};
   }
-  if(name==='my_cts_jugadores_v1') return {data:linked?[{id:'ficha',global_player_id:'global',membership_id:'stage'}]:[]};
+  if (name === 'get_cts_membership_types_v1') return {data: [], error: null};
+    if(name==='my_cts_jugadores_v1') return {data:linked?[{id:'ficha',global_player_id:'global',membership_id:'stage'}]:[]};
   if(name==='my_cts_roster_links_v1') return {data:linked?[{legacy_jugador_id:'ficha',player_id:'global',legacy_ficha_count:1,has_departed:false}]:[]};
   throw new Error(name);
 }};

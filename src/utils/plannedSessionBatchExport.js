@@ -11,7 +11,7 @@ import {
 import { hydratePlannedEditor } from './plannedSessions.js';
 import { attachSessionObjectives } from '../data/trainingObjectiveAssignments.js';
 import { BOARD_V11_ENABLED, normalizeExerciseDimensions } from './plannedSessionFieldScale.js';
-import { emptyDistribution, mergeSpecificPositionSnapshots, normalizeDistribution, reconcileSpaceZones, specificPositionMap, rosterSnapshotPositions } from './plannedSessionDistributions.js';
+import { emptyDistribution, mergeSpecificPositionSnapshots, normalizeDistribution, reconcileSpaceZones, reconcilePlayerLayoutWithRoster, specificPositionMap, rosterSnapshotPositions } from './plannedSessionDistributions.js';
 import { readPlannedSessionValue } from './plannedSessionValue.js';
 import { assertHistoricalImagesReady, loadSessionActivityImages } from './plannedSessionActivityImages.js';
 
@@ -65,7 +65,7 @@ export const loadPlannedSessionPrintData = async (client, row, clubTeamSeasonId,
     guests,
     availability: Object.fromEntries(players.availability.map((player) => [player.player_id,
       { status: player.status, observation: player.observation || '' }])),
-    distribution,
+    distribution: rosterSyncReady && maySync && data.session.session_date >= today && !data.session.cancelled_at && !data.session.retired_at ? reconcilePlayerLayoutWithRoster(distribution, players.roster, specificPositionMap(positions)) : distribution,
     positionById: specificPositionMap(positions),
     fieldDimensions: seed ? { length_m: seed.field_length_m ?? '', width_m: seed.field_width_m ?? '' } : null,
     exerciseDimensions: normalizeExerciseDimensions(dimensionRows),

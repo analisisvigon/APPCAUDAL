@@ -240,8 +240,9 @@ export const loadPlayerSessionAvailability = async (client, playerId, clubTeamSe
 
   const sessionIds = eligibleSessions.map((row) => row.id);
   const rosterRows = unwrap(await client.from('planned_session_player_roster')
-    .select('session_id').eq('player_id', playerId).in('session_id', sessionIds)) || [];
+    .select('*').eq('player_id', playerId).in('session_id', sessionIds)) || [];
   const countedSessionIds = [...new Set(rosterRows
+    .filter(row => row.is_active_for_session !== false)
     .map((row) => row.session_id)
     .filter((sessionId) => sessionIds.includes(sessionId)))];
   if (!countedSessionIds.length) return summarizePlayerSessionAvailability();
@@ -696,9 +697,11 @@ export const changePlannedSessionLifecycle = async (client, sessionId, revision,
 };
 
 export const loadPlannedRosterCandidates = async (client, clubTeamSeasonId) => {
-  const memberships = unwrap(await client.from('club_team_season_players')
-    .select('id,club_team_season_id,player_id,joined_on,left_on,has_departed')
-    .eq('club_team_season_id', clubTeamSeasonId).is('voided_at', null)) || [];
+  let membershipResponse = await client.from('club_team_season_players')
+    .select('id,club_team_season_id,player_id,joined_on,left_on,has_departed,membership_type')
+    .eq('club_team_season_id', clubTeamSeasonId).is('voided_at', null);
+  if (['42703','PGRST204'].includes(membershipResponse.error?.code)) membershipResponse = await client.from('club_team_season_players').select('id,club_team_season_id,player_id,joined_on,left_on,has_departed').eq('club_team_season_id', clubTeamSeasonId).is('voided_at', null);
+  const memberships = unwrap(membershipResponse) || [];
   if (!memberships.length) return [];
   const ids = [...new Set(memberships.map((row) => row.player_id))];
   const [namesResponse, positionsResponse, specificPositionsResponse] = await Promise.all([

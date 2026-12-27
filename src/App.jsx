@@ -1832,6 +1832,7 @@ const normalizeSupabaseJugador = (player) => ({
   id: player.id,
   globalPlayerId: player.global_player_id ?? player.globalPlayerId ?? null,
   membershipId: player.membership_id ?? player.membershipId ?? null,
+  membershipType: player.membership_type || 'regular',
   activeInSquad: player.active_in_squad !== false,
   name: player.name ?? player.nombre ?? '',
   googleFormsName: player.google_forms_name ?? player.googleFormsName ?? '',
@@ -23855,7 +23856,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
       return;
     }
     const editorPlayer = player && resolution?.player
-      ? buildOwnRosterGlobalEditorDraft(player, resolution.player)
+      ? { ...buildOwnRosterGlobalEditorDraft(player, resolution.player), membershipType: player.membershipType }
       : null;
     openRivalPlayerModal(
       editorPlayer,
@@ -24195,7 +24196,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
       originalTeamId: contextTeamId || null,
       teamId: contextTeamId || null,
       allowDuplicateCreate: false,
-      draft: { ...normalized, ownRosterPlayerId, photoUrl: normalized.photoUrl || normalized.image || '', teamId: contextTeamId, role: flags.hiddenFromField ? 'Sin colocar' : normalized.role, captain: Boolean(flags.captain || normalized.captain), observed: Boolean(flags.observed || normalized.observed) },
+      draft: { ...normalized, membershipType: player?.membershipType || 'regular', ownRosterPlayerId, photoUrl: normalized.photoUrl || normalized.image || '', teamId: contextTeamId, role: flags.hiddenFromField ? 'Sin colocar' : normalized.role, captain: Boolean(flags.captain || normalized.captain), observed: Boolean(flags.observed || normalized.observed) },
     });
   };
 
@@ -24701,6 +24702,11 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
           membership_id: membershipId,
         }).eq('id', draft.legacyPlayerId);
         if (legacyLinkError) throw legacyLinkError;
+      }
+      if (isOwnTeamDraft && rivalPlayerModal.mode === 'edit' && draft.membershipType !== (players.find(player => player.id === draft.ownRosterPlayerId)?.membershipType || 'regular')) {
+        rosterCoordinatorRef.current.assertWritable(sportsSnapshot);
+        const { error } = await supabase.rpc('set_cts_membership_type_v1', { p_cts_id: sportsSnapshot.context.id, p_player_id: globalId, p_type: draft.membershipType });
+        if (error) throw error;
       }
       const ownPlayers = confirmedRoster || (isOwnTeamDraft ? await getScopedJugadores() : null);
       if (sportsSnapshot && rivalPlayerModal.mode === 'create' && isOwnTeamDraft
@@ -31661,6 +31667,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
                         );
                         const ageLabel = getRosterAgeLabel(player);
                         const tacticalChips = [
+                          player.membershipType === 'first_team' ? ['Refuerzo primer equipo', 'border-sky-300/20 text-sky-200'] : player.membershipType === 'academy' ? ['Refuerzo cantera', 'border-sky-300/20 text-sky-200'] : null,
                           staffStatus.captain ? ['Capitán', 'border-amber-200/20 bg-amber-200/10 text-amber-100'] : null,
                           rosterDashboard.launcherPlayerIds.has(player.id) ? ['Lanzador', 'border-caudal-electric/20 bg-caudal-electric/10 text-caudal-electric'] : null,
                           rosterRow.yellow ? ['Amonestado', 'border-amber-200/20 bg-amber-200/10 text-amber-100'] : null,

@@ -24,3 +24,10 @@ await assert.rejects(createOwnPlayerProfileAtomic({ rpc: async () => ({ data: {
   status: 'created', ownPlayerId: globalPlayerId, globalPlayerId, membershipId,
 } }) }, { ...draft, clubTeamSeasonId: ctsId }), /identidad atómica completa/);
 console.log('ctsPlayerCreateDispatch tests: OK');
+
+for (const membershipType of ['first_team','academy']) {
+  await createOwnPlayerProfileAtomic(client, { ...draft, clubTeamSeasonId: ctsId, membershipType });
+  assert.equal(calls.at(-1).name,'create_own_player_with_membership_v1');
+  assert.equal(calls.at(-1).args.p_type,membershipType);
+  assert.equal(calls.at(-1).args.p_own_player_id,ownPlayerId);
+}

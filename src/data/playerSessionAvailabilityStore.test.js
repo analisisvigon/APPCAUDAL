@@ -74,3 +74,9 @@ assert.equal(updatedSummary.states.find(({ key }) => key === 'absent').count, 1,
 assert.equal(updatedSummary.states.find(({ key }) => key === 'injured').count, 0);
 
 console.log('player session availability store tests passed');
+
+rows.planned_session_player_roster.push({session_id:'past-a',player_id:'refuerzo',is_active_for_session:false},{session_id:'past-b',player_id:'refuerzo',is_active_for_session:true});
+rows.planned_session_player_availability.push({session_id:'past-a',player_id:'refuerzo',status:'absent'});
+const reinforcement=await loadPlayerSessionAvailability(client,'refuerzo','active-cts','2026-10-19');
+assert.equal(reinforcement.total,1);
+assert.equal(reinforcement.states.find(row=>row.key==='absent').count,0);

@@ -635,7 +635,8 @@ export const createOwnPlayerProfileAtomic = async (client, draft) => {
   if (!isUuid(ctsId)) throw new Error('Selecciona un equipo y temporada verificado con un UUID válido.');
   const payload = buildGlobalPlayerRpcPayload({ ...draft, id: null, globalPlayerId: null, membershipId: null });
   const { data, error } = await client.rpc(
-    'create_own_player_atomic_v2', {
+    draft.membershipType && draft.membershipType !== 'regular' ? 'create_own_player_with_membership_v1' : 'create_own_player_atomic_v2', {
+    ...(draft.membershipType && draft.membershipType !== 'regular' ? { p_type: draft.membershipType } : {}),
     p_club_team_season_id: ctsId,
     p_own_player_id: ownPlayerId,
     p_player: {

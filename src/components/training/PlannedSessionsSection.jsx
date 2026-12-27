@@ -854,7 +854,7 @@ function TeamPlannedSessionsSection({ client, membership, userId, onDirtyChange,
       const materialConsistent = !savedMaterialState ||
         (next.header.material || '') === composeSessionMaterial(next.slots, savedMaterialState);
       const { supported: supportsValue, value: loadedValue } = readPlannedSessionValue(data.session);
-      const nextCandidates = players.roster.length ? [] : await loadPlannedRosterCandidates(client, contextId);
+      const nextCandidates = liveRoster || !players.roster.length ? await loadPlannedRosterCandidates(client, contextId) : [];
       const nextAvailability = Object.fromEntries(players.availability.map((row) => [row.player_id,
         { status: row.status, observation: row.observation || '' }]));
       let nextDistribution = null;
@@ -902,7 +902,7 @@ function TeamPlannedSessionsSection({ client, membership, userId, onDirtyChange,
       setEditor(next); setBaseline(next); setConflict(false); setCreationUncertain(false); setValidationIssues([]); setExpandedSlotId(null);
       setRoster(players.roster); setCandidates(nextCandidates);
       setGuests(nextGuests); setGuestsBaseline(nextGuests);
-      const initialIds = eligibleRosterCandidates(nextCandidates, next.session_date).map((row) => row.id);
+      const initialIds = eligibleRosterCandidates(nextCandidates, next.session_date).filter(row => !row.membership_type || row.membership_type === 'regular').map((row) => row.id);
       setSelectedMembershipIds(initialIds); setInitialSelectedMembershipIds(initialIds);
       setAvailability(nextAvailability); setAvailabilityBaseline(nextAvailability); setPlayersError('');
       setDistribution(nextDistribution); setSpecificPositions(nextPositions); setBoardsError(nextBoardsError);
@@ -1235,7 +1235,7 @@ function TeamPlannedSessionsSection({ client, membership, userId, onDirtyChange,
         if (wasNew) {
           const nextCandidates = await loadPlannedRosterCandidates(client, selected.id);
           setCandidates(nextCandidates);
-          const initialIds = eligibleRosterCandidates(nextCandidates, fresh.session_date).map((row) => row.id);
+          const initialIds = eligibleRosterCandidates(nextCandidates, fresh.session_date).filter(row => !row.membership_type || row.membership_type === 'regular').map((row) => row.id);
           setSelectedMembershipIds(initialIds); setInitialSelectedMembershipIds(initialIds);
         }
       }
@@ -1248,7 +1248,7 @@ function TeamPlannedSessionsSection({ client, membership, userId, onDirtyChange,
         const players = await loadPlannedSessionPlayers(client, working.id, true);
         const nextAvailability = Object.fromEntries(players.availability.map((row) => [row.player_id,
           { status: row.status, observation: row.observation || '' }]));
-        setRoster(players.roster); setCandidates([]);
+        setRoster(players.roster); setCandidates(await loadPlannedRosterCandidates(client, selected.id));
         setSelectedMembershipIds([]); setInitialSelectedMembershipIds([]);
         setAvailability(nextAvailability); setAvailabilityBaseline(nextAvailability);
         try {
@@ -1558,7 +1558,7 @@ function TeamPlannedSessionsSection({ client, membership, userId, onDirtyChange,
         setBoardsError(`${errorKind(cause)}: no se pudieron cargar las posiciones específicas. ${readError(cause)}`);
       }
     }
-    setCandidates([]); setSelectedMembershipIds([]); setInitialSelectedMembershipIds([]); setPlayersError('');
+    setCandidates(await loadPlannedRosterCandidates(client, selected.id)); setSelectedMembershipIds([]); setInitialSelectedMembershipIds([]); setPlayersError('');
     return players;
   };
 
@@ -1570,6 +1570,19 @@ function TeamPlannedSessionsSection({ client, membership, userId, onDirtyChange,
       if (!['42501', '23514', '23505', '22023'].includes(cause?.code)) setCreationUncertain(true);
       setError(`${errorKind(cause)}: no se pudo ${action}. ${readError(cause)}`);
     }
+  };
+
+  const changeReinforcement = async (playerId, include) => {
+    if (!editor?.id || !canEdit || busy || operationRef.current || conflict || creationUncertain || currentRealization || editor.session_date < localToday || editor.cancelled_at || editor.retired_at || editorDirty || availabilityDirty || guestsDirty) return;
+    operationRef.current = true; setBusy(true); setError('');
+    try {
+      const { error: rpcError } = await client.rpc('set_planned_session_reinforcement_v1', { p_session_id: editor.id, p_expected_revision: editor.revision, p_player_id: playerId, p_include: include });
+      if (rpcError) throw rpcError;
+      operationRef.current = false; setBusy(false);
+      await openSession(editor.id, true);
+      window.dispatchEvent(new Event('planned-session-data-changed'));
+    } catch (cause) { handle04bError(cause, 'actualizar el refuerzo'); }
+    finally { operationRef.current = false; setBusy(false); }
   };
 
   const freezeRoster = async () => {
@@ -2356,6 +2369,10 @@ function TeamPlannedSessionsSection({ client, membership, userId, onDirtyChange,
           {availabilityDirty ? <p>La disponibilidad visible se guardará con «Guardar cambios».</p> : null}
           {guestsDirty ? <p>Los cambios de invitados se guardarán con «Guardar cambios».</p> : null}
           {currentRealization && guests.length ? <p>Invitados conservados en el historial: {guests.length}.</p> : null}
+        </div> : null}
+        {editor.id && canEdit && rosterSyncReady && !currentRealization && editor.session_date >= localToday && !editor.cancelled_at && !editor.retired_at && proposed.some(row => row.membership_type && row.membership_type !== 'regular') ? <div className={panel}>
+          <label className="text-sm font-bold">Añadir refuerzo<select className={input} value="" disabled={busy || dirty || conflict || creationUncertain} onChange={event => { if (event.target.value) changeReinforcement(event.target.value, true); }}><option value="">Seleccionar jugador de Plantilla</option>{proposed.filter(row => row.membership_type !== 'regular' && row.membership_type && !roster.some(player => player.player_id === row.player_id)).map(row => <option key={row.id} value={row.player_id}>{row.shirt_name || row.name} · {row.membership_type === 'first_team' ? 'Primer equipo' : 'Cantera'}</option>)}</select></label>
+          {proposed.filter(row => row.membership_type && row.membership_type !== 'regular' && roster.some(player => player.player_id === row.player_id)).map(row => <div key={row.id} className="flex items-center justify-between gap-2 py-1 text-sm"><span>{row.shirt_name || row.name} · Refuerzo</span><button type="button" className={button} disabled={busy || dirty || conflict || creationUncertain} onClick={() => changeReinforcement(row.player_id, false)}>Retirar refuerzo</button></div>)}
         </div> : null}
         <PlannedSessionDocument objectiveCatalog={objectiveCatalog} canEditObjectives={canEdit && !currentRealization}
           pitchAppearance={pitchAppearance} onPitchAppearanceChange={setPitchAppearance} editor={editor} selected={selected} canEdit={canEdit} busy={busy}

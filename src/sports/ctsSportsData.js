@@ -33,12 +33,15 @@ export async function authorizedSnapshot(client, coordinator, snapshot, { write 
 
 export async function loadCtsRoster(client, coordinator, snapshot) {
   const context = await authorizedSnapshot(client, coordinator, snapshot);
-  const [fichas, links] = await Promise.all([
+  const [fichas, links, types] = await Promise.all([
     client.rpc('my_cts_jugadores_v1', { p_club_team_season_id: context.id }),
     client.rpc('my_cts_roster_links_v1', { p_club_team_season_id: context.id }),
+    client.rpc('get_cts_membership_types_v1', { p_cts_id: context.id }),
   ]);
   if (fichas.error) throw fichas.error;
   if (links.error) throw links.error;
+  if (types.error && !['PGRST202', '42883'].includes(types.error.code)) throw types.error;
+  const typeById = new Map((types.data || []).map(row => [row.player_id, row.membership_type]));
   if (!coordinator.isCurrent(snapshot)) throw new Error('El equipo o temporada ha cambiado.');
   if (!Array.isArray(fichas.data) || !Array.isArray(links.data)) throw new Error('Respuesta de plantilla incompleta.');
   // my_cts_jugadores returns legacy fields, which do not include the CTS departure.
@@ -47,7 +50,7 @@ export async function loadCtsRoster(client, coordinator, snapshot) {
     link.legacy_jugador_id === player.id && link.player_id === player.global_player_id
     && Number(link.legacy_ficha_count) === 1 && link.has_departed === false
     && !link.voided_at && !link.left_on
-  )));
+  ))).map(player => typeById.has(player.global_player_id) ? { ...player, membership_type: typeById.get(player.global_player_id) } : player);
 }
 
 // Keep this attempt for the lifetime of the form. A failed read or a lost RPC
