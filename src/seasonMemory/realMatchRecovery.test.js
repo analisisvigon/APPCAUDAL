@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { jsPDF } from 'jspdf';
 import { buildRealSeasonMemory } from './realModel.js';
+import { loadRealSeasonMemorySnapshot } from './realData.js';
 import { renderRealMatchCards } from './realMatchPdf.js';
 
 const id = (n) => `10000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -91,3 +92,46 @@ const qaDirectory = new URL('../../local-exports/season-memory-qa/', import.meta
 mkdirSync(qaDirectory, { recursive: true });
 writeFileSync(new URL('competitions-match-card-synthetic.pdf', qaDirectory), bytes);
 console.log('Memoria capítulo 03: recuperación Al-Salam, estados, cronología y página A4 OK');
+
+// Exercise the actual service path, including a missing selected column and a secondary RLS failure.
+const fixtures = {
+  partidos: [alSalam], competitions: [{ id: friendly, club_id: club, key: 'friendly', name: 'Amistosos' }],
+  player_team_memberships: players.map(player => player.stage), jugadores: players,
+  partido_estadisticas_jugador: [...stats, ...Array.from({ length:5 }, (_,i) => ({ id:id(990+i), partido_id:alSalam.id, jugador_id:id(980+i), role:'Fuera', minutes:'0' }))], partido_alineacion_slots: source.slots,
+  partido_eventos_sustitucion: source.substitutions, partido_eventos_gol: source.goals,
+  partido_eventos_post: source.postEvents, partido_eventos_sistema: source.systemEvents,
+  partido_snapshots_tacticos: source.tacticalSnapshots, partido_snapshot_tactico_slots: [],
+  partido_convocados: source.callups, players_database: [], season_memory_match_videos: [], match_quick_events: [],
+};
+const client = { from(table) {
+  const filters = [];
+  let columns;
+  const query = {
+    select(value) { columns = value; return this; },
+    eq(key,value) { filters.push(row => row[key] === value); return this; },
+    in(key,values) { filters.push(row => values.includes(row[key])); return this; },
+    order() { return this; }, or() { return this; },
+    range(from,to) {
+      if (table === 'partido_eventos_gol' && columns !== '*') return Promise.resolve({ error: { code: '42703', message: 'column goal_zone does not exist' } });
+      if (table === 'partido_eventos_post') return Promise.resolve({ error: { code: '42501', message: 'permission denied' } });
+      return Promise.resolve({ data: fixtures[table].filter(row => filters.every(filter => filter(row))).slice(from,to+1), error: null });
+    },
+    then(resolve,reject) { return this.range(0,499).then(resolve,reject); },
+  };
+  return query;
+} };
+const loadedSnapshot = await loadRealSeasonMemorySnapshot(client, context, { includeIndividual:true,
+  individualOptions: { seasonRange:true, allowedPlayerIds:players.map(player=>player.global_player_id) } });
+assert.equal(loadedSnapshot.individual.stats.length,25);
+assert.equal(loadedSnapshot.individual.goals.length,2);
+assert.equal(loadedSnapshot.individual.substitutions.length,9);
+assert.equal(loadedSnapshot.sourceErrors.find(error=>error.source==='partido_eventos_gol').recovered,true);
+assert.equal(loadedSnapshot.sourceErrors.find(error=>error.source==='partido_eventos_post').recovered,false);
+const loadedModel = buildRealSeasonMemory({ context, ...loadedSnapshot, now:new Date('2026-12-27T12:00:00') });
+assert.equal(loadedModel.totals.played,1);
+assert.equal(loadedModel.totals.draws,1);
+assert.equal(loadedModel.individual.totals.minutes,990);
+assert.equal(loadedModel.matchCards[0].lineupCoverage,11);
+assert.equal(loadedModel.matchCards[0].bench.length,9);
+assert.equal(loadedModel.matchCards[0].goals.length,2);
+console.log('Servicio Memoria: conserva partido, XI, minutos y goles ante errores parciales');

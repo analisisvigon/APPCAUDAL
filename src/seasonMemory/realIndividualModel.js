@@ -114,7 +114,7 @@ export function buildRealIndividualMemory({ context, matches = [], competitions 
     const events = goals.get(match.id) || [];
     const goalCount = events.filter((row) => row.type === 'Gol a favor').length;
     const againstCount = events.filter((row) => row.type === 'Gol en contra').length;
-    const ledgerComplete = goalCount === match.result.goalsFor
+    const ledgerComplete = !(source.sourceErrors || []).some(error => error.source === 'partido_eventos_gol' && !error.recovered) && goalCount === match.result.goalsFor
       && againstCount === match.result.goalsAgainst
       && events.every((row) => ['Gol a favor', 'Gol en contra'].includes(row.type));
     if (!ledgerComplete) coverage.incompleteGoalMatches++;

@@ -54,7 +54,8 @@ const loadedSnapshot = await loadRealSeasonMemorySnapshot(client, context);
 assert.equal(loadedSnapshot.unlinkedCount, 0);
 const partialSnapshot = await loadRealSeasonMemorySnapshot(client, context, { includeIndividual: true });
 assert.equal(partialSnapshot.matches.length, 1);
-assert.equal(partialSnapshot.individualError, 'No se pudieron verificar los datos individuales.');
+assert.equal(partialSnapshot.individualError, 'Lectura parcial de datos individuales.');
+assert.ok(partialSnapshot.sourceErrors.length > 0);
 assert.ok(calls.some((item) => item[0] === 'partidos' && item[1] === 'eq'
   && item[2] === 'club_team_season_id' && item[3] === ctsId));
 assert.equal(calls.some((item) => item[0] === 'partidos' && item[1] === 'is'

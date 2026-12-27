@@ -251,7 +251,7 @@ const attachPositionUsage = (memory, matches, source) => {
 
 export function buildRealSeasonMemory({ context, matches = [], catalog = [], unlinkedCount = 0,
   individual, individualError = null, performance = null, performanceError = null, videoSelections = [],
-  includeAllIndividualPlayers = false, competitionId = 'all', now = new Date() }) {
+  sourceErrors = [], includeAllIndividualPlayers = false, competitionId = 'all', now = new Date() }) {
   if (!context?.id || !context?.teamId || !context?.clubId || !context?.seasonId) {
     throw new Error('Temporada y equipo no acreditados.');
   }
@@ -259,6 +259,7 @@ export function buildRealSeasonMemory({ context, matches = [], catalog = [], unl
   const excluded = { unlinked: unlinkedCount, otherContext: 0, invalidDate: 0,
     duplicate: 0, competitionConflict: 0, teamContradiction: 0 };
   const accepted = [];
+  const matchDiagnostics = [];
   for (const raw of matches) {
     if (raw.club_team_season_id !== context.id) { excluded.otherContext++; continue; }
     if (!raw.id || seen.has(raw.id)) { excluded.duplicate++; continue; }
@@ -279,9 +280,16 @@ export function buildRealSeasonMemory({ context, matches = [], catalog = [], unl
     const status = getMatchStatus(raw, now);
     const result = scoreForMatch(raw);
     const storedStatus = fold(raw.status);
+    const recordedParticipation = hasRecordedParticipation(raw, individual || {});
     const played = !STOPPED_STATUSES.has(storedStatus)
       && !isMatchScheduledInFuture(raw, now) && result !== null
-      && (FINAL_STATUSES.has(storedStatus) || hasRecordedParticipation(raw, individual || {}));
+      && (FINAL_STATUSES.has(storedStatus) || recordedParticipation);
+    matchDiagnostics.push({ id: raw.id, status: raw.status, score: result, played,
+      recordedParticipation, future: isMatchScheduledInFuture(raw, now),
+      stats: (individual?.stats || []).filter(row => row.partido_id === raw.id).length,
+      slots: (individual?.slots || []).filter(row => row.partido_id === raw.id).length,
+      substitutions: (individual?.substitutions || []).filter(row => row.partido_id === raw.id).length,
+      goals: (individual?.goals || []).filter(row => row.partido_id === raw.id).length });
     accepted.push({ id: raw.id, date: raw.date, time: raw.time, round: raw.round,
       opponent: trim(raw.opponent) || 'Rival no registrado', isHome: raw.is_home,
       competition, status: played ? 'played' : status === 'played' ? 'pending_result' : status,
@@ -315,9 +323,9 @@ export function buildRealSeasonMemory({ context, matches = [], catalog = [], unl
   return { context, matches: selected, competitions, totals, individual: individualMemory,
     matchCards, physical, groupAnalysis,
     performanceUnavailable: performanceError !== null,
-    individualUnavailable: individualError !== null,
+    individualUnavailable: individualError !== null, sourceErrors,
     metrics: aggregateMetrics(selected), verified: selected.length,
-    allVerified: accepted.length, excluded,
+    allVerified: accepted.length, excluded, matchDiagnostics,
     excludedTotal: Object.values(excluded).reduce((a, b) => a + b, 0),
     selection: competitionId === 'all' ? 'season' : 'competition', generatedAt: now };
 }

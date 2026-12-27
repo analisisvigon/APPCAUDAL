@@ -67,6 +67,7 @@ export async function loadRealSeasonMemorySnapshot(client, context, {
   let individual;
   let individualError = null;
   let individualErrorDetail = null;
+  const loadErrors = [];
   let performance = null;
   let performanceError = null;
   if (includeIndividual) {
@@ -76,14 +77,19 @@ export async function loadRealSeasonMemorySnapshot(client, context, {
         try {
           const roster = await loadSeasonMemoryPlayers(client, context);
           scopedOptions = { ...scopedOptions, seasonRange: true, allowedPlayerIds: roster.historical.map((player) => player.globalPlayerId) };
-        } catch {
-          // Keep the temporal guard even when an optional roster read fails.
-          scopedOptions = { ...scopedOptions, seasonRange: true };
+        } catch (cause) {
+          loadErrors.push({ source: "plantilla CTS", message: cause.message, recovered: false });
+          scopedOptions = { ...scopedOptions, seasonRange: true, allowedPlayerIds: [] };
         }
       }
       individual = await loadRealIndividualSnapshot(client, context, matches, scopedOptions);
+      if (individual.sourceErrors?.length) {
+        individualError = 'Lectura parcial de datos individuales.';
+        individualErrorDetail = individual.sourceErrors.map(error => error.source + ': ' + error.message + (error.recovered ? ' (lectura compatible recuperada)' : '')).join(' | ');
+      }
     } catch (cause) {
       individualErrorDetail = cause?.message || String(cause);
+      loadErrors.push({ source: "estadisticas individuales", message: individualErrorDetail, recovered: false });
       individualError = 'No se pudieron verificar los datos individuales.';
       performanceError = 'No se pudo acreditar el equipo de las respuestas de Rendimiento.';
     }
@@ -95,10 +101,12 @@ export async function loadRealSeasonMemorySnapshot(client, context, {
       }
     }
   }
+  const sourceErrors = [...loadErrors, ...(individual?.sourceErrors || []), ...(videoSelectionResponse.error ? [{ source: 'season_memory_match_videos', message: videoSelectionResponse.error.message, recovered: false }] : [])];
+  if (sourceErrors.length) console.warn('[Memoria] Lectura parcial', sourceErrors);
   const matchIds = new Set(matches.map((row) => row.id));
   // Unlinked matches cannot be attributed safely to the selected CTS. Do not
   // query or expose a global count that could leak another club's metadata.
-  return { matches, catalog, videoSelections: videoSelectionResponse.error ? [] : (videoSelectionResponse.data || []).filter((row) => matchIds.has(row.partido_id)), unlinkedCount: 0, individual, individualError, individualErrorDetail,
+  return { matches, catalog, videoSelections: videoSelectionResponse.error ? [] : (videoSelectionResponse.data || []).filter((row) => matchIds.has(row.partido_id)), unlinkedCount: 0, individual, individualError, individualErrorDetail, sourceErrors,
     performance, performanceError };
 }
 
