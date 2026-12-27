@@ -36,36 +36,58 @@
   overflow: hidden;
 }
 
-/* Laboratorio ABP: ficha fluida, cada acción empieza en una página propia. */
-.abp-library-print-document { font-family: Arial, Helvetica, sans-serif; color: #15253b; width: 210mm; }
-.abp-library-print-action { box-sizing: border-box; background: white; padding: 8mm; min-height: 297mm; margin-bottom: 5mm; font-size: 10pt; line-height: 1.35; overflow-wrap: anywhere; }
-.abp-library-print-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 5mm; border-bottom: 2px solid #2365bd; padding-bottom: 3mm; margin-bottom: 3mm; }
-.abp-library-print-heading strong { color: #2365bd; font-size: 9pt; letter-spacing: .05em; }
-.abp-library-print-heading h1 { font-size: 20pt; line-height: 1.15; font-weight: 800; margin: 1mm 0; }
-.abp-library-print-heading p { font-size: 9pt; }
-.abp-library-print-signal { border: 1px solid #bed3f5; padding: 2mm; max-width: 55mm; }
-.abp-library-print-diagram { width: 135mm; max-width: 100%; margin: 0 auto 3mm; break-inside: avoid; }
-.abp-manual-dorsal-line { display: inline-block; width: 10mm; height: 4mm; border-bottom: 1px solid #000; margin-right: 2mm; vertical-align: baseline; }
-.abp-library-print-details { display: block; columns: 2; column-gap: 5mm; }
-.abp-library-print-detail { margin-bottom: 2mm; break-inside: avoid; }
-.abp-library-print-detail h3, .abp-library-print-videos h2 { font-size: 9pt; font-weight: 800; color: #2365bd; margin-bottom: 1mm; }
-.abp-library-print-detail p, .abp-library-print-detail li, .abp-library-print-video p { white-space: pre-wrap; }
-.abp-library-print-detail ol { list-style: decimal; padding-left: 5mm; }
-.abp-library-print-detail ul { list-style: disc; padding-left: 5mm; }
-.abp-library-print-videos { margin-top: 3mm; border-top: 1px solid #cbd5e1; padding-top: 2mm; }
-.abp-library-print-videos h2 { break-after: avoid; }
-.abp-library-print-video { display: flex; gap: 3mm; align-items: flex-start; margin: 1.5mm 0; padding: 1.5mm 0; border-bottom: 1px solid #e2e8f0; break-inside: avoid; font-size: 9pt; }
-.abp-library-print-video img { width: 26mm; height: 19mm; object-fit: cover; background: #e2e8f0; }
-.abp-library-print-qr { width: 24mm; flex: 0 0 24mm; }
-.abp-library-print-qr svg { display: block; width: 100%; height: auto; }
-.abp-library-print-video a { color: #135bb2; text-decoration: underline; }
-@page abp-library { size: A4 portrait; margin: 8mm; }
+/* Laboratorio ABP: ficha A4 vertical, sobria y legible. */
+.abp-library-print-document { width: 210mm; color: #111827; font-family: Arial, Helvetica, sans-serif; }
+.abp-library-print-action { display: flex; min-height: 297mm; flex-direction: column; gap: 3mm; box-sizing: border-box; margin: 0 0 5mm; padding: 8mm; background: #fff; font-size: 10pt; line-height: 1.3; overflow-wrap: anywhere; }
+.abp-library-print-heading { display: grid; grid-template-columns: 17mm minmax(0, 1fr) minmax(38mm, 50mm); align-items: center; gap: 3mm; border-bottom: 1.2pt solid #111827; padding-bottom: 2.5mm; }
+.abp-library-print-crest { width: 15mm; height: 15mm; object-fit: contain; }
+.abp-library-print-heading-copy { min-width: 0; }
+.abp-library-print-heading-copy > strong { display: block; color: #111827; font-size: 9pt; font-weight: 900; letter-spacing: .06em; text-transform: uppercase; }
+.abp-library-print-type { display: block; margin-top: .6mm; color: #4b5563; font-size: 8pt; font-weight: 700; }
+.abp-library-print-heading h1 { margin: .8mm 0 0; font-size: 19pt; font-weight: 900; line-height: 1.08; }
+.abp-library-print-signal { min-width: 0; border: 1.5pt solid #111827; padding: 1.6mm 2mm; background: #f3f4f6; }
+.abp-library-print-signal strong { display: block; font-size: 7pt; font-weight: 900; letter-spacing: .1em; text-transform: uppercase; }
+.abp-library-print-signal p { margin: .5mm 0 0; font-size: 12pt; font-weight: 900; line-height: 1.05; }
+.abp-library-print-diagram { display: flex; width: 100%; height: 112mm; align-items: center; justify-content: center; border: .7pt solid #9ca3af; padding: 1.5mm; break-inside: avoid; }
+.abp-library-print-diagram--locker { height: 139mm; }
+.abp-library-print-diagram .set-piece-diagram-canvas { width: 100%; height: 100%; max-height: 100%; }
+.abp-library-print-content { display: grid; grid-template-columns: minmax(48mm, .72fr) minmax(0, 1.8fr); gap: 4mm; align-items: start; }
+.abp-library-print-action--locker .abp-library-print-content { grid-template-columns: minmax(0, 1fr); gap: 2mm; }
+.abp-library-print-tactical { display: grid; gap: 2mm; align-content: start; }
+.abp-library-print-detail { min-width: 0; break-inside: avoid; }
+.abp-library-print-detail h3, .abp-library-print-videos h2, .abp-print-responsibilities h2, .abp-print-observation h2 { margin: 0 0 1mm; color: #374151; font-size: 8pt; font-weight: 900; letter-spacing: .08em; text-transform: uppercase; }
+.abp-library-print-detail p { margin: 0; white-space: pre-wrap; font-size: 9.5pt; line-height: 1.25; }
+.abp-print-responsibilities { min-width: 0; }
+.abp-print-responsibilities table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.abp-print-responsibilities th { padding: 1.2mm 1mm; border-bottom: 1pt solid #374151; color: #374151; font-size: 7.5pt; text-align: left; text-transform: uppercase; }
+.abp-print-responsibilities td { padding: 1.2mm 1mm; border-bottom: .45pt solid #d1d5db; font-size: 9pt; line-height: 1.25; vertical-align: top; white-space: pre-wrap; overflow-wrap: anywhere; }
+.abp-print-responsibilities th:first-child, .abp-print-responsibilities td:first-child { width: 19mm; }
+.abp-print-responsibilities th:nth-child(2), .abp-print-responsibilities td:nth-child(2) { width: 38mm; }
+.abp-print-responsibility-dorsal { font-weight: 900; }
+.abp-print-handwrite-box { display: block; width: 14mm; height: 8mm; border: .8pt solid #111827; background: #fff; }
+.abp-library-print-videos { border-top: .7pt solid #9ca3af; padding-top: 2mm; }
+.abp-library-print-video-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2mm 3mm; }
+.abp-library-print-video { display: grid; grid-template-columns: 25mm minmax(0, 1fr); align-items: start; gap: 2mm; min-width: 0; padding: 1.5mm; border: .45pt solid #d1d5db; break-inside: avoid; font-size: 8pt; }
+.abp-library-print-video[data-has-thumbnail="true"] { grid-template-columns: 25mm 21mm minmax(0, 1fr); }
+.abp-library-print-qr { width: 25mm; height: 25mm; flex: 0 0 25mm; padding: 1mm; background: #fff; }
+.abp-library-print-qr svg { display: block; width: 100%; height: 100%; }
+.abp-library-print-video img { width: 21mm; height: 15mm; margin-top: 5mm; object-fit: cover; background: #e5e7eb; }
+.abp-library-print-video-copy { display: grid; min-width: 0; gap: 1mm; }
+.abp-library-print-video-copy strong { font-size: 9pt; line-height: 1.15; }
+.abp-library-print-video-copy p { margin: 0; white-space: pre-wrap; font-size: 8pt; }
+.abp-library-print-video a { display: inline-block; color: #111827; font-weight: 700; overflow-wrap: anywhere; text-decoration: underline; }
+.abp-print-observation { margin-top: 1mm; break-inside: avoid; }
+.abp-print-observation > div { min-height: 24mm; border: .6pt solid #9ca3af; background-image: repeating-linear-gradient(to bottom, transparent 0, transparent 7mm, #e5e7eb 7.15mm, transparent 7.3mm); }
+@page abp-library { size: A4 portrait; margin: 6mm; }
 @media print {
   html:has(body.printing-set-piece-preview .abp-library-print-overlay), body.printing-set-piece-preview:has(.abp-library-print-overlay) { width: auto !important; height: auto !important; min-height: 0 !important; max-width: none !important; }
   body.printing-set-piece-preview .set-piece-preview-overlay.abp-library-print-overlay, body.printing-set-piece-preview .set-piece-preview-overlay.abp-library-print-overlay > div:last-child { width: auto !important; height: auto !important; }
   .abp-library-print-document { width: auto; page: abp-library; }
-  .abp-library-print-action { padding: 0; min-height: 0; margin: 0; overflow: visible; }
+  .abp-library-print-action { width: auto; min-height: 285mm; margin: 0; padding: 0; overflow: visible; }
   .abp-library-print-action + .abp-library-print-action { break-before: page; }
+  .abp-library-print-action--locker .abp-library-print-diagram { height: 139mm; }
+  .abp-library-print-action--technical .abp-library-print-diagram { height: 112mm; }
+  .abp-print-responsibilities tr, .abp-library-print-video { break-inside: avoid; page-break-inside: avoid; }
   .abp-library-print-action * { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 }
 

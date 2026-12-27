@@ -122,6 +122,8 @@ function LaboratoryPreview({ item, onClose, onPrint, dorsalMode }) {
 function LaboratoryPrintPreview({ items, onClose, dorsalMode, onDorsalModeChange }) {
   const closeButtonRef = useRef(null);
   const [includeVideos, setIncludeVideos] = useState(true);
+  const [includeObservations, setIncludeObservations] = useState(true);
+  const [printFormat, setPrintFormat] = useState('technical');
   useEffect(() => {
     closeButtonRef.current?.focus();
     const close = (event) => { if (event.key === 'Escape') onClose(); };
@@ -137,9 +139,16 @@ function LaboratoryPrintPreview({ items, onClose, dorsalMode, onDorsalModeChange
   };
   return createPortal(
     <div className="set-piece-preview-overlay abp-library-print-overlay fixed inset-0 z-[140] overflow-auto bg-slate-950/95 p-3 sm:p-6" role="dialog" aria-modal="true" aria-label="Impresión de jugadas ABP">
-      <div className="print-hidden sticky top-0 z-10 mx-auto mb-4 flex max-w-[297mm] flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-[#0b1629]/95 p-3 shadow-2xl backdrop-blur">
+      <div className="print-hidden sticky top-0 z-10 mx-auto mb-4 flex max-w-[210mm] flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-[#0b1629]/95 p-3 shadow-2xl backdrop-blur">
         <div><p className="text-xs font-black uppercase tracking-[0.18em] text-caudal-electric">Impresión ABP</p><p className="mt-1 text-xs text-slate-400">{items.length} {items.length === 1 ? 'jugada' : 'jugadas'} · A4</p></div>
         <label className="flex items-center gap-2 text-sm text-white"><input type="checkbox" checked={includeVideos} onChange={event => setIncludeVideos(event.target.checked)} /> Incluir vídeos de referencia</label>
+        <label className="flex items-center gap-2 text-sm text-white"><input type="checkbox" checked={includeObservations} onChange={event => setIncludeObservations(event.target.checked)} /> Espacio para observaciones</label>
+        <label className="flex min-w-0 flex-col gap-1 text-sm font-semibold text-white">Formato de ficha
+          <select value={printFormat} onChange={event => setPrintFormat(event.target.value)} className={`min-h-11 max-w-full rounded-xl border border-white/20 bg-[#101d31] px-3 text-white ${buttonFocus}`}>
+            <option value="locker">Ficha de vestuario</option>
+            <option value="technical">Ficha técnica</option>
+          </select>
+        </label>
         <label className="flex min-w-0 flex-col gap-1 text-sm font-semibold text-white">Modalidad de impresión
           <select value={dorsalMode} onChange={event => onDorsalModeChange(event.target.value)} className={`min-h-11 max-w-full rounded-xl border border-white/20 bg-[#101d31] px-3 text-white ${buttonFocus}`}>
             <option value="numbers">Con dorsales</option>
@@ -149,7 +158,7 @@ function LaboratoryPrintPreview({ items, onClose, dorsalMode, onDorsalModeChange
         </label>
         <div className="flex gap-2"><button type="button" onClick={printPreview} className={`min-h-11 rounded-xl bg-caudal-electric px-4 text-xs font-black text-slate-950 ${buttonFocus}`}>Imprimir / PDF</button><button ref={closeButtonRef} type="button" onClick={onClose} className={`min-h-11 rounded-xl bg-white/10 px-4 text-xs font-black text-white ${buttonFocus}`}>Cerrar</button></div>
       </div>
-      <div className="mx-auto w-fit shadow-2xl"><AbpLaboratoryPrintSheet items={items} includeVideos={includeVideos} dorsalMode={dorsalMode} /></div>
+      <div className="mx-auto w-fit shadow-2xl"><AbpLaboratoryPrintSheet items={items} includeVideos={includeVideos} includeObservations={includeObservations} printFormat={printFormat} dorsalMode={dorsalMode} /></div>
     </div>,
     document.body
   );
