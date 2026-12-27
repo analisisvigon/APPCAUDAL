@@ -27,7 +27,33 @@ assert.match(calendar, /timelineExpanded \? 'Ver menos'/, 'el timeline puede exp
 assert.match(calendar, /\['PRE', 'ESTADÍSTICAS', 'POST', 'IMPRESIÓN'\]/, 'la navegación inferior permanece intacta');
 assert.match(calendar, /grid-cols-\[54px_28px_minmax\(0,1fr\)\]/, 'el timeline mantiene ancho seguro en móvil');
 assert.equal(calendar.includes('overflow-x-auto'), false, 'las tarjetas no introducen scroll horizontal');
-assert.match(calendar, /videoUrl: getMatchCalendarGoalVideoUrl\(event, detectMatchVideoProvider\)/, 'cada fila de gol conserva su clip validado al construir el timeline');
+assert.match(calendar, /getStatsMatchEvents\(match\)/, 'la tarjeta reutiliza la cronología de Estadísticas para su partido');
+assert.match(app, /videoUrl: getMatchCalendarGoalVideoUrl\(event, detectMatchVideoProvider\)/, 'el constructor compartido conserva el clip validado');
+assert.match(calendar, /Sin minuto registrado/);
+assert.match(calendar, /Entra \{event.secondaryPlayerName\}/);
+const loader = app.slice(app.indexOf('const loadPartidos ='), app.indexOf('const loadCompetitivePanelEvidence ='));
+for (const table of ['partido_estadisticas_jugador', 'partido_alineacion_slots', 'partido_eventos_sustitucion', 'partido_snapshots_tacticos']) {
+  assert.ok(loader.includes(`readMatchChildren("${table}"`), `El listado carga ${table}`);
+}
+assert.match(loader, /incidentMinutes: row.incident_minutes/);
+assert.match(loader, /calendarTimelineLoaded: true/);
+const readSource = loader.slice(loader.indexOf('const readMatchChildren ='), loader.indexOf('    const [goalsResponse'));
+const calls = [];
+const supabase = { from(table) {
+  return {
+    select() { return this; },
+    in(column, ids) { assert.equal(column, 'partido_id'); this.ids = ids; return this; },
+    order(column) { assert.equal(column, 'id'); return this; },
+    async range(from, to) {
+      calls.push({ table, ids: this.ids, from, to });
+      return { data: Array.from({ length: 1001 }, (_, id) => ({ id })).slice(from, to + 1), error: null };
+    },
+  };
+} };
+const readEvidence = new Function('matchIds', 'supabase', readSource + '\nreturn readMatchChildren;')(['partido-autorizado'], supabase);
+assert.equal((await readEvidence('partido_estadisticas_jugador')).data.length, 1001);
+assert.deepEqual(calls.map(call => call.from), [0, 500, 1000]);
+assert.ok(calls.every(call => call.ids[0] === 'partido-autorizado'));
 assert.match(calendar, /title="Ver vídeo del gol"/, 'el acceso al vídeo tiene título accesible');
 assert.match(calendar, /aria-label="Ver vídeo del gol"/, 'el acceso al vídeo tiene nombre accesible');
 assert.match(calendar, /target="_blank"/, 'el vídeo se abre en otra pestaña');

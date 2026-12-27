@@ -169,7 +169,6 @@ import {
 import { formatDelegatedNumber } from './utils/delegatedStats';
 import {
   formatMatchCalendarRound,
-  getMatchCalendarEventPriority,
   getMatchCalendarGoalVideoUrl,
 } from './utils/matchCalendarCard';
 import HomeOperations, { HomeQuickLinks, HomeNextMatchCard, homeTeamCategory } from './components/home/HomeOperations.jsx';
@@ -6527,16 +6526,31 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
       ? { data: await loadCtsMatches(supabase, sportsContextCoordinatorRef.current, snapshot), error: null }
       : await supabase.from("partidos").select("*").order("date", { ascending: false, nullsFirst: false });
     const matchIds = (matchResponse.data || []).map((match) => match.id);
-    const readMatchChildren = (table) => snapshot
-      ? (matchIds.length
-        ? supabase.from(table).select("*").in("partido_id", matchIds)
-        : Promise.resolve({ data: [], error: null }))
-      : supabase.from(table).select("*");
-    const [goalsResponse, quickEventsResponse, systemEventsResponse, postEventsResponse] = await Promise.all([
+    const readMatchChildren = async (table, configure = query => query) => {
+      const data = [];
+      const pageSize = 500;
+      for (let offset = 0; offset < matchIds.length; offset += 100) {
+        const ids = matchIds.slice(offset, offset + 100);
+        for (let from = 0; ; from += pageSize) {
+          const response = await configure(supabase.from(table).select("*").in("partido_id", ids))
+            .order("id", { ascending: true }).range(from, from + pageSize - 1);
+          if (response.error) return { data: [], error: response.error };
+          const page = response.data || [];
+          data.push(...page);
+          if (page.length < pageSize) break;
+        }
+      }
+      return { data, error: null };
+    };
+    const [goalsResponse, quickEventsResponse, systemEventsResponse, postEventsResponse, statsResponse, slotsResponse, substitutionsResponse, snapshotsResponse] = await Promise.all([
       readMatchChildren("partido_eventos_gol"),
       readMatchChildren("match_quick_events"),
       readMatchChildren("partido_eventos_sistema"),
       readMatchChildren("partido_eventos_post"),
+      readMatchChildren("partido_estadisticas_jugador"),
+      readMatchChildren("partido_alineacion_slots", query => query.eq("scope", "stats")),
+      readMatchChildren("partido_eventos_sustitucion"),
+      readMatchChildren("partido_snapshots_tacticos"),
     ]);
     if (snapshot && !sportsContextCoordinatorRef.current.isCurrent(snapshot)) return [];
     const { data, error: partidosError } = matchResponse;
@@ -6571,8 +6585,30 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
           acc[event.partido_id] = [...(acc[event.partido_id] || []), normalizeSupabasePostEvent(event)];
           return acc;
         }, {});
+    const groupByMatch = rows => safeArray(rows).reduce((acc, row) => {
+      (acc[row.partido_id] ||= []).push(row);
+      return acc;
+    }, {});
+    const statsByMatch = groupByMatch(statsResponse.data);
+    const slotsByMatch = groupByMatch(slotsResponse.data);
+    const substitutionsByMatch = groupByMatch(substitutionsResponse.data);
+    const snapshotsByMatch = groupByMatch(snapshotsResponse.data);
+    const calendarTimelineLoadError = [statsResponse, slotsResponse, substitutionsResponse, snapshotsResponse, systemEventsResponse].some(response => response.error);
     const nextMatches = (data || []).map((match) => ({
       ...normalizeSupabasePartido(match),
+      statsPlayerData: Object.fromEntries((statsByMatch[match.id] || []).map(row => [row.player_name, {
+        role: row.role || "Suplente", minutes: row.minutes ?? "", yellow: Boolean(row.yellow),
+        yellowCount: Number(row.yellow_count ?? (row.yellow ? 1 : 0)), incidentMinutes: row.incident_minutes,
+        red: Boolean(row.red), injured: Boolean(row.injured), rating: row.rating || "",
+        replacementName: row.replacement_name || "", jugadorId: row.jugador_id || null,
+      }])),
+      statsLineup: hydrateStatsLineup(slotsByMatch[match.id] || []),
+      lineupSlots: { stats: (slotsByMatch[match.id] || []).map(slot => ({
+        scope: 'stats', slot: Number(slot.slot), playerName: slot.player_name || '', jugadorId: slot.jugador_id || null,
+      })) },
+      substitutionEvents: substitutionsResponse.error ? null : substitutionsByMatch[match.id] || [],
+      tacticalSnapshots: snapshotsByMatch[match.id] || [],
+      calendarTimelineLoaded: true, calendarTimelineLoadError,
       statsGoalEvents: goalsByMatch[match.id] || [],
       quickEvents: quickEventsByMatch[match.id] || [],
       systemEvents: systemEventsByMatch[match.id] || [],
@@ -7003,6 +7039,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
         })),
       },
       statsDataLoaded: true,
+      calendarTimelineLoaded: true, calendarTimelineLoadError: Boolean(substitutionEventsResponse.error),
     };
 
     setMatches((current) => {
@@ -7869,6 +7906,14 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
     window.addEventListener('focus', refreshHomeOnFocus);
     return () => window.removeEventListener('focus', refreshHomeOnFocus);
   }, [activeTab, authLoading, authenticatedDataLoadKey, authenticatedUserId, dataLoading, homeActivityRefreshVersion]);
+
+  const calendarTimelineMissing = matches.some(match => !match.calendarTimelineLoaded);
+  useEffect(() => {
+    if (authLoading || dataLoading || !authenticatedUserId || activeTab !== "Partidos" || selectedMatchId || !calendarTimelineMissing) return;
+    let cancelled = false;
+    loadPartidos({ shouldApply: () => !cancelled }).catch(error => console.error("Error cargando cronología de Partidos", error));
+    return () => { cancelled = true; };
+  }, [activeTab, selectedMatchId, authLoading, dataLoading, authenticatedUserId, authenticatedDataLoadKey, calendarTimelineMissing]);
 
   useEffect(() => {
     if (authLoading || !authenticatedUserId || activeTab !== 'Análisis Grupal') return;
@@ -15546,7 +15591,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
     });
   };
 
-  const getStatsGoalEvents = () => selectedMatch?.statsGoalEvents || [];
+  const getStatsGoalEvents = (match = selectedMatch) => match?.statsGoalEvents || [];
   const goalEventMatchesPlayer = (event, player) => {
     return goalParticipantMatchesPlayer(event, 'scorer', player, players)
       || goalParticipantMatchesPlayer(event, 'assistant', player, players);
@@ -15579,6 +15624,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
     yellow_card: { label: 'Tarjeta amarilla', icon: '🟨', badgeIcon: '🟨', category: 'Tarjetas', tone: 'border-yellow-300/20 bg-yellow-300/[0.08]' },
     red_card: { label: 'Tarjeta roja', icon: '🟥', badgeIcon: '🟥', category: 'Tarjetas', tone: 'border-red-300/25 bg-red-500/[0.10]' },
     substitution: { label: 'Cambio', icon: '↔', badgeIcon: '↔', category: 'Cambios', tone: 'border-sky-300/20 bg-sky-300/[0.08]' },
+    disposition: { label: 'Disposición táctica', icon: 'TACT', badgeIcon: 'TACT', category: 'Sistemas', tone: 'border-violet-300/25 bg-violet-300/[0.10]' },
     system_change: { label: 'Cambio de sistema', icon: 'SYS', badgeIcon: 'SYS', category: 'Sistemas', tone: 'border-violet-300/25 bg-violet-300/[0.10]' },
     injury: { label: 'Lesión', icon: '+', badgeIcon: '+', category: 'Lesiones', tone: 'border-rose-300/25 bg-rose-300/[0.10]' },
     unknown: { label: 'Evento', icon: 'EV', badgeIcon: 'EV', category: 'Eventos', tone: 'border-white/10 bg-white/[0.035]' },
@@ -15593,6 +15639,8 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
   };
 
   const sortMatchEventsChronologically = (events = []) => [...events].sort((a, b) => {
+    const unknownDiff = Number((a.sortMinute ?? a.minute ?? 999) === 999) - Number((b.sortMinute ?? b.minute ?? 999) === 999);
+    if (unknownDiff) return unknownDiff;
     const halfDiff = (a.halfOrder || 3) - (b.halfOrder || 3);
     if (halfDiff) return halfDiff;
     const minuteDiff = Number(a.sortMinute ?? a.minute ?? 999) - Number(b.sortMinute ?? b.minute ?? 999);
@@ -15623,35 +15671,41 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
     return pieces.join(' · ');
   };
 
-  const attachScoreAfterGoalEvents = (events = []) => {
+  const attachScoreAfterGoalEvents = (events = [], match = selectedMatch) => {
     let caudalGoals = 0;
     let rivalGoals = 0;
     return events.map((event) => {
       if (event.key !== 'goal_for' && event.key !== 'goal_against') return event;
       if (event.key === 'goal_for') caudalGoals += 1;
       if (event.key === 'goal_against') rivalGoals += 1;
-      const home = selectedMatch?.isHome ? caudalGoals : rivalGoals;
-      const away = selectedMatch?.isHome ? rivalGoals : caudalGoals;
+      const home = match?.isHome ? caudalGoals : rivalGoals;
+      const away = match?.isHome ? rivalGoals : caudalGoals;
       return { ...event, scoreAfter: { home, away, label: `${home}-${away}` } };
     });
   };
 
-  const getStatsMatchEvents = () => {
-    const goalEvents = getStatsGoalEvents().map((event) => {
+  const getStatsMatchEvents = (match = selectedMatch) => {
+    if (!match) return [];
+    const duration = getMatchDurationMinutes(match);
+    const rivalTeam = teams.find(team => team.id === match.equipoRivalId) || findTeamByDisplayName(teams, match.opponent || "");
+    const rivalPlayers = dedupeRivalPlayers(rivalTeam?.squad || []);
+    const goalEvents = getStatsGoalEvents(match).map((event) => {
       const isGoalFor = event.type === 'Gol a favor';
       const ownGoalLabel = getGoalOwnGoalLabel(event).toUpperCase();
       const meta = getMatchEventMeta(isGoalFor ? 'goal_for' : 'goal_against');
       const contextLine = formatGoalContextLine(event);
+      const rivalGoal = isGoalFor ? null : buildRivalGoalTimelinePresentation(event, { teamName: match.opponent || "Rival", rivalPlayers, formatPlayerName: displayPlayerName });
       return {
         id: `goal-${event.id}`,
         source: 'goal',
         rawId: event.id,
+        videoUrl: getMatchCalendarGoalVideoUrl(event, detectMatchVideoProvider),
         key: isGoalFor ? 'goal_for' : 'goal_against',
         minute: parseMatchEventMinute(event.minute).sortMinute,
         minuteLabel: parseMatchEventMinute(event.minute).label,
-        sortMinute: parseIncidentMinute(event.minute, getMatchDurationMinutes(selectedMatch)) ? parseIncidentMinute(event.minute, getMatchDurationMinutes(selectedMatch)).order / 100 : parseMatchEventMinute(event.minute).sortMinute,
+        sortMinute: parseIncidentMinute(event.minute, duration) ? parseIncidentMinute(event.minute, duration).order / 100 : parseMatchEventMinute(event.minute).sortMinute,
         half: event.half || '',
-        halfOrder: parseIncidentMinute(event.minute, getMatchDurationMinutes(selectedMatch))?.period || getEventHalfOrder(event.half),
+        halfOrder: parseIncidentMinute(event.minute, duration)?.period || getEventHalfOrder(event.half),
         second: Number(event.second || 0),
         createdAt: event.createdAt || '',
         type: event.type,
@@ -15660,10 +15714,10 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
         tone: meta.tone,
         icon: meta.icon,
         badgeIcon: meta.badgeIcon,
-        title: ownGoalLabel || (isGoalFor ? getGoalScorerDisplayName(event, 'Gol a favor') : selectedMatch?.opponent || 'Gol rival'),
-        playerName: ownGoalLabel || (isGoalFor ? getGoalScorerDisplayName(event, 'Sin goleador') : selectedMatch?.opponent || 'Rival'),
+        title: ownGoalLabel || (isGoalFor ? getGoalScorerDisplayName(event, 'Gol a favor') : rivalGoal.label),
+        playerName: ownGoalLabel || (isGoalFor ? getGoalScorerDisplayName(event, 'Sin goleador') : rivalGoal.label),
         playerId: isGoalFor && !ownGoalLabel ? event.scorerId : null,
-        secondaryPlayerName: isGoalFor && !ownGoalLabel ? getReferencedPlayerDisplayName(event.assistantId, event.assistant, '') : '',
+        secondaryPlayerName: isGoalFor && !ownGoalLabel ? getReferencedPlayerDisplayName(event.assistantId, event.assistant, '') : rivalGoal?.assist || '',
         secondaryPlayerId: isGoalFor && !ownGoalLabel ? event.assistantId : null,
         subtitle: isGoalFor && !ownGoalLabel && event.assistant ? `Asistencia: ${getReferencedPlayerDisplayName(event.assistantId, event.assistant)}` : '',
         detail: contextLine,
@@ -15677,8 +15731,18 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
         ].filter(Boolean),
       };
     });
-    const substitutions = getStatsSubstitutionEvents().map((event) => {
+    const substitutionEvents = getStatsSubstitutionEvents(match);
+    const substitutions = substitutionEvents.map((event, index) => {
       const meta = getMatchEventMeta('substitution');
+      const outgoingName = getReferencedPlayerDisplayName(event.outPlayerId, event.outPlayer);
+      const incomingName = getReferencedPlayerDisplayName(event.inPlayerId, event.inPlayer);
+      const linkedDisposition = substitutionEvents[index + 1]?.minute !== event.minute && safeArray(match.tacticalSnapshots).find(snapshot =>
+        !snapshot.source_system_event_id && !snapshot.sourceSystemEventId
+        && Number(snapshot.minute) === Number(event.minute)
+        && /^(Sustituci\u00f3n autom\u00e1tica|Cambio editado)/i.test(snapshot.reason || ''));
+      const dispositionLabel = linkedDisposition
+        ? (linkedDisposition.is_complete ?? linkedDisposition.isComplete) ? 'Disposición registrada' : 'Disposición pendiente'
+        : '';
       return {
         id: `sub-${event.id}`,
         rawId: event.id,
@@ -15693,7 +15757,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
         key: 'substitution',
         minute: event.minute,
         half: Number(event.minute || 0) <= 45 ? '1ª parte' : '2ª parte',
-        halfOrder: parseIncidentMinute(event.minute, getMatchDurationMinutes(selectedMatch))?.period || 3,
+        halfOrder: Number(event.minute) === 0 ? 1 : parseIncidentMinute(event.minute, duration)?.period || 3,
         second: 0,
         createdAt: '',
         type: meta.label,
@@ -15703,19 +15767,27 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
         icon: meta.icon,
         badgeIcon: meta.badgeIcon,
         title: meta.label,
-        playerName: getStoredPlayerDisplayName(event.outPlayer),
-        secondaryPlayerName: getStoredPlayerDisplayName(event.inPlayer),
-        subtitle: `Sale ${getStoredPlayerDisplayName(event.outPlayer)}`,
-        detail: `Entra ${getStoredPlayerDisplayName(event.inPlayer)}`,
+        playerName: outgoingName,
+        secondaryPlayerName: incomingName,
+        subtitle: `Sale ${outgoingName}`,
+        detail: `Entra ${incomingName}`,
+        dispositionLabel,
         meta: `Cambio · ${event.minute}'`,
-        timelineLines: [`Sale ${getStoredPlayerDisplayName(event.outPlayer)}`, `Entra ${getStoredPlayerDisplayName(event.inPlayer)}`],
+        timelineLines: [`Sale ${outgoingName}`, `Entra ${incomingName}`, dispositionLabel].filter(Boolean),
       };
     });
-    const playerIncidents = getStatsCalledPlayers().flatMap((player) => {
-      const stats = getStatsPlayerData(player.name);
+    const incidentPlayers = new Map();
+    Object.entries(match.statsPlayerData || {}).forEach(([name, stats]) => {
+      const id = stats.jugadorId || getStatsPlayerId(name, match) || normalizePlayerIdentityName(name);
+      const previous = incidentPlayers.get(id);
+      if (!previous || (stats.incidentMinutes != null && previous.stats.incidentMinutes == null)) incidentPlayers.set(id, { id, name, stats });
+    });
+    const playerIncidents = [...incidentPlayers.values()].flatMap((player) => {
+      const stats = player.stats;
+      const name = getReferencedPlayerDisplayName(stats.jugadorId, player.name);
       return Object.entries(getMatchIncidents(stats)).map(([kind, value]) => {
         const type = MATCH_INCIDENT_TYPES[kind];
-        const parsed = parseIncidentMinute(value, getMatchDurationMinutes(selectedMatch));
+        const parsed = parseIncidentMinute(value, duration);
         const meta = getMatchEventMeta(type.key);
         return {
           id: 'incident-' + player.id + '-' + kind,
@@ -15725,19 +15797,24 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
           half: parsed ? parsed.period + '\u00aa parte' : '', halfOrder: parsed?.period ?? 5,
           second: 0, createdAt: '', type: type.label, category: meta.category,
           priority: kind === 'yellow1' ? 5 : kind === 'yellow2' ? 6 : 7,
-          tone: meta.tone, icon: meta.icon, badgeIcon: meta.badgeIcon, title: type.label,
-          playerId: player.id, playerName: displayPlayerName(player), subtitle: displayPlayerName(player),
-          detail: type.label, meta: parsed ? parsed.label + "'" : 'Sin minuto registrado', timelineLines: [type.label],
+          tone: kind === 'yellow2' ? 'border-yellow-300/35 bg-red-500/15' : meta.tone,
+          icon: kind === 'yellow2' ? '2ª' : meta.icon, badgeIcon: kind === 'yellow2' ? '2ª' : meta.badgeIcon, title: type.label,
+          playerId: player.id, playerName: name, subtitle: name,
+          detail: type.label, meta: parsed ? parsed.label + "'" : 'Sin minuto registrado', timelineLines: [name],
         };
       });
     });
-    const systemChanges = sortSystemEventsChronologically(selectedMatch?.systemEvents).map((event) => {
+    const systemChanges = sortSystemEventsChronologically(match?.systemEvents).map((event) => {
       const meta = getMatchEventMeta('system_change', event);
       const minuteData = parseMatchEventMinute(event.minute);
-      const incidenceMinute = parseIncidentMinute(event.minute, getMatchDurationMinutes(selectedMatch));
+      const incidenceMinute = parseIncidentMinute(event.minute, duration);
+      const linkedDisposition = safeArray(match.tacticalSnapshots).find(snapshot => (snapshot.source_system_event_id || snapshot.sourceSystemEventId) === event.id);
+      const dispositionLabel = linkedDisposition
+        ? (linkedDisposition.is_complete ?? linkedDisposition.isComplete) ? 'Disposición registrada' : 'Disposición pendiente'
+        : '';
       const fromSystem = getSystemBeforeEvent({
-        initialSystem: getInitialMatchSystem(selectedMatch),
-        systemEvents: selectedMatch?.systemEvents,
+        initialSystem: getInitialMatchSystem(match),
+        systemEvents: match?.systemEvents,
         eventId: event.id,
         minute: event.minute,
         period: event.period,
@@ -15766,16 +15843,33 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
         fromSystem,
         toSystem: event.toSystem,
         note: event.note || '',
+        dispositionLabel,
         subtitle: `${fromSystem || 'Sistema inicial'} -> ${event.toSystem}`,
         detail: event.note || '',
         meta: event.period || '',
         timelineLines: [
           `${fromSystem || 'Sistema inicial'} -> ${event.toSystem}`,
           event.note || '',
+          dispositionLabel,
         ].filter(Boolean),
       };
     });
-    return attachScoreAfterGoalEvents(sortMatchEventsChronologically([...goalEvents, ...playerIncidents, ...substitutions, ...systemChanges]));
+    const dispositions = safeArray(match.tacticalSnapshots).flatMap(snapshot => {
+      const linked = snapshot.source_system_event_id || snapshot.sourceSystemEventId;
+      if (linked && systemChanges.some(event => event.rawId === linked)) return [];
+      const reason = snapshot.reason || '';
+      const minuteData = parseMatchEventMinute(snapshot.minute);
+      if (/^(Sustituci\u00f3n autom\u00e1tica|Cambio editado)/i.test(reason) && substitutions.some(event => event.minute === minuteData.sortMinute)) return [];
+      const parsed = parseIncidentMinute(snapshot.minute, duration);
+      const meta = getMatchEventMeta('disposition');
+      return [{ id: 'disposition-' + snapshot.id, source: 'disposition', key: 'disposition', rawId: snapshot.id,
+        minute: minuteData.sortMinute, sortMinute: parsed ? parsed.order / 100 : minuteData.sortMinute,
+        minuteLabel: minuteData.label, halfOrder: parsed?.period ?? (minuteData.hasMinute ? 1 : 5),
+        category: meta.category, priority: 3, tone: meta.tone, icon: meta.icon, badgeIcon: meta.badgeIcon,
+        title: meta.label, type: meta.label, subtitle: snapshot.system || '', detail: reason,
+        timelineLines: [snapshot.system, reason].filter(Boolean) }];
+    });
+    return attachScoreAfterGoalEvents(sortMatchEventsChronologically([...goalEvents, ...playerIncidents, ...substitutions, ...systemChanges, ...dispositions]), match);
   };
 
   const getEventsByPlayerName = (playerName) => {
@@ -16287,16 +16381,16 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
     return Number(getStatsPlayerData(playerName).minutes || 0);
   };
 
-  const getStatsSubstitutionEvents = () => {
-    const sequence = getStatsSubstitutionSequence();
+  const getStatsSubstitutionEvents = (match = selectedMatch) => {
+    const sequence = getStatsSubstitutionSequence(match);
     return sequence.events.map((event) => ({
       ...event,
       outPlayerId: event.outgoingPlayer.playerId,
       outPlayer: event.outgoingPlayer.playerName,
       inPlayerId: event.incomingPlayer.playerId,
       inPlayer: event.incomingPlayer.playerName,
-      outStats: selectedMatch?.statsPlayerData?.[event.outgoingPlayer.playerName] || {},
-      inStats: selectedMatch?.statsPlayerData?.[event.incomingPlayer.playerName] || {},
+      outStats: match?.statsPlayerData?.[event.outgoingPlayer.playerName] || {},
+      inStats: match?.statsPlayerData?.[event.incomingPlayer.playerName] || {},
     }));
   };
 
@@ -16751,7 +16845,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
 
   const getStatsTimelineTone = (event) => {
     if (event.category === 'Goles') return event.type === 'Gol a favor' ? 'border-emerald-300/20 bg-emerald-300/[0.08]' : 'border-red-300/20 bg-red-400/[0.08]';
-    if (event.category === 'Tarjetas') return event.key === 'red_card' ? 'border-red-300/25 bg-red-500/[0.10]' : 'border-yellow-300/20 bg-yellow-300/[0.08]';
+    if (event.category === 'Tarjetas') return event.tone;
     if (event.category === 'Cambios') return 'border-sky-300/20 bg-sky-300/[0.08]';
     if (event.category === 'Sistemas') return 'border-violet-300/25 bg-violet-300/[0.10]';
     if (event.category === 'Lesiones') return 'border-rose-300/25 bg-rose-300/[0.10]';
@@ -34274,7 +34368,6 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
                     const timelineExpanded = Boolean(expandedMatchTimelines[match.id]);
                     const caudalIsHome = match.isHome;
                     const score = getMatchScoreValues(match);
-                    const statsEvents = score.statsEvents;
                     const played = isMatchPlayedForUi(match);
                     const statusPresentation = getMatchStatusPresentation(match);
                     const scoreDisplay = getMatchScoreDisplay(match);
@@ -34298,105 +34391,18 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
                       if (diffDays === 0) return 'MD';
                       return `MD+${Math.abs(diffDays)}`;
                     };
-                    const matchRivalTeam = teams.find((team) => team.id === match.equipoRivalId)
-                      || findTeamByDisplayName(teams, match.opponent || '');
-                    const matchRivalPlayers = dedupeRivalPlayers(matchRivalTeam?.squad || []);
-                    const matchEventRows = sortMatchEventsChronologically([
-                      ...statsEvents.map((event) => {
-                        const isGoalFor = event.type === 'Gol a favor';
-                        const meta = getMatchEventMeta(isGoalFor ? 'goal_for' : 'goal_against', event);
-                        const minuteData = parseMatchEventMinute(event.minute);
-                        const rivalGoalPresentation = isGoalFor ? null : buildRivalGoalTimelinePresentation(event, {
-                          teamName: match.opponent || 'Rival',
-                          rivalPlayers: matchRivalPlayers,
-                          formatPlayerName: displayPlayerName,
-                        });
-                        return {
-                          id: event.id || `goal-${event.minute || 'no-minute'}-${event.scorer || event.type}`,
-                          key: isGoalFor ? 'goal_for' : 'goal_against',
-                          sortMinute: minuteData.sortMinute,
-                          minuteLabel: minuteData.label,
-                          hasMinute: minuteData.hasMinute,
-                          halfOrder: getEventHalfOrder(event.half),
-                          second: Number(event.second || 0),
-                          createdAt: event.createdAt || event.created_at || '',
-                          priority: 1,
-                          icon: meta.badgeIcon,
-                          side: isGoalFor ? 'caudal' : 'rival',
-                          label: isGoalFor
-                            ? (isGoalOwnGoal(event) ? getGoalOwnGoalLabel(event).toUpperCase() : getGoalScorerDisplayName(event, 'Jugador propio'))
-                            : rivalGoalPresentation.label,
-                          typeLabel: meta.label,
-                          assist: isGoalFor && !isGoalOwnGoal(event)
-                            ? getReferencedPlayerDisplayName(event.assistantId, event.assistant, '')
-                            : rivalGoalPresentation?.assist || '',
-                          videoUrl: getMatchCalendarGoalVideoUrl(event, detectMatchVideoProvider),
-                        };
-                      }),
-                      ...Object.entries(match.statsPlayerData || {}).flatMap(([name, stats]) => [
-                        stats.red ? { key: 'red_card', name, detail: '', priority: 3 } : null,
-                        stats.injured ? { key: 'injury', name, detail: 'Incidencia registrada', priority: 5 } : null,
-                        stats.yellow ? {
-                          key: 'yellow_card',
-                          name,
-                          detail: Number(stats.yellowCount || 1) > 1 ? `x${Number(stats.yellowCount || 1)}` : '',
-                          priority: 4,
-                        } : null,
-                      ].filter(Boolean).map((event) => {
-                        const meta = getMatchEventMeta(event.key, event);
-                        const minuteData = parseMatchEventMinute('');
-                        return {
-                          id: `${event.key}-${event.name}`,
-                          key: event.key,
-                          sortMinute: minuteData.sortMinute,
-                          minuteLabel: minuteData.label,
-                          hasMinute: false,
-                          halfOrder: 3,
-                          second: 0,
-                          createdAt: '',
-                          priority: event.priority,
-                          icon: meta.badgeIcon,
-                          side: 'staff',
-                          label: event.name,
-                          typeLabel: meta.label,
-                          detail: event.detail,
-                        };
-                      })),
-                      ...sortSystemEventsChronologically(match.systemEvents).map((event) => {
-                        const meta = getMatchEventMeta('system_change', event);
-                        const minuteData = parseMatchEventMinute(event.minute);
-                        const fromSystem = getSystemBeforeEvent({
-                          initialSystem: getInitialMatchSystem(match),
-                          systemEvents: match.systemEvents,
-                          eventId: event.id,
-                          minute: event.minute,
-                          period: event.period,
-                        });
-                        return {
-                          id: `system-${event.id}`,
-                          key: 'system_change',
-                          sortMinute: minuteData.sortMinute,
-                          minuteLabel: minuteData.label,
-                          hasMinute: minuteData.hasMinute,
-                          halfOrder: getEventHalfOrder(event.period),
-                          second: Number(event.second || 0),
-                          createdAt: event.createdAt || '',
-                          priority: 2,
-                          icon: meta.badgeIcon,
-                          side: 'staff',
-                          label: `${fromSystem || 'Sistema'} -> ${event.toSystem}`,
-                          typeLabel: meta.label,
-                          detail: '',
-                        };
-                      }),
-                    ]);
-                    const prioritizedMatchEventRows = matchEventRows
-                      .slice()
-                      .sort((a, b) => getMatchCalendarEventPriority(a) - getMatchCalendarEventPriority(b)
-                        || (a.sortMinute ?? 999) - (b.sortMinute ?? 999));
-                    const visibleMatchEventRows = timelineExpanded
-                      ? matchEventRows
-                      : sortMatchEventsChronologically(prioritizedMatchEventRows.slice(0, 5));
+                    const matchEventRows = getStatsMatchEvents(match).map(event => ({
+                      ...event,
+                      hasMinute: (event.sortMinute ?? event.minute) !== 999,
+                      minuteLabel: event.minuteLabel || (event.minute + "'"),
+                      side: event.key === 'goal_for' ? 'caudal' : event.key === 'goal_against' ? 'rival' : 'staff',
+                      label: event.key === 'substitution' ? 'Sale ' + event.playerName
+                        : event.source === 'goal' || event.source === 'stats' ? event.playerName : event.subtitle || event.title,
+                      typeLabel: event.source === 'goal' ? getMatchEventMeta(event.key).label : event.type,
+                      assist: event.source === 'goal' ? event.secondaryPlayerName : '',
+                      detail: event.dispositionLabel || '',
+                    }));
+                    const visibleMatchEventRows = timelineExpanded ? matchEventRows : matchEventRows.slice(0, 5);
                     const hiddenMatchEventCountDesktop = Math.max(0, matchEventRows.length - 5);
                     const hiddenMatchEventCountMobile = Math.max(0, matchEventRows.length - 3);
                     const cardToneClass = 'border-white/10 bg-[#091428]/[0.86] hover:border-white/20';
@@ -34463,18 +34469,19 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
                             <p className="mt-2 line-clamp-1 text-sm font-bold text-white" title={caudalIsHome ? match.opponent : OWN_CLUB_IDENTITY.shortName}>{caudalIsHome ? match.opponent : OWN_CLUB_IDENTITY.shortName}</p>
                           </div>
                         </div>
-                        {played ? (
+                        {played || matchEventRows.length ? (
                           <div className="relative px-4 pb-3">
+                            {match.calendarTimelineLoadError && <p className="mb-1 text-[10px] text-amber-200">Cronología parcialmente disponible</p>}
                             {visibleMatchEventRows.length ? (
                               <div className="rounded-2xl border border-white/10 bg-slate-950/[0.18] p-2">
                                 <div className={`grid gap-1 ${timelineExpanded ? 'max-h-72 overflow-y-auto overscroll-contain pr-1' : ''}`}>
                                   {visibleMatchEventRows.map((event, index) => (
                                     <div key={`${event.id || event.label}-${event.icon}-${index}`} className={`grid grid-cols-[54px_28px_minmax(0,1fr)] items-start gap-1.5 border-b border-white/[0.055] px-1.5 py-1.5 text-xs last:border-b-0 sm:grid-cols-[68px_30px_minmax(0,1fr)] sm:gap-2 ${!timelineExpanded && index >= 3 ? 'hidden sm:grid' : ''}`}>
-                                      <span className="font-black tabular-nums text-slate-500">{event.hasMinute ? event.minuteLabel : 'Sin minuto'}</span>
-                                      <span className="flex h-6 w-6 items-center justify-center rounded-lg border border-white/10 bg-white/[0.055] text-[10px] font-black leading-none text-white">{event.icon}</span>
+                                      <span className="font-black tabular-nums text-slate-500">{event.hasMinute ? event.minuteLabel : 'Sin minuto registrado'}</span>
+                                      <span className={`flex h-6 w-6 items-center justify-center rounded-lg border text-[9px] font-black leading-none text-white ${event.tone}`}>{event.badgeIcon || event.icon}</span>
                                       <span className={`min-w-0 font-semibold ${event.side === 'caudal' ? 'text-emerald-100' : event.side === 'rival' ? 'text-red-100' : 'text-slate-200'}`}>
                                         <span className="flex min-w-0 items-center gap-1.5">
-                                          <span className="min-w-0 truncate" title={`${event.typeLabel ? `${event.typeLabel}: ` : ''}${event.label}${event.detail ? ` ${event.detail}` : ''}`}>{event.typeLabel ? `${event.typeLabel}: ` : ''}{event.label}{event.detail ? ` ${event.detail}` : ''}</span>
+                                          <span className={event.key === 'substitution' ? 'min-w-0 break-words' : 'min-w-0 truncate'} title={`${event.typeLabel ? `${event.typeLabel}: ` : ''}${event.label}${event.detail ? ` ${event.detail}` : ''}`}>{event.typeLabel ? `${event.typeLabel}: ` : ''}{event.label}{event.detail ? ` ${event.detail}` : ''}</span>
                                           {event.videoUrl ? (
                                             <a
                                               href={event.videoUrl}
@@ -34488,6 +34495,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
                                             </a>
                                           ) : null}
                                         </span>
+                                        {event.key === 'substitution' ? <span className="mt-0.5 block break-words text-[11px] font-bold text-sky-200">Entra {event.secondaryPlayerName}</span> : null}
                                         {event.assist ? <span className="mt-0.5 block truncate text-[11px] font-bold text-caudal-electric" title={`Asistencia: ${event.assist}`}>Asistencia: {event.assist}</span> : null}
                                       </span>
                                     </div>

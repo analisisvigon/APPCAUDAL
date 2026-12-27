@@ -58,10 +58,11 @@ const part = (start, end) => app.slice(app.indexOf(start), app.indexOf(end, app.
 const timeline = new Function(
   'MATCH_INCIDENT_TYPES', 'getMatchIncidents', 'parseIncidentMinute',
   `
-  const selectedMatch={id:'match',isHome:true,systemEvents:[{id:'sys',minute:'45+3',period:'1ª parte',toSystem:'4-3-3'}]};
-  const roster=[{id:'p0',name:'A'},{id:'p1',name:'B'}];
-  const getStatsCalledPlayers=()=>roster;
-  const getStatsPlayerData=name=>name==='A'?{yellowCount:2,red:true,incidentMinutes:{yellow1:'45+2',yellow2:'65',injury:'90+4'}}:{red:true};
+  const selectedMatch={id:'match',isHome:true,systemEvents:[{id:'sys',minute:'45+3',period:'1ª parte',toSystem:'4-3-3'}],statsPlayerData:{
+    A:{jugadorId:'p0',yellowCount:2,red:true,incidentMinutes:{yellow1:'45+2',yellow2:'65',injury:'90+4'}}, B:{jugadorId:'p1',red:true}
+  }};
+  const teams=[],findTeamByDisplayName=()=>null,dedupeRivalPlayers=()=>[],safeArray=value=>Array.isArray(value)?value:[],normalizePlayerIdentityName=value=>value;
+  const getMatchCalendarGoalVideoUrl=()=>'',detectMatchVideoProvider=()=>null;
   const getMatchDurationMinutes=()=>90;
   const displayPlayerName=p=>p.name;
   const getStoredPlayerDisplayName=name=>name;
@@ -72,7 +73,7 @@ const timeline = new Function(
   const getInitialMatchSystem=()=> '4-4-2';
   const getGoalOwnGoalLabel=()=> '';
   const getGoalScorerDisplayName=()=> 'C';
-  const getReferencedPlayerDisplayName=()=> '';
+  const getReferencedPlayerDisplayName=(_,name)=>name;
   const formatGoalContextLine=()=> '';
   const getMatchEventMeta=key=>({label:key,category:key,tone:'',icon:'',badgeIcon:''});
   ${part('const parseMatchEventMinute =', 'const normalizeSupabaseSystemEvent =')}
