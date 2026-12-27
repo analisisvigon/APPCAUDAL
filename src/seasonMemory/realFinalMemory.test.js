@@ -63,8 +63,7 @@ const individual = { players, stats, slots, goals: [...goals, { ...goals[0] }],
   quickEvents: Array.from({ length: 121 }, (_, i) => ({ id: id(3400 + i),
     partido_id: matches[0].id, jugador_id: players[0].id,
     equipo: 'caudal', tipo_evento: 'recuperacion', minuto: i + 1, reviewed: true })),
-  postEvents: [{ id: id(3600), partido_id: matches[0].id, jugador_id: players[0].id,
-    type: 'Recuperación', video_seconds: 120 }] };
+  postEvents: [{ id: id(3600), partido_id: matches[0].id, type: 'Recuperación', video_seconds: 120 }] };
 const wellness = players.slice(0, 6).map((player, i) => ({ id: id(3700 + i),
   jugador_id: player.id, entry_date: '2026-09-10', health_ratio: 7 + i / 10 }));
 const rpe = players.slice(0, 6).map((player, i) => ({ id: id(3800 + i),

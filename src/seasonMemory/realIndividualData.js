@@ -85,7 +85,7 @@ export async function loadRealIndividualSnapshot(client, context, matches, optio
       'id,partido_id,jugador_id,equipo,tipo_evento,minuto,reviewed', 'partido_id', matchIds,
       'incidencias revisadas'),
     readScoped(client, 'partido_eventos_post',
-      'id,partido_id,minute,type,description,jugador_id,video_seconds', 'partido_id', matchIds,
+      'id,partido_id,minute,type,description,video_seconds', 'partido_id', matchIds,
       'marcadores del vídeo POST'),
     readScoped(client, 'partido_eventos_sistema',
       '*', 'partido_id', matchIds,

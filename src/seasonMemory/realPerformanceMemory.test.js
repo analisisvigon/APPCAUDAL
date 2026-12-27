@@ -102,8 +102,7 @@ const individual = { players, stats: players.map((player, i) => ({ id: id(1100 +
   quickEvents: Array.from({ length: 121 }, (_, i) => ({ id: id(1300 + i),
     partido_id: id(10), jugador_id: players[0].id, equipo: 'caudal',
     tipo_evento: 'recuperacion', minuto: i + 1, reviewed: true })),
-  postEvents: [{ id: id(1500), partido_id: id(10), jugador_id: players[0].id,
-    type: 'Recuperación', video_seconds: 135 }] };
+  postEvents: [{ id: id(1500), partido_id: id(10), type: 'Recuperación', video_seconds: 135 }] };
 const makeModel = (selection = 'all', data = individual) => buildRealSeasonMemory({
   context, matches, catalog, individual: data, performance, competitionId: selection,
   now: new Date('2026-11-01T12:00:00Z') });
