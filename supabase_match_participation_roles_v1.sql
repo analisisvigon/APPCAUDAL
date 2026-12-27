@@ -72,7 +72,7 @@ begin
        or has_function_privilege('anon',p.oid,'EXECUTE') or not has_function_privilege('authenticated',p.oid,'EXECUTE') then
       raise exception 'Unexpected owner/language/ACL: %',signature;
     end if;
-    original:=pg_get_functiondef(p.oid); source:=p.prosrc;
+    original:=pg_get_functiondef(p.oid); source:=replace(p.prosrc, chr(13)||chr(10), chr(10));
     if signature like '%save_match%' then
       if p.prosecdef or strpos(source,anchor)=0 or strpos(source,'delete from public.partido_convocados existing')=0
          or strpos(source,'where item.role in (''Titular'', ''Suplente'')')=0 then raise exception 'Unexpected squad RPC contract'; end if;
@@ -128,3 +128,4 @@ begin
   end loop;
 end $patch$;
 commit;
+
