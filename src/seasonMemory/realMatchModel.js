@@ -1,6 +1,8 @@
 import { getFormationSlotsForSavedLineup, hasFormationSlotsForSavedLineup } from '../utils/formationSlotCoordinates.js';
 import { SEASON_MEMORY_METRICS } from './realModelMetrics.js';
 import { persistentVideoUrl, videoAtSeconds } from './realMatchLinks.js';
+import { getMatchIncidents, parseIncidentMinute } from '../utils/matchIncidents.js';
+import { getStatsMatchDurationMinutes } from '../utils/statsWorkingMinutes.js';
 
 const clean = (value) => String(value ?? '').trim();
 const uuid = (value) => /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(clean(value));
@@ -22,34 +24,42 @@ export function buildRealMatchCards({ context, matches = [], individual, source 
     && row.stage?.id === row.membership_id && row.stage.team_id === context.teamId
     && row.stage.player_id === row.global_player_id)
     .map((row) => [row.id, { id: row.id, name: clean(row.name) || 'Jugador sin nombre',
-      number: row.number }]));
+      number: row.number, photoUrl: clean(row.photo_url), shirtName: clean(row.shirt_name),
+      position: clean(row.position), globalPlayerId: row.global_player_id }]));
   return matches.map((match) => {
     const raw = match.raw || {};
     const valid = (id) => players.get(id) || null;
+    const played = Boolean(match.result);
+    const duration = getStatsMatchDurationMinutes(raw);
+    const parsedMinute = (value) => parseIncidentMinute(value, duration);
+    const minuteValue = (value) => parsedMinute(value)?.order ?? null;
+    const minuteText = (value) => parsedMinute(value)?.label ?? null;
     const slots = forMatch(source.slots, match.id).filter((row) => row.scope === 'stats');
-    const lineup = slots.filter((row) => Number.isInteger(row.slot) && row.slot >= 0 && row.slot < 11
+    const lineup = (played ? slots : []).filter((row) => Number.isInteger(row.slot) && row.slot >= 0 && row.slot < 11
       && valid(row.jugador_id)).map((row) => ({ slot: row.slot, player: valid(row.jugador_id) }))
       .sort((a, b) => a.slot - b.slot);
     const distinct = new Set(lineup.map((row) => row.slot)).size === lineup.length
       && new Set(lineup.map((row) => row.player.id)).size === lineup.length;
     const formation = clean(raw.stats_system);
-    // stats_system tiene DEFAULT 4-4-2 en la base. Sin una marca de edición
-    // explícita, ese valor aislado no acredita el sistema elegido ese día.
-    const positioned = distinct && lineup.length === 11 && formation !== '4-4-2'
+    // El sistema de la ficha solo se atribuye a un encuentro disputado y con
+    // XI inicial íntegro. El 4-4-2 persistido es un sistema válido del partido.
+    const positioned = played && distinct && lineup.length === 11
       && hasFormationSlotsForSavedLineup(formation);
     const formationSlots = positioned ? getFormationSlotsForSavedLineup(formation) : [];
     const substitutions = forMatch(source.substitutions, match.id).flatMap((row) => {
       const outgoing = valid(row.outgoing_jugador_id), incoming = valid(row.incoming_jugador_id);
-      return outgoing && incoming ? [{ id: row.id, minute: minute(row.minute),
+      return outgoing && incoming ? [{ id: row.id, minute: minuteValue(row.minute),
+        minuteText: minuteText(row.minute),
         outgoing: outgoing.name, incoming: incoming.name }] : [];
     });
     const goals = forMatch(source.goals, match.id).filter((row) =>
       ['Gol a favor', 'Gol en contra'].includes(row.type)).map((row) => {
       const scorer = valid(row.scorer_id), assistant = valid(row.assistant_id);
-      return { id: row.id, minute: minute(row.minute),
-        minuteText: minute(row.minute) === null ? null : clean(row.minute),
+      return { id: row.id, minute: minuteValue(row.minute),
+        minuteText: minuteText(row.minute),
         team: row.type === 'Gol a favor' ? 'own' : 'rival',
-        scorer: scorer?.name || null, assistant: assistant?.name || null,
+        scorer: scorer?.name || null, scorerId: scorer?.id || null,
+        assistant: assistant?.name || null, assistantId: assistant?.id || null,
         ownGoal: row.is_own_goal === true,
         video: persistentVideoUrl(row.video_url) };
     });
@@ -57,7 +67,7 @@ export function buildRealMatchCards({ context, matches = [], individual, source 
       && ['caudal', 'rival'].includes(row.equipo)
       && row.tipo_evento !== 'gol' && row.tipo_evento !== 'corner'
       && row.tipo_evento !== 'corner_rival').map((row) => ({ id: row.id,
-      minute: Number(row.minuto) > 0 ? minute(row.minuto) : null,
+      minute: Number(row.minuto) > 0 ? minuteValue(row.minuto) : null,
       team: row.equipo === 'rival' ? 'rival' : 'own',
       type: clean(row.tipo_evento).replaceAll('_', ' '), player: valid(row.jugador_id)?.name || null }));
     const quickTotals = [...quick.reduce((counts, row) => {
@@ -72,18 +82,63 @@ export function buildRealMatchCards({ context, matches = [], individual, source 
       return detail ? [{ player: row.name, number: row.number, ...detail }] : [];
     }).sort((a, b) => (b.knownGoals + b.knownAssists) - (a.knownGoals + a.knownAssists)
       || (b.minutes ?? -1) - (a.minutes ?? -1) || a.player.localeCompare(b.player, 'es'));
-    const cards = stats.flatMap((row, index) => [
-      ...(row.yellow > 0 ? [{ id: `${match.id}-yellow-${index}`, kind: 'card',
-        minute: null, card: 'yellow', count: row.yellow, player: row.player }] : []),
-      ...(row.red > 0 ? [{ id: `${match.id}-red-${index}`, kind: 'card',
-        minute: null, card: 'red', count: row.red, player: row.player }] : []),
-    ]);
+    const incidents = forMatch(source.stats, match.id).flatMap((row) => {
+      const player = valid(row.jugador_id);
+      if (!player) return [];
+      const saved = getMatchIncidents(row);
+      return Object.entries(saved).flatMap(([incident, value]) => {
+        const info = parseIncidentMinute(value, duration);
+        const kinds = { yellow1: ['card', 'Primera amarilla', 'yellow'],
+          yellow2: ['dismissal', 'Segunda amarilla · expulsión', 'red'],
+          red: ['dismissal', 'Roja directa', 'red'],
+          injury: ['injury', 'Lesión', 'amber'] };
+        const [kind, label, tone] = kinds[incident] || [];
+        return kind ? [{ id: `${row.id}-${incident}`, kind, incident, label,
+          card: incident.startsWith('yellow') ? 'yellow' : incident === 'red' ? 'red' : null,
+          tone, minute: info?.order ?? null, minuteText: info?.label ?? null,
+          player: player.name, playerId: player.id, team: 'own' }] : [];
+      });
+    });
+    const systemChanges = forMatch(source.systemEvents, match.id).map((row) => ({
+      id: row.id, kind: clean(row.from_system) && clean(row.from_system) === clean(row.to_system)
+        ? 'disposition' : 'system',
+      minute: minuteValue(row.minute), minuteText: minuteText(row.minute),
+      label: clean(row.from_system) && clean(row.from_system) === clean(row.to_system)
+        ? `Disposición táctica · ${clean(row.to_system)}`
+        : `Cambio de sistema${row.from_system ? ` · ${clean(row.from_system)} →` : ''} ${clean(row.to_system)}`,
+      detail: clean(row.note) }));
+    const dispositions = forMatch(source.tacticalSnapshots, match.id).map((row) => ({
+      id: `disposition-${row.id}`, kind: 'disposition',
+      minute: minuteValue(row.minute), minuteText: minuteText(row.minute),
+      label: `Disposición táctica${clean(row.system || row.formation) ? ` · ${clean(row.system || row.formation)}` : ''}` }));
+    const calls = [
+      ...(source.callups || []).filter((row) => row.partido_id === match.id),
+      ...forMatch(source.stats, match.id).filter((row) => row.role === 'Suplente')
+        .map((row) => ({ partido_id: match.id, jugador_id: row.jugador_id })),
+    ];
+    const starterIds = new Set(lineup.map((row) => row.player.id));
+    const bench = played ? [...new Map(calls.map((row) => {
+      const player = valid(row.jugador_id);
+      return player && !starterIds.has(player.id) ? [player.id, player] : null;
+    }).filter(Boolean)).values()] : [];
+    const playerEvents = new Map();
+    const attachPlayerEvent = (id, event) => { if (!id) return; playerEvents.set(id, [...(playerEvents.get(id) || []), event]); };
+    goals.forEach((event) => attachPlayerEvent(event.scorerId, { kind: 'goal', minuteText: event.minuteText }));
+    substitutions.forEach((event) => {
+      const out = forMatch(source.substitutions, match.id).find((row) => row.id === event.id);
+      attachPlayerEvent(out?.outgoing_jugador_id, { kind: 'out', minuteText: event.minuteText });
+      attachPlayerEvent(out?.incoming_jugador_id, { kind: 'in', minuteText: event.minuteText });
+    });
+    incidents.forEach((event) => attachPlayerEvent(event.playerId, { kind: event.kind, minuteText: event.minuteText }));
+    const finalLineup = lineup.map((row) => ({ ...row,
+      player: { ...row.player, events: playerEvents.get(row.player.id) || [] } }));
+    const finalBench = bench.map((player) => ({ ...player, events: playerEvents.get(player.id) || [] }));
     const timeline = [
       ...goals.map((row) => ({ ...row, kind: 'goal' })),
       ...substitutions.map((row) => ({ ...row, kind: 'substitution' })),
-      ...cards,
+      ...incidents, ...systemChanges, ...dispositions,
     ].sort((a, b) => (a.minute ?? Infinity) - (b.minute ?? Infinity)
-      || a.id.localeCompare(b.id));
+      || (a.minuteText || '').localeCompare(b.minuteText || '') || a.id.localeCompare(b.id));
     const metrics = SEASON_MEMORY_METRICS.flatMap(([key, label, unit, max]) => {
       const value = ownMetric(raw[key], max);
       return value === null ? [] : [{ label, value: `${value}${unit}` }];
@@ -99,7 +154,7 @@ export function buildRealMatchCards({ context, matches = [], individual, source 
     if (postVideo) {
       videos.push({ url: postVideo, label: 'Vídeo del partido (POST)', minute: null });
       for (const event of forMatch(source.postEvents, match.id)) {
-        const seconds = minute(event.video_seconds);
+        const seconds = Number.isFinite(Number(event.video_seconds)) ? Number(event.video_seconds) : null;
         if (seconds === null || !clean(event.type)) continue;
         videos.push({ url: videoAtSeconds(postVideo, seconds),
           label: `Acción POST: ${clean(event.type)} · ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
@@ -117,10 +172,11 @@ export function buildRealMatchCards({ context, matches = [], individual, source 
       selectedVideos.push({ url: persistentVideoUrl(row.reference_url), label: row.title, minute: row.event_minute || null, selectionId: row.id, sortOrder: row.sort_order });
     });
     selectedVideos.sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
-    return { id: match.id, match, context, lineup: distinct ? lineup : [],
+    return { id: match.id, match, context, lineup: distinct ? finalLineup : [],
+      bench: finalBench, captainPlayerId: clean(raw.captain_player_id) || null,
       lineupCoverage: distinct ? lineup.length : 0, formation: positioned ? formation : null,
-      positions: positioned ? lineup.map((row) => ({ ...row, ...formationSlots[row.slot] })) : [],
-      substitutions, goals, timeline, quickTotals, stats, metrics, notes, videos: selectedVideos,
+      positions: positioned ? finalLineup.map((row) => ({ ...row, ...formationSlots[row.slot] })) : [],
+      substitutions, goals, timeline: played ? timeline : [], quickTotals: played ? quickTotals : [], stats: played ? stats : [], metrics: played ? metrics : [], notes: played ? notes : [], videos: played ? selectedVideos : [],
       rejectedVideos: forMatch(source.goals, match.id).filter((row) => clean(row.video_url)
         && !persistentVideoUrl(row.video_url)).length
         + Number(Boolean(clean(raw.post_video_link) && !postVideo)),

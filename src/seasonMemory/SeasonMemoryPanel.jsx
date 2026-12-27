@@ -58,7 +58,7 @@ export default function SeasonMemoryPanel({ client, identity, sessionUserId, lea
   const model = useMemo(() => whole && context && snapshot ? (competitionId === 'all' ? whole : buildRealSeasonMemory({ context, ...snapshot, includeAllIndividualPlayers: true, competitionId, now: readAt || new Date() })) : null, [whole, context, snapshot, competitionId, readAt]);
   const canRetryExport = open && Boolean(context) && (state === 'ready' || state === 'generationError');
   const canExport = canRetryExport && model?.verified > 0 && model?.totals.played > 0;
-  async function exportPdf() { if (!canExport || !context) return; setState('generating'); setError(''); try { const membershipResponse = await client.rpc('current_membership'); const currentMembership = membershipResponse?.data; if (membershipResponse?.error || !Array.isArray(currentMembership) || currentMembership.length !== 1 || currentMembership[0].user_id !== sessionUserId || currentMembership[0].club_id !== context.clubId || currentMembership[0].is_active !== true || !['owner', 'admin', 'staff'].includes(currentMembership[0].role)) throw new Error('El acceso del cuerpo técnico ya no está acreditado.'); const freshContexts = await loadRealSeasonMemoryContexts(client, currentMembership[0]); const freshContext = freshContexts.find((item) => item.id === context.id); if (!freshContext || ['clubId', 'teamId', 'teamName', 'seasonId', 'seasonLabel', 'startsOn', 'endsOn', 'displayName'].some((key) => freshContext[key] !== context[key])) throw new Error('El equipo o la temporada cambió desde la lectura previa.'); const fresh = await loadRealSeasonMemorySnapshot(client, freshContext, { includeIndividual: true, includePerformance: true }); const next = buildRealSeasonMemory({ context: freshContext, ...fresh, includeAllIndividualPlayers: false, competitionId, now: new Date() }); if (!next.verified || !next.totals.played) throw new Error('No hay partidos disputados acreditados para el informe anterior.'); const crestDataUrl = await loadCrest(freshContext.crest); const rivalCrests = await loadRivalCrests(next.matchCards); const { createRealSeasonMemoryPdf } = await import('./realPdf.js'); const pdf = createRealSeasonMemoryPdf({ model: next, crestDataUrl, rivalCrests }); const blob = new Blob([pdf.output('arraybuffer')], { type: 'application/pdf' }); const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = seasonMemoryDownloadName(next); document.body.appendChild(link); link.click(); link.remove(); window.setTimeout(() => URL.revokeObjectURL(url), 60000); setSnapshot(fresh); setReadAt(next.generatedAt); setState('ready'); } catch (cause) { setError(cause?.message || 'No se pudo generar el PDF.'); setState('generationError'); } }
+  async function exportPdf() { if (!canExport || !context) return; setState('generating'); setError(''); try { const membershipResponse = await client.rpc('current_membership'); const currentMembership = membershipResponse?.data; if (membershipResponse?.error || !Array.isArray(currentMembership) || currentMembership.length !== 1 || currentMembership[0].user_id !== sessionUserId || currentMembership[0].club_id !== context.clubId || currentMembership[0].is_active !== true || !['owner', 'admin', 'staff'].includes(currentMembership[0].role)) throw new Error('El acceso del cuerpo técnico ya no está acreditado.'); const freshContexts = await loadRealSeasonMemoryContexts(client, currentMembership[0]); const freshContext = freshContexts.find((item) => item.id === context.id); if (!freshContext || ['clubId', 'teamId', 'teamName', 'seasonId', 'seasonLabel', 'startsOn', 'endsOn', 'displayName'].some((key) => freshContext[key] !== context[key])) throw new Error('El equipo o la temporada cambió desde la lectura previa.'); const fresh = await loadRealSeasonMemorySnapshot(client, freshContext, { includeIndividual: true, includePerformance: true }); const next = buildRealSeasonMemory({ context: freshContext, ...fresh, includeAllIndividualPlayers: false, competitionId, now: new Date() }); if (!next.verified || !next.totals.played) throw new Error('No hay partidos disputados acreditados para el informe anterior.'); const crestDataUrl = await loadCrest(freshContext.crest); const rivalCrests = await loadRivalCrests(next.matchCards); const playerImages = await resolveSeasonMemoryPlayerImages((fresh.individual?.players || []).map((player) => ({ globalPlayerId: player.global_player_id, photoUrl: player.photo_url }))); const { createRealSeasonMemoryPdf } = await import('./realPdf.js'); const pdf = createRealSeasonMemoryPdf({ model: next, crestDataUrl, rivalCrests, playerImages }); const blob = new Blob([pdf.output('arraybuffer')], { type: 'application/pdf' }); const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = seasonMemoryDownloadName(next); document.body.appendChild(link); link.click(); link.remove(); window.setTimeout(() => URL.revokeObjectURL(url), 60000); setSnapshot(fresh); setReadAt(next.generatedAt); setState('ready'); } catch (cause) { setError(cause?.message || 'No se pudo generar el PDF.'); setState('generationError'); } }
   async function exportFullPdf() {
     if (!canRetryExport || exportRunRef.current) return;
     const run = beginExport();
@@ -83,6 +83,7 @@ export default function SeasonMemoryPanel({ client, identity, sessionUserId, lea
       ]);
       const freshModel = buildRealSeasonMemory({ context: freshContext, ...freshSnapshot, includeAllIndividualPlayers: true, now: new Date() });
       const crestDataUrl = await loadCrest(freshContext.crest);
+      const rivalCrests = await loadRivalCrests(freshModel.matchCards);
       const playerImages = await resolveSeasonMemoryPlayerImages(freshRoster.historical);
       // Reuse the exact read-only session print payload. It is loaded one by
       // one to keep image/SVG memory bounded for complete seasons.
@@ -94,6 +95,7 @@ export default function SeasonMemoryPanel({ client, identity, sessionUserId, lea
         training: freshTraining,
         model: freshModel,
         crestDataUrl,
+        rivalCrests,
         playerImages,
         trainingCards: seasonMemoryTrainingCards(printedSessions),
       });
@@ -131,21 +133,23 @@ export default function SeasonMemoryPanel({ client, identity, sessionUserId, lea
       const membershipResponse = await client.rpc('current_membership'); const currentMembership = membershipResponse?.data;
       if (membershipResponse?.error || !Array.isArray(currentMembership) || currentMembership.length !== 1 || currentMembership[0].user_id !== sessionUserId || currentMembership[0].club_id !== context.clubId || currentMembership[0].is_active !== true || !['owner', 'admin', 'staff'].includes(currentMembership[0].role)) throw new Error('El acceso del cuerpo técnico ya no está acreditado.');
       const freshContexts = await loadRealSeasonMemoryContexts(client, currentMembership[0]); const freshContext = freshContexts.find((item) => item.id === context.id); if (!freshContext) throw new Error('El CTS seleccionado ya no está disponible.');
-      const needsRoster = selectedChapters.some((key) => ['roster', 'players', 'summary'].includes(key));
+      const needsRoster = selectedChapters.some((key) => ['roster', 'players', 'summary', 'competitions'].includes(key));
       const needsTraining = selectedChapters.some((key) => ['sessions', 'group', 'summary'].includes(key));
       const freshRoster = needsRoster ? await loadSeasonMemoryPlayers(client, freshContext) : { active: [], historical: [], trainingRows: [] };
       reportExportProgress({ phase: 'resources', label: 'Cargando recursos', current: 0, total: null });
+      const needsMatchCards = selectedChapters.includes('competitions');
       const [freshSnapshot, freshTraining] = await Promise.all([
-        loadRealSeasonMemorySnapshot(client, freshContext, { includeIndividual: selectedChapters.includes('players'),
+        loadRealSeasonMemorySnapshot(client, freshContext, { includeIndividual: selectedChapters.includes('players') || needsMatchCards,
           individualOptions: { seasonRange: true, allowedPlayerIds: freshRoster.historical.map((player) => player.globalPlayerId) } }),
         needsTraining ? loadRealTrainingSummary(client, freshContext, { includeObjectives: selectedChapters.includes('group') }) : Promise.resolve(null),
       ]);
       const freshModel = buildRealSeasonMemory({ context: freshContext, ...freshSnapshot, includeAllIndividualPlayers: selectedChapters.includes('players'), now: new Date() });
       const crestDataUrl = includeCover || selectedChapters.includes('roster') ? await loadCrest(freshContext.crest) : null;
-      const playerImages = needsRoster && selectedChapters.some((key) => ['roster', 'players'].includes(key)) ? await resolveSeasonMemoryPlayerImages(freshRoster.historical) : {};
+      const playerImages = needsRoster && selectedChapters.some((key) => ['roster', 'players', 'competitions'].includes(key)) ? await resolveSeasonMemoryPlayerImages(freshRoster.historical) : {};
+      const rivalCrests = selectedChapters.includes('competitions') ? await loadRivalCrests(freshModel.matchCards) : {};
       const printedSessions = selectedChapters.includes('sessions')
         ? await loadSeasonMemoryTrainingPrintData(client, freshTraining?.sessions || [], freshContext.id) : null;
-      const pdf = composeSeasonMemoryPdfSelected({ context: freshContext, rosterData: freshRoster, training: freshTraining, model: freshModel, crestDataUrl, playerImages, trainingCards: printedSessions ? seasonMemoryTrainingCards(printedSessions) : null, selectedChapters, includeCover, includeIndex });
+      const pdf = composeSeasonMemoryPdfSelected({ context: freshContext, rosterData: freshRoster, training: freshTraining, model: freshModel, crestDataUrl, rivalCrests, playerImages, trainingCards: printedSessions ? seasonMemoryTrainingCards(printedSessions) : null, selectedChapters, includeCover, includeIndex });
       reportExportProgress({ phase: 'composition', label: 'Componiendo documento', current: null, total: null });
       if (printedSessions) { await fillSeasonMemoryTrainingPages({ pdf, sessions: printedSessions, context: freshContext, pageMap: pdf.seasonMemoryTrainingPageMap, leagueLogoUrl, signal: run.controller.signal, beforeDownload: () => revalidateExport(run, freshContext), onProgress: reportExportProgress }); } else { await revalidateExport(run, freshContext); }
       addSeasonMemoryPageNumbers(pdf);

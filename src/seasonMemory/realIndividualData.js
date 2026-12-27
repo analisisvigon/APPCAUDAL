@@ -19,7 +19,7 @@ async function readByIds(client, table, columns, key, ids, label, filter) {
   for (let offset = 0; offset < ids.length; offset += 100) {
     const part = ids.slice(offset, offset + 100);
     result.push(...await readPages(() => {
-      let query = client.from(table).select(columns).in(key, part).order('id', { ascending: true });
+      let query = client.from(table).select(columns).in(key, part);
       if (filter) query = query.eq(filter.key, filter.value);
       return query;
     }, label));
@@ -43,11 +43,12 @@ export async function loadRealIndividualSnapshot(client, context, matches, optio
     ? scopedStages.filter((stage) => allowedPlayerIds.has(String(stage.player_id)))
     : scopedStages;
   const stageById = new Map(accreditedStages.map((stage) => [stage.id, stage]));
-  const [players, stats, slots, substitutions, goals, quickEvents, postEvents] = await Promise.all([
+  const [players, stats, slots, substitutions, goals, quickEvents, postEvents,
+    systemEvents, tacticalSnapshots, callups] = await Promise.all([
     readByIds(client, 'jugadores', 'id,name,number,position,global_player_id,membership_id,active_in_squad',
       'membership_id', [...stageById.keys()], 'fichas de jugadores'),
     readByIds(client, 'partido_estadisticas_jugador',
-      'id,partido_id,jugador_id,role,minutes,yellow,yellow_count,red', 'partido_id', matchIds,
+      'id,partido_id,jugador_id,role,minutes,yellow,yellow_count,red,injured,incident_minutes', 'partido_id', matchIds,
       'estadísticas individuales'),
     readByIds(client, 'partido_alineacion_slots',
       'id,partido_id,scope,slot,jugador_id', 'partido_id', matchIds,
@@ -64,8 +65,31 @@ export async function loadRealIndividualSnapshot(client, context, matches, optio
     readByIds(client, 'partido_eventos_post',
       'id,partido_id,minute,type,description,jugador_id,video_seconds', 'partido_id', matchIds,
       'marcadores del vídeo POST'),
+    readByIds(client, 'partido_eventos_sistema',
+      '*', 'partido_id', matchIds,
+      'cambios de sistema'),
+    readByIds(client, 'partido_snapshots_tacticos',
+      '*', 'partido_id', matchIds,
+      'disposiciones tácticas'),
+    readByIds(client, 'partido_convocados',
+      'partido_id,jugador_id,player_name', 'partido_id', matchIds, 'convocatorias'),
   ]);
+  const profiles = await readByIds(client, 'players_database', 'id,name,shirt_name,photo_url', 'id',
+    [...new Set(players.flatMap((row) => row.global_player_id ? [row.global_player_id] : []))],
+    'fotografías de jugadores').catch(() => []);
+  const snapshotIds = tacticalSnapshots.map((row) => row.id).filter(Boolean);
+  const tacticalSlots = snapshotIds.length
+    ? await readByIds(client, 'partido_snapshot_tactico_slots',
+      '*', 'snapshot_id', snapshotIds,
+      'jugadores de las disposiciones tácticas')
+    : [];
+  const profileById = new Map(profiles.map((row) => [row.id, row]));
   // La pertenencia al equipo se comprueba de nuevo en el modelo puro.
-  return { players: players.map((player) => ({ ...player, stage: stageById.get(player.membership_id) || null })),
-    stats, slots, substitutions, goals, quickEvents, postEvents };
+  return { players: players.map((player) => ({ ...player,
+    photo_url: profileById.get(player.global_player_id)?.photo_url || '',
+    shirt_name: profileById.get(player.global_player_id)?.shirt_name || '',
+    stage: stageById.get(player.membership_id) || null })),
+    stats, slots, substitutions, goals, quickEvents, postEvents, systemEvents,
+    tacticalSnapshots: tacticalSnapshots.map((snapshot) => ({ ...snapshot,
+      slots: tacticalSlots.filter((slot) => slot.snapshot_id === snapshot.id) })), callups };
 }

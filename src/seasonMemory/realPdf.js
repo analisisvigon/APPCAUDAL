@@ -366,7 +366,7 @@ function indexPage(pdf, sections, model, indexPages) {
   }
 }
 
-export function createRealSeasonMemoryPdf({ model, crestDataUrl, rivalCrests = {}, syntheticQa = false }) {
+export function createRealSeasonMemoryPdf({ model, crestDataUrl, rivalCrests = {}, playerImages = {}, syntheticQa = false }) {
   if (!model?.context?.id || !model?.matches?.length || !model?.competitions?.length) {
     throw new Error('No hay partidos acreditados para generar el informe.');
   }
@@ -389,7 +389,7 @@ export function createRealSeasonMemoryPdf({ model, crestDataUrl, rivalCrests = {
   model.competitions.forEach((comp) => {
     competitionPages(pdf, comp, sections);
     renderIndividualCompetition(pdf, comp, model.individual, sections, model);
-    renderRealMatchCards(pdf, comp, model.matchCards, sections, crestDataUrl, rivalCrests);
+    renderRealMatchCards(pdf, comp, model.matchCards, sections, crestDataUrl, rivalCrests, { playerImages });
   });
   finalPage(pdf, model, sections);
   if (sections.length > indexPages * 16) throw new Error('Índice sin espacio suficiente.');

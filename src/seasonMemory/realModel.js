@@ -132,6 +132,26 @@ function scoreForMatch(match) {
     away: hasHomePair ? away : (match.is_home ? rival : own) };
 }
 
+const FINAL_STATUSES = new Set(['finalizado', 'jugado', 'played', 'finished', 'cerrado', 'closed', 'revisado', 'reviewed']);
+const STOPPED_STATUSES = new Set(['aplazado', 'postponed', 'suspendido', 'suspended', 'cancelado', 'cancelled', 'canceled']);
+
+function hasRecordedParticipation(match, source = {}) {
+  const slots = (source.slots || []).filter((row) => row.partido_id === match.id
+    && row.scope === 'stats' && row.jugador_id && Number.isInteger(Number(row.slot))
+    && Number(row.slot) >= 0 && Number(row.slot) < 11);
+  const distinctStarters = new Set(slots.map((row) => row.jugador_id)).size >= 11;
+  const stats = (source.stats || []).filter((row) => row.partido_id === match.id);
+  const minutes = stats.reduce((sum, row) => sum + (Number.isFinite(Number(row.minutes)) ? Number(row.minutes) : 0), 0);
+  const substitutions = (source.substitutions || []).some((row) => row.partido_id === match.id
+    && row.incoming_jugador_id && row.outgoing_jugador_id);
+  const goals = (source.goals || []).some((row) => row.partido_id === match.id
+    && ['gol a favor', 'gol en contra'].includes(fold(row.type)));
+  // A provisional XI by itself is not evidence that the game took place.
+  // Require recorded minutes for that path; real goals or substitutions are
+  // independently sufficient gameplay evidence.
+  return (distinctStarters && minutes > 0) || substitutions || goals;
+}
+
 function metricValue(value, max) {
   const raw = trim(value).replace(max === 100 ? /%$/ : /$^/, '');
   if (!raw || !/^\d+(?:[.,]\d+)?$/.test(raw)) return null;
@@ -258,10 +278,10 @@ export function buildRealSeasonMemory({ context, matches = [], catalog = [], unl
     if (competition.conflict) { excluded.competitionConflict++; continue; }
     const status = getMatchStatus(raw, now);
     const result = scoreForMatch(raw);
-    const finalStatus = ['finalizado', 'jugado', 'played', 'finished', 'cerrado', 'closed', 'revisado', 'reviewed']
-      .includes(fold(raw.status));
-    const played = status === 'played' && finalStatus && !isMatchScheduledInFuture(raw, now)
-      && result !== null;
+    const storedStatus = fold(raw.status);
+    const played = !STOPPED_STATUSES.has(storedStatus)
+      && !isMatchScheduledInFuture(raw, now) && result !== null
+      && (FINAL_STATUSES.has(storedStatus) || hasRecordedParticipation(raw, individual || {}));
     accepted.push({ id: raw.id, date: raw.date, time: raw.time, round: raw.round,
       opponent: trim(raw.opponent) || 'Rival no registrado', isHome: raw.is_home,
       competition, status: played ? 'played' : status === 'played' ? 'pending_result' : status,
