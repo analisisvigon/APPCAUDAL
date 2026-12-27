@@ -33,6 +33,7 @@ assert.ok(Math.abs(pdf.internal.pageSize.getHeight() - 210) < 0.01);
 
 const analysisPdf = composeSeasonMemoryPdf({ context, rosterData: { active: [player], historical: [player] }, training: { ...training, analysis, realizedCount: 2, minutes: 95 }, model });
 assert.ok(analysisPdf.getNumberOfPages() > pdf.getNumberOfPages(), 'la comparativa detallada genera contenido adicional sin perder datos');
+const emptyHistoryBaseline = composeSeasonMemoryPdf({ context, rosterData: { active: [], historical: [] }, training, model });
 
 const cardsPdf = composeSeasonMemoryPdf({
   context,
@@ -62,4 +63,28 @@ const consecutivePdf = composeSeasonMemoryPdf({
 const starts = consecutiveRows.map((row) => consecutivePdf.seasonMemoryTrainingPageMap.get(row.id));
 assert.deepEqual(starts, [12, 13, 15, 16, 18, 19], 'seis sesiones consecutivas conservan su correspondencia y páginas físicas');
 starts.forEach((page) => { consecutivePdf.setPage(page); assert.ok(Math.abs(consecutivePdf.internal.pageSize.getWidth() - 297) < 0.01); });
+for (const count of [25, 30, 35, 45]) {
+  const active = Array.from({ length: count }, (_, index) => ({
+    globalPlayerId: `qa-${count}-${index}`,
+    name: `QA_PLAYER_${String(index + 1).padStart(2, '0')}`,
+    shirtName: `QA_PLAYER_${String(index + 1).padStart(2, '0')}`,
+    number: index + 1,
+    ageYears: 18 + index % 8,
+    primaryNaturalPosition: ['goalkeeper', 'defender', 'midfielder', 'forward'][index % 4],
+    specificPositionLabel: 'Posición',
+    membershipType: index === 3 ? 'first_team' : index === 7 ? 'academy' : 'regular',
+  }));
+  const rosterPdf = composeSeasonMemoryPdf({ context, rosterData: { active, historical: [] }, training, model });
+  const pageSources = rosterPdf.internal.pages.slice(1).map((page) => Array.isArray(page) ? page.join('') : String(page));
+  const pdfSource = pageSources.join('\n');
+  assert.ok(pageSources.every((sourceRow) => sourceRow.trim().length > 100), `${count} jugadores: no genera páginas vacías`);
+  for (const row of active) assert.equal(pdfSource.split(row.shirtName).length - 1, 1, `${count} jugadores: ${row.shirtName} aparece una vez`);
+  assert.match(pdfSource, /Refuerzo.*primer equipo|Refuerzo.*cantera/, `${count} jugadores: identifica refuerzos CTS`);
+  assert.ok(rosterPdf.getNumberOfPages() >= emptyHistoryBaseline.getNumberOfPages(), `${count} jugadores: el capítulo se pagina sin abortar`);
+  const activeRosterPages = pageSources.filter((sourceRow) => /Plantilla activa/.test(sourceRow));
+  assert.ok(activeRosterPages.length >= 1 && activeRosterPages.length <= 3, `${count} jugadores: páginas de plantilla acotadas (${activeRosterPages.length})`);
+  const lastRosterPage = pageSources.findLastIndex((sourceRow) => /Plantilla activa/.test(sourceRow));
+  const nextChapterPage = pageSources.findIndex((sourceRow) => /JUGADORES/.test(sourceRow));
+  assert.ok(nextChapterPage > lastRosterPage, `${count} jugadores: el capítulo siguiente empieza tras la plantilla paginada`);
+}
 console.log(`seasonMemoryComposer: ${pdf.getNumberOfPages()} páginas, orientaciones vertical/horizontal OK`);

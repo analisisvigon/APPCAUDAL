@@ -55,6 +55,7 @@ function enrichProfile(profile, positions, membership = null, periods = []) {
     id: profile.id, globalPlayerId: profile.id, name: profile.name || 'Jugador sin nombre',
     shirtName: profile.shirt_name || '', photoUrl: profile.photo_url || '', image: profile.photo_url || '',
     dob: profile.dob || '', age: profile.age || '', foot: profile.foot || '',
+    membershipType: membership?.membership_type || 'regular',
     number: membership?.number ?? periods[0]?.number ?? '',
     hasDeparted: Boolean(membership?.has_departed) || Boolean(periods.length && periods.every((period) => period.end_date)),
     periods: periods.map((period) => ({ start: period.start_date || null, end: period.end_date || null })),
@@ -82,17 +83,20 @@ export async function loadSeasonMemoryPlayers(client, context) {
     pages(() => client.from('player_positions').select('player_id,position_key,position_type,is_primary').in('player_id', ids), 'posiciones'),
     pages(() => client.from('jugadores').select('id,membership_id,global_player_id,number').in('global_player_id', ids), 'fichas históricas').catch(() => []),
   ]);
+  const membershipTypesResponse = await client.rpc('get_cts_membership_types_v1', { p_cts_id: context.id });
+  if (membershipTypesResponse.error && !['PGRST202', '42883'].includes(membershipTypesResponse.error.code)) throw membershipTypesResponse.error;
+  const membershipTypeByPlayerId = new Map((membershipTypesResponse.data || []).map((row) => [row.player_id, row.membership_type]));
   const profileById = new Map(profiles.map((row) => [row.id, row]));
   const legacyByGlobal = new Map();
   legacyRows.forEach((row) => { if (!legacyByGlobal.has(row.global_player_id)) legacyByGlobal.set(row.global_player_id, row); });
   const currentIds = new Set(accreditedRows.filter((row) => row.has_departed !== true && !row.left_on).map((row) => row.player_id));
   const active = [...currentIds].filter((id) => profileById.has(id)).map((id) => enrichProfile(profileById.get(id), positions,
-    { ...accreditedRows.find((row) => row.player_id === id), number: legacyByGlobal.get(id)?.number },
+    { ...accreditedRows.find((row) => row.player_id === id), number: legacyByGlobal.get(id)?.number, membership_type: membershipTypeByPlayerId.get(id) || 'regular' },
     scopedStages.filter((row) => row.player_id === id)));
   const historical = ids.filter((id) => profileById.has(id)).map((id) => {
     const memberships = accreditedRows.filter((row) => row.player_id === id);
     const periods = memberships.map((row) => ({ start_date: row.joined_on, end_date: row.left_on, number: legacyByGlobal.get(id)?.number }));
-    return enrichProfile(profileById.get(id), positions, memberships[0], periods);
+    return enrichProfile(profileById.get(id), positions, { ...memberships[0], membership_type: membershipTypeByPlayerId.get(id) || 'regular' }, periods);
   });
   const sessionRows = await pages(() => client.from('planned_training_sessions').select('id,session_date,planning_state,mc_number').eq('club_team_season_id', context.id).gte('session_date', context.startsOn).lte('session_date', context.endsOn), 'sesiones de entrenamiento');
   const sessionIds = sessionRows.map((row) => row.id).filter(Boolean);

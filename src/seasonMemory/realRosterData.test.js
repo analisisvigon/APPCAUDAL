@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { formatSeasonMemoryPercentage, selectAccreditedSeasonPlayers, summarizeSeasonMemoryTraining } from './realRosterData.js';
+import { formatSeasonMemoryPercentage, loadSeasonMemoryPlayers, selectAccreditedSeasonPlayers, summarizeSeasonMemoryTraining } from './realRosterData.js';
 
 const ctsRows = [
   ...Array.from({ length: 24 }, (_, index) => ({ club_team_season_id: 'cts-current', player_id: `current-${index}`, has_departed: false, joined_on: null, left_on: null, voided_at: null })),
@@ -35,4 +35,36 @@ assert.equal(summarizeSeasonMemoryTraining([], player).participationPercentage, 
 assert.equal(formatSeasonMemoryPercentage(83.333), '83,3 %');
 assert.equal(formatSeasonMemoryPercentage(100), '100 %');
 assert.equal(summarizeSeasonMemoryTraining([{ session_id: 'unknown', player_id: 'player-1', status: 'pending', session_date: '2026-09-01' }], player).total, 0, 'un estado desconocido no entra en el denominador ni se convierte en ausencia');
+
+const tableRows = {
+  club_team_season_players: [{ id: 'membership-1', club_team_season_id: 'cts-current', player_id: 'player-1', joined_on: null, left_on: null, has_departed: false, voided_at: null }],
+  player_team_memberships: [],
+  players_database: [{ id: 'player-1', name: 'Jugador CTS', shirt_name: 'CTS', dob: '2000-01-01' }],
+  player_positions: [{ player_id: 'player-1', position_key: 'forward', position_type: 'natural', is_primary: true }],
+  jugadores: [{ id: 'legacy-1', global_player_id: 'player-1', number: 9 }],
+  planned_training_sessions: [],
+};
+const client = {
+  from(table) {
+    const filters = [];
+    const builder = {
+      select() { return this; },
+      eq(column, value) { filters.push((row) => row[column] === value); return this; },
+      is(column, value) { filters.push((row) => row[column] === value); return this; },
+      in(column, values) { filters.push((row) => values.includes(row[column])); return this; },
+      gte(column, value) { filters.push((row) => row[column] >= value); return this; },
+      lte(column, value) { filters.push((row) => row[column] <= value); return this; },
+      async range() { return { data: (tableRows[table] || []).filter((row) => filters.every((filter) => filter(row))), error: null }; },
+    };
+    return builder;
+  },
+  async rpc(name, args) {
+    assert.equal(name, 'get_cts_membership_types_v1');
+    assert.equal(args.p_cts_id, 'cts-current');
+    return { data: [{ player_id: 'player-1', membership_type: 'first_team' }], error: null };
+  },
+};
+const roster = await loadSeasonMemoryPlayers(client, { id: 'cts-current', teamId: 'team-current', startsOn: '2026-07-01', endsOn: '2027-06-30' });
+assert.equal(roster.active[0].membershipType, 'first_team', 'la etiqueta de refuerzo se obtiene del RPC de pertenencia al CTS');
+assert.equal(roster.active[0].number, 9, 'la carga mantiene el dorsal y la identidad global');
 console.log('realRosterData: entrenamiento histórico y deduplicación OK');

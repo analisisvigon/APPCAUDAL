@@ -353,34 +353,72 @@ function addRosterV2(pdf, context, roster, images = {}, crestDataUrl = null) {
   const groups = [['goalkeeper', 'Porteros'], ['defender', 'Defensas'], ['midfielder', 'Centrocampistas'], ['forward', 'Delanteros'], ['', 'Sin posición']]
     .map(([key, label]) => ({ key, label, rows: orderSeasonMemoryPlayers(rows.filter((player) => (player.primaryNaturalPosition || '') === key)) }))
     .filter((group) => group.rows.length);
-  const totalRows = groups.reduce((sum, group) => sum + Math.ceil(group.rows.length / 4), 0);
-  if (totalRows > 7) throw new Error('La plantilla no cabe en una página A4 vertical legible; reduce el número de jugadores o utiliza una exportación específica.');
-  newPage(pdf, '01 · Plantilla');
-  text(pdf, `Plantilla activa · ${rows.length}`, M, 42, { size: 18, bold: true });
-  text(pdf, `${context?.displayName || context?.teamName || 'Equipo'} · ${context?.seasonLabel || 'Temporada'}`, M, 51, { size: 8, color: C.muted });
-  if (crestDataUrl) {
-    try {
-      const properties = pdf.getImageProperties(crestDataUrl);
-      const scale = Math.min(24 / properties.width, 24 / properties.height);
-      pdf.addImage(crestDataUrl, 'PNG', 172 - properties.width * scale / 2, 27, properties.width * scale, properties.height * scale, undefined, 'FAST');
-    } catch { /* el escudo es opcional; la ficha sigue siendo válida */ }
+  const drawPageHeader = (continued) => {
+    newPage(pdf, continued ? '01 · Plantilla · continuación' : '01 · Plantilla');
+    text(pdf, `Plantilla activa · ${rows.length}${continued ? ' · continuación' : ''}`, M, 34, { size: 15, bold: true });
+    text(pdf, `${context?.displayName || context?.teamName || 'Equipo'} · ${context?.seasonLabel || 'Temporada'}`, M, 42, { size: 7.5, color: C.muted, maxWidth: 145 });
+    if (crestDataUrl) {
+      try {
+        const properties = pdf.getImageProperties(crestDataUrl);
+        const scale = Math.min(19 / properties.width, 19 / properties.height);
+        const format = crestDataUrl.startsWith('data:image/png') ? 'PNG' : 'JPEG';
+        pdf.addImage(crestDataUrl, format, 181 - properties.width * scale / 2, 25, properties.width * scale, properties.height * scale, undefined, 'FAST');
+      } catch { /* el escudo es opcional; la ficha sigue siendo válida */ }
+    }
+  };
+  drawPageHeader(false);
+  let cursor = 49;
+  let hasGroupOnPage = false;
+  const maxCardBottom = PAGE.portrait.height - 21;
+  for (const group of groups) {
+    let offset = 0;
+    while (offset < group.rows.length) {
+      const headingHeight = 4.5;
+      const cardHeight = 24;
+      const rowStep = 26;
+      const availableRows = Math.floor((maxCardBottom - (cursor + headingHeight + cardHeight)) / rowStep) + 1;
+      if (availableRows < 1) {
+        addFooter(pdf, context);
+        drawPageHeader(true);
+        cursor = 49;
+        hasGroupOnPage = false;
+        continue;
+      }
+      const take = Math.min(4 * availableRows, group.rows.length - offset);
+      const continuedGroup = offset > 0;
+      text(pdf, `${group.label} · ${group.rows.length}${continuedGroup ? ' · continuación' : ''}`, M, cursor, { size: 7, bold: true, color: C.muted });
+      cursor += headingHeight;
+      for (let index = offset; index < offset + take; index += 1) {
+        const player = group.rows[index];
+        const localIndex = index - offset;
+        const col = localIndex % 4; const row = Math.floor(localIndex / 4); const x = M + col * 45.5; const y = cursor + row * rowStep;
+        rect(pdf, x, y, 42.5, cardHeight, index % 2 ? C.paper : C.soft, 1.5);
+        const image = images[player.globalPlayerId];
+        addContainedImage(pdf, image, x + 1.5, y + 1.5, 17, 17);
+        text(pdf, player.shirtName || player.name, x + 20, y + 5.5, { size: 5.4, bold: true, maxWidth: 20.5 });
+        text(pdf, `${player.number ? `#${player.number}` : 'Sin dorsal'} · ${player.ageYears == null ? 'Edad —' : `${player.ageYears} años`}`, x + 20, y + 11.5, { size: 4.5, color: C.muted, maxWidth: 20.5 });
+        text(pdf, player.specificPositionLabel || 'Sin posición', x + 20, y + 17.5, { size: 4.3, color: C.muted, maxWidth: 20.5 });
+        const reinforcement = player.membershipType === 'first_team' ? 'Refuerzo · primer equipo' : player.membershipType === 'academy' ? 'Refuerzo · cantera' : '';
+        if (reinforcement) {
+          rect(pdf, x + 1.5, y + 19.5, 39.5, 3.5, [224, 242, 254], 1);
+          text(pdf, reinforcement, x + 3, y + 22, { size: 4.2, bold: true, color: [3, 105, 161], maxWidth: 36.5 });
+        }
+      }
+      const renderedRows = Math.ceil(take / 4);
+      cursor += renderedRows * rowStep + 1.5;
+      offset += take;
+      hasGroupOnPage = true;
+      if (offset < group.rows.length) {
+        addFooter(pdf, context);
+        drawPageHeader(true);
+        cursor = 49;
+        hasGroupOnPage = false;
+      }
+    }
+    cursor += 0.5;
   }
-  let cursor = 61;
-  groups.forEach((group) => {
-    text(pdf, `${group.label} · ${group.rows.length}`, M, cursor, { size: 7, bold: true, color: C.muted });
-    cursor += 5;
-    group.rows.forEach((player, index) => {
-      const col = index % 4; const row = Math.floor(index / 4); const x = M + col * 45.5; const y = cursor + row * 28;
-      rect(pdf, x, y, 42.5, 24, index % 2 ? C.paper : C.soft, 1.5);
-      const image = images[player.globalPlayerId];
-      addContainedImage(pdf, image, x + 1.5, y + 2, 18, 18);
-      text(pdf, player.shirtName || player.name, x + 21, y + 6, { size: 5.4, bold: true, maxWidth: 20 });
-      text(pdf, `${player.number ? `#${player.number}` : 'Sin dorsal'} · ${player.ageYears == null ? 'Edad —' : `${player.ageYears} años`}`, x + 21, y + 12, { size: 4.5, color: C.muted, maxWidth: 20 });
-      text(pdf, player.specificPositionLabel || 'Sin posición', x + 21, y + 19, { size: 4.2, color: C.muted, maxWidth: 20 });
-    });
-    cursor += Math.ceil(group.rows.length / 4) * 28 + 3;
-  });
-  addFooter(pdf, context);
+  if (!groups.length) text(pdf, 'No hay jugadores activos registrados en esta plantilla.', M, cursor + 5, { size: 8, color: C.muted });
+  if (hasGroupOnPage || !groups.length) addFooter(pdf, context);
 }
 
 function addPlayerV2(pdf, context, player, index, total, trainingRows = [], images = {}) {
