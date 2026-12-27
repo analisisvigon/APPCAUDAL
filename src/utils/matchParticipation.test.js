@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import { matchPlayerParticipation } from './matchParticipation.js';
+import { buildPlayerDossierAggregate } from './playerDossierData.js';
+const player = id => ({id,name:id});
+const match = {date:'2026-01-01',status:'Finalizado',lineupSlots:{stats:[{slot:0,jugadorId:'a',playerName:'a'}]},substitutionEvents:[{minute:90,outgoing_jugador_id:'a',incoming_jugador_id:'b'}]};
+assert.deepEqual(matchPlayerParticipation(match,player('a'),{role:'Titular',minutes:0}),{played:true,started:true,entered:false});
+assert.deepEqual(matchPlayerParticipation(match,player('b'),{role:'Suplente',minutes:0}),{played:true,started:false,entered:true});
+assert.deepEqual(matchPlayerParticipation(match,player('c'),{role:'Titular',minutes:0,yellow:true}),{played:false,started:false,entered:false});
+assert.equal(matchPlayerParticipation({...match,status:'Previa',date:'2099-01-01'},player('a'),{role:'Titular',minutes:0}).played,false);
+assert.equal(buildPlayerDossierAggregate([{match,role:'Titular',minutes:0,played:false,yellow:1}]).played,0);
+console.log('match participation regression tests passed');

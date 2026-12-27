@@ -144,7 +144,7 @@ export const deduplicatePlayerOfficialStatsRows = ({ statsRows = [], player = {}
 
 export const isPlayerDossierRowPlayed = (row = {}) => (
   isKnownNonNegativeNumber(row.minutes) && Number(row.minutes) > 0
-  || normalize(row.role) === 'titular'
+  || row.started === true
   || rows(row.goals).length > 0
   || rows(row.assists).length > 0
 );

@@ -1,3 +1,4 @@
+import { participationEvidence } from '../utils/matchParticipation.js';
 import { getStatsMatchDurationMinutes } from '../utils/statsWorkingMinutes.js';
 
 const uuid = (value) => /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(String(value || ''));
@@ -15,15 +16,14 @@ const addTo = (map, key, row) => map.set(key, [...(map.get(key) || []), row]);
 
 function contribution(match, player, evidence, { goalsComplete, assistsComplete }) {
   const { stats, slots, substitutions, goals } = evidence;
-  const started = slots.length > 0 || stats?.role === 'Titular';
+  const started = slots.length > 0;
   const exits = substitutions.filter((row) => row.outgoing_jugador_id === player.id);
   const entries = substitutions.filter((row) => row.incoming_jugador_id === player.id);
   const duration = getStatsMatchDurationMinutes(match.raw);
   const explicit = nonNegative(stats?.minutes);
   const goalsScored = goals.filter((row) => row.scorer_id === player.id).length;
   const assistsMade = goals.filter((row) => row.assistant_id === player.id).length;
-  const participated = started || explicit > 0 || exits.length > 0 || entries.length > 0
-    || goalsScored > 0 || assistsMade > 0;
+  const { played: participated } = participationEvidence({ started, minutes: explicit, entered: entries.length > 0, exited: exits.length > 0, goals: goalsScored, assists: assistsMade });
   const yellowCount = nonNegative(stats?.yellow_count);
   const yellow = yellowCount !== null ? yellowCount
     : typeof stats?.yellow === 'boolean' ? Number(stats.yellow) : null;

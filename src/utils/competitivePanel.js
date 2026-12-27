@@ -1,3 +1,4 @@
+import { matchPlayerParticipation } from './matchParticipation.js';
 import { isOfficialCompetition, normalizeCompetitionKey } from './competitionFilters.js';
 import { goalParticipantMatchesPlayer, hasGoalAssistant } from './goalEvents.js';
 import { getMatchStatus } from './matchStatus.js';
@@ -93,7 +94,7 @@ export const buildOfficialPlayerTotals = (officialPlayedMatches = [], players = 
       const stored = match?.statsPlayerData?.[player.name] || {};
       const minutes = Number(stored.minutes);
       if (Number.isFinite(minutes) && minutes > 0) row.minutes += minutes;
-      if (lineup.includes(player.name)) {
+      if (matchPlayerParticipation(match, player, stored).started) {
         row.starts += 1;
         if (chronologyKey > row.latestStartKey) row.latestStartKey = chronologyKey;
       }

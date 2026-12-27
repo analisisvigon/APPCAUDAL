@@ -170,7 +170,7 @@ assert.throws(() => build(matches, source, [`catalog:${ligaId}`, `catalog:${copa
 const minuteMatch = match(950, ligaId, [0, 0]);
 const minuteSource = (minutes) => ({ players: [player(pA, 'Jugador de minutos', 8)],
   stats: [{ id: id(951), partido_id: minuteMatch.id, jugador_id: pA,
-    role: 'Titular', minutes }], slots: [], substitutions: [], goals: [] });
+    role: 'Titular', minutes }], slots: [{ id: id(954), partido_id: minuteMatch.id, scope: 'stats', jugador_id: pA }], substitutions: [], goals: [] });
 const absentModel = build([minuteMatch], minuteSource(''), `catalog:${ligaId}`);
 const absentPdf = createRealSeasonMemoryPdf({ model: absentModel, crestDataUrl });
 const absentText = absentPdf.internal.pages.flat().join(' ');
@@ -196,6 +196,7 @@ const secondMinuteMatch = match(952, ligaId, [0, 0], '2026-10-08');
 const partlyZeroSource = minuteSource('0');
 partlyZeroSource.stats.push({ id: id(953), partido_id: secondMinuteMatch.id,
   jugador_id: pA, role: 'Titular', minutes: '' });
+partlyZeroSource.slots.push({ id: id(955), partido_id: secondMinuteMatch.id, scope: 'stats', jugador_id: pA });
 const partlyZeroModel = build([minuteMatch, secondMinuteMatch], partlyZeroSource, `catalog:${ligaId}`);
 const partlyZeroText = createRealSeasonMemoryPdf({ model: partlyZeroModel, crestDataUrl })
   .internal.pages.flat().join(' ');

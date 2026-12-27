@@ -160,7 +160,7 @@ export const applyMatchSquadSnapshotModel = (state, snapshot, availabilityById =
     return { ...existing, ...player, row_id: existing?.row_id || `callup:${identity}` };
   });
 
-  snapshot.p_squad.filter((player) => player.role !== 'Fuera').forEach((player) => {
+  snapshot.p_squad.forEach((player) => {
     const identity = getStatsSquadIdentity(player);
     const index = next.stats.findIndex((row) => getStatsSquadIdentity(row) === identity);
     if (index >= 0) {
@@ -172,7 +172,7 @@ export const applyMatchSquadSnapshotModel = (state, snapshot, availabilityById =
         role: player.role,
         minutes: cleanName(existing.minutes),
       };
-    } else {
+    } else if (player.role !== 'Fuera') {
       next.stats.push({
         row_id: `stats:${identity}`,
         ...player,

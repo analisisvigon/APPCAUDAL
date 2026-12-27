@@ -1,3 +1,4 @@
+import { matchPlayerParticipation } from './utils/matchParticipation.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import React from 'react';
 import { MATCH_INCIDENT_TYPES, getMatchIncidents, parseIncidentMinute, validateMatchIncidents, getMatchDismissals } from './utils/matchIncidents.js';
@@ -126,7 +127,6 @@ import {
   getKnownYellowCount,
   getPlayerDossierVenue,
   isPlayerDossierMatchEligible,
-  isPlayerDossierRowPlayed,
   normalizePlayerDossierRole,
   sortPlayerDossierMatchRows,
 } from './utils/playerDossierData';
@@ -7440,12 +7440,13 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
 
       let partidosById = {};
       if (partidoIds.length) {
-        const [partidosResponse, allStatsResponse, lineupSlotsResponse, systemEventsResponse, tacticalSnapshotsResponse] = await Promise.all([
+        const [partidosResponse, allStatsResponse, lineupSlotsResponse, systemEventsResponse, tacticalSnapshotsResponse, callupsResponse] = await Promise.all([
           supabase.from("partidos").select("*").in("id", partidoIds),
           supabase.from("partido_estadisticas_jugador").select("*").in("partido_id", partidoIds),
           supabase.from("partido_alineacion_slots").select("*").in("partido_id", partidoIds).eq("scope", "stats").order("slot", { ascending: true }),
           supabase.from("partido_eventos_sistema").select("*").in("partido_id", partidoIds),
           supabase.from("partido_snapshots_tacticos").select("*").in("partido_id", partidoIds).order("minute", { ascending: true }),
+          supabase.from("partido_convocados").select("partido_id,jugador_id,player_name").in("partido_id", partidoIds),
         ]);
         const substitutionEventResponses = await Promise.all(partidoIds.map((partidoId) => (
           supabase.rpc('get_match_substitution_events', { p_partido_id: partidoId })
@@ -7520,6 +7521,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
             statsPlayerData: allStatsByMatch[match.id] || {},
             lineupSlots: { stats: lineupSlots, preCaudal: [] },
             statsLineup: hydrateStatsLineup(lineupSlots),
+            dossierCallups: callupsResponse.error ? null : (callupsResponse.data || []).filter(row => row.partido_id === match.id),
             systemEvents: systemEventsByMatch[match.id] || [],
             substitutionEvents: substitutionEventsByMatch[match.id],
             tacticalSnapshots: tacticalSnapshotsByMatch[match.id] || [],
@@ -16333,7 +16335,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
     const minutes = hasProjectedMinutes ? String(projectedMinutes) : hasStoredMinutes ? stored.minutes : '';
     const minutesReal = hasProjectedMinutes ? Number(projectedMinutes) : hasStoredMinutes ? Number(stored.minutes || 0) : null;
     return {
-      role: isStarter ? 'Titular' : stored.role || 'Suplente',
+      role: isStarter ? 'Titular' : 'Suplente',
       minutes,
       minutesReal,
       yellow: yellowCount > 0,
@@ -21678,14 +21680,16 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
         const goals = matchEvents.filter((event) => isGoalScoredByPlayer(event, player));
         const assists = matchEvents.filter((event) => isGoalAssistedByPlayer(event, player));
         if (!isPlayerDossierMatchEligible({ match, stats, goalCount: goals.length, assistCount: assists.length })) return null;
-        const role = normalizePlayerDossierRole(stats.role);
+        const participation = matchPlayerParticipation(match, player, stats, { goals: goals.length, assists: assists.length });
+        const isCalled = participation.started || (Array.isArray(match.dossierCallups) ? match.dossierCallups.some(row => row.jugador_id === player.id) : normalizePlayerDossierRole(stats.role) === 'Suplente');
+        const role = participation.started ? 'Titular' : isCalled || participation.played ? 'Suplente' : 'Fuera';
         const yellowCount = getKnownYellowCount(stats);
         const red = getKnownBoolean(stats.red);
         const injured = getKnownBoolean(stats.injured);
         const cardActions = Object.entries(getMatchIncidents(stats)).filter(([kind]) => kind !== 'injury').map(([kind, minute]) => ({ minute: minute || 'Sin minuto registrado', type: MATCH_INCIDENT_TYPES[kind].label }));
         const row = {
           match,
-          isCalled: true,
+          isCalled,
           role,
           minutes,
           goals,
@@ -21696,7 +21700,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
           rating: stats.rating || '',
           cardActions,
         };
-        return { ...row, played: isPlayerDossierRowPlayed(row) };
+        return { ...row, ...participation };
       })
       .filter(Boolean)
       .filter((row) => filterMatchesByCompetitionCatalog(
@@ -21949,9 +21953,9 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
         const row = rowsByKey.get(playerKey(player));
         const stored = match.statsPlayerData?.[player.name] || {};
         const minutes = hasRealValue(stored.minutes) ? Number(stored.minutes || 0) : 0;
-        if (minutes > 0) row.played += 1;
-        row.minutes += minutes;
-        if (safeArray(match.statsLineup).includes(player.name)) row.starts += 1;
+        const participation = matchPlayerParticipation(match, player, stored);
+        if (participation.played) { row.played += 1; row.minutes += minutes; }
+        if (participation.started) row.starts += 1;
         if (stored.rating) {
           row.ratingTotal += Number(stored.rating) || 0;
           row.ratingCount += 1;
@@ -22672,7 +22676,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
       safeArray(players).forEach((player) => {
         const stored = match.statsPlayerData?.[player.name] || {};
         const slotIndex = lineup.indexOf(player.name);
-        const isStarter = slotIndex >= 0;
+        const isStarter = matchPlayerParticipation(match, player, stored).started;
         const minutes = hasRealValue(stored.minutes) ? Number(stored.minutes || 0) : 0;
         const row = byPlayer.get(player.name);
         row.minutes += minutes;
@@ -22879,13 +22883,12 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
     return scopedMatches.reduce((acc, match) => {
       const events = match.statsGoalEvents || [];
       const stored = match.statsPlayerData?.[playerName] || {};
-      const isStarter = (match.statsLineup || []).includes(playerName);
       const minutes = hasRealValue(stored.minutes) ? Number(stored.minutes || 0) : 0;
       const player = players.find((item) => item.name === playerName) || { name: playerName };
       const goals = events.filter((event) => event.type === 'Gol a favor' && !isGoalOwnGoal(event) && isGoalScoredByPlayer(event, player)).length;
       const assists = events.filter((event) => event.type === 'Gol a favor' && !isGoalOwnGoal(event) && isGoalAssistedByPlayer(event, player)).length;
       acc.minutes += minutes;
-      acc.starts += isStarter ? 1 : 0;
+      acc.starts += matchPlayerParticipation(match, player, stored, { goals, assists }).started ? 1 : 0;
       acc.goals += goals;
       acc.assists += assists;
       acc.yellow += Number(stored.yellowCount ?? (stored.yellow ? 1 : 0)) || 0;

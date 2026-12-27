@@ -1,3 +1,4 @@
+import { matchPlayerParticipation } from './matchParticipation.js';
 import { DELEGATED_EVENT_STAT_EFFECTS } from './delegatedEventSaveFlow.js';
 import { getDelegatedEventPlayerId, normalizeDelegatedPlayerName } from './delegatedEventIdentity.js';
 import { getGoalAssistant, getGoalScorer, normalizeGoalParticipantName } from './goalEvents.js';
@@ -287,7 +288,7 @@ export const getDelegatedPlayerParticipation = (matches = [], player = {}, event
     const minutesReliable = hasNumber(row.minutes) && Number(row.minutes) >= 0;
     return [{ match, matchId: match.id, row, minutes: minutesReliable ? Number(row.minutes) : null, minutesReliable }];
   });
-  const playedEntries = entries.filter((entry) => entry.minutesReliable && entry.minutes > 0);
+  const playedEntries = entries.filter((entry) => (entry.minutesReliable && entry.minutes > 0) || matchPlayerParticipation(entry.match, player, entry.row).played);
   const playedIds = new Set(playedEntries.map((entry) => entry.matchId));
   const missingRequired = [...requiredMatchIds].filter((matchId) => !playedIds.has(matchId));
   const reliable = missingRequired.length === 0;
@@ -295,7 +296,7 @@ export const getDelegatedPlayerParticipation = (matches = [], player = {}, event
     matchesPlayed: playedEntries.length,
     minutes: playedEntries.reduce((sum, entry) => sum + entry.minutes, 0),
     reliable,
-    minutesReliable: reliable && playedEntries.length > 0,
+    minutesReliable: reliable && playedEntries.length > 0 && playedEntries.every(entry => entry.minutesReliable),
     playedMatchIds: [...playedIds],
     missingRequired,
     entries,

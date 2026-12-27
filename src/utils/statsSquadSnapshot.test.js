@@ -195,3 +195,8 @@ assert.throws(
 );
 
 console.log('statsSquadSnapshot tests passed');
+
+assert.equal(placeholderPreserved.stats.find(row=>row.jugador_id===roster[0].id).role,'Fuera');
+const recalled = applyMatchSquadSnapshotModel(placeholderPreserved, snapshot);
+assert.equal(recalled.stats.find(row=>row.jugador_id===roster[0].id).role,'Titular');
+assert.equal(applyMatchSquadSnapshotModel(recalled,withoutHistoricalPlayer).stats.find(row=>row.jugador_id===roster[0].id).role,'Fuera');
