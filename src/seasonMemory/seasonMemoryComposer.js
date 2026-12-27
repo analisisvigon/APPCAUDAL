@@ -353,6 +353,20 @@ function addRosterV2(pdf, context, roster, images = {}, crestDataUrl = null) {
   const groups = [['goalkeeper', 'Porteros'], ['defender', 'Defensas'], ['midfielder', 'Centrocampistas'], ['forward', 'Delanteros'], ['', 'Sin posición']]
     .map(([key, label]) => ({ key, label, rows: orderSeasonMemoryPlayers(rows.filter((player) => (player.primaryNaturalPosition || '') === key)) }))
     .filter((group) => group.rows.length);
+  const headingHeight = 4.5;
+  const cardHeight = 24;
+  const rowStep = 26;
+  const groupGap = 2;
+  const startY = 49;
+  const maxCardBottom = PAGE.portrait.height - 21;
+  const fits = (columns) => startY + groups.reduce((height, group) =>
+    height + headingHeight + Math.ceil(group.rows.length / columns) * rowStep + groupGap, 0) - (rowStep - cardHeight) - groupGap <= maxCardBottom;
+  const columns = [4, 5, 6].find(fits) || 6;
+  const cardGap = 2;
+  const cardWidth = (PAGE.portrait.width - 2 * M - (columns - 1) * cardGap) / columns;
+  const photoSize = columns === 4 ? 12 : columns === 5 ? 11 : 10;
+  const textOffset = photoSize + 3;
+  const textWidth = cardWidth - textOffset - 1.5;
   const drawPageHeader = (continued) => {
     newPage(pdf, continued ? '01 · Plantilla · continuación' : '01 · Plantilla');
     text(pdf, `Plantilla activa · ${rows.length}${continued ? ' · continuación' : ''}`, M, 34, { size: 15, bold: true });
@@ -367,51 +381,47 @@ function addRosterV2(pdf, context, roster, images = {}, crestDataUrl = null) {
     }
   };
   drawPageHeader(false);
-  let cursor = 49;
+  let cursor = startY;
   let hasGroupOnPage = false;
-  const maxCardBottom = PAGE.portrait.height - 21;
   for (const group of groups) {
     let offset = 0;
     while (offset < group.rows.length) {
-      const headingHeight = 4.5;
-      const cardHeight = 24;
-      const rowStep = 26;
       const availableRows = Math.floor((maxCardBottom - (cursor + headingHeight + cardHeight)) / rowStep) + 1;
       if (availableRows < 1) {
         addFooter(pdf, context);
         drawPageHeader(true);
-        cursor = 49;
+        cursor = startY;
         hasGroupOnPage = false;
         continue;
       }
-      const take = Math.min(4 * availableRows, group.rows.length - offset);
+      const take = Math.min(columns * availableRows, group.rows.length - offset);
       const continuedGroup = offset > 0;
       text(pdf, `${group.label} · ${group.rows.length}${continuedGroup ? ' · continuación' : ''}`, M, cursor, { size: 7, bold: true, color: C.muted });
       cursor += headingHeight;
       for (let index = offset; index < offset + take; index += 1) {
         const player = group.rows[index];
         const localIndex = index - offset;
-        const col = localIndex % 4; const row = Math.floor(localIndex / 4); const x = M + col * 45.5; const y = cursor + row * rowStep;
-        rect(pdf, x, y, 42.5, cardHeight, index % 2 ? C.paper : C.soft, 1.5);
+        const col = localIndex % columns; const row = Math.floor(localIndex / columns); const x = M + col * (cardWidth + cardGap); const y = cursor + row * rowStep;
+        rect(pdf, x, y, cardWidth, cardHeight, index % 2 ? C.paper : C.soft, 1.5);
         const image = images[player.globalPlayerId];
-        addContainedImage(pdf, image, x + 1.5, y + 1.5, 17, 17);
-        text(pdf, player.shirtName || player.name, x + 20, y + 5.5, { size: 5.4, bold: true, maxWidth: 20.5 });
-        text(pdf, `${player.number ? `#${player.number}` : 'Sin dorsal'} · ${player.ageYears == null ? 'Edad —' : `${player.ageYears} años`}`, x + 20, y + 11.5, { size: 4.5, color: C.muted, maxWidth: 20.5 });
-        text(pdf, player.specificPositionLabel || 'Sin posición', x + 20, y + 17.5, { size: 4.3, color: C.muted, maxWidth: 20.5 });
+        addContainedImage(pdf, image, x + 1.5, y + 1.5, photoSize, photoSize);
+        text(pdf, player.shirtName || player.name, x + 1.5, y + 15.5, { size: 6.5, bold: true, maxWidth: cardWidth - 3 });
+        text(pdf, `${player.number ? `#${player.number}` : 'Sin dorsal'} · ${player.ageYears == null ? 'Edad —' : `${player.ageYears} años`}`, x + textOffset, y + 5, { size: 6, color: C.muted, maxWidth: textWidth });
+        text(pdf, player.specificPositionLabel || 'Sin posición', x + textOffset, y + 10, { size: 5.5, color: C.muted, maxWidth: textWidth });
         const reinforcement = player.membershipType === 'first_team' ? 'Refuerzo · primer equipo' : player.membershipType === 'academy' ? 'Refuerzo · cantera' : '';
         if (reinforcement) {
-          rect(pdf, x + 1.5, y + 19.5, 39.5, 3.5, [224, 242, 254], 1);
-          text(pdf, reinforcement, x + 3, y + 22, { size: 4.2, bold: true, color: [3, 105, 161], maxWidth: 36.5 });
+          rect(pdf, x + 1.5, y + 19.5, cardWidth - 3, 3.5, [224, 242, 254], 1);
+          text(pdf, reinforcement, x + 3, y + 22, { size: 5.5, bold: true, color: [3, 105, 161], maxWidth: cardWidth - 6 });
         }
       }
-      const renderedRows = Math.ceil(take / 4);
+      const renderedRows = Math.ceil(take / columns);
       cursor += renderedRows * rowStep + 1.5;
       offset += take;
       hasGroupOnPage = true;
       if (offset < group.rows.length) {
         addFooter(pdf, context);
         drawPageHeader(true);
-        cursor = 49;
+        cursor = startY;
         hasGroupOnPage = false;
       }
     }

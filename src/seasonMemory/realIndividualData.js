@@ -1,6 +1,7 @@
 // Lectura aislada: solo partidos del CTS elegido y fichas enlazadas al equipo propio.
 const unwrap = (response, label) => {
-  if (response?.error || !Array.isArray(response?.data)) throw new Error(`No se pudieron leer ${label}.`);
+  if (response?.error) throw new Error(`No se pudieron leer ${label}: ${response.error.code || "error"} ${response.error.message || ""}`);
+  if (!Array.isArray(response?.data)) throw new Error(`No se pudieron leer ${label}: respuesta inv?lida.`);
   return response.data;
 };
 

@@ -66,6 +66,7 @@ export async function loadRealSeasonMemorySnapshot(client, context, {
     : { data: [], error: null };
   let individual;
   let individualError = null;
+  let individualErrorDetail = null;
   let performance = null;
   let performanceError = null;
   if (includeIndividual) {
@@ -81,7 +82,8 @@ export async function loadRealSeasonMemorySnapshot(client, context, {
         }
       }
       individual = await loadRealIndividualSnapshot(client, context, matches, scopedOptions);
-    } catch {
+    } catch (cause) {
+      individualErrorDetail = cause?.message || String(cause);
       individualError = 'No se pudieron verificar los datos individuales.';
       performanceError = 'No se pudo acreditar el equipo de las respuestas de Rendimiento.';
     }
@@ -96,7 +98,7 @@ export async function loadRealSeasonMemorySnapshot(client, context, {
   const matchIds = new Set(matches.map((row) => row.id));
   // Unlinked matches cannot be attributed safely to the selected CTS. Do not
   // query or expose a global count that could leak another club's metadata.
-  return { matches, catalog, videoSelections: videoSelectionResponse.error ? [] : (videoSelectionResponse.data || []).filter((row) => matchIds.has(row.partido_id)), unlinkedCount: 0, individual, individualError,
+  return { matches, catalog, videoSelections: videoSelectionResponse.error ? [] : (videoSelectionResponse.data || []).filter((row) => matchIds.has(row.partido_id)), unlinkedCount: 0, individual, individualError, individualErrorDetail,
     performance, performanceError };
 }
 

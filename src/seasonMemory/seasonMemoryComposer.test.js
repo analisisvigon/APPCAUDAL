@@ -70,7 +70,7 @@ for (const count of [25, 30, 35, 45]) {
     shirtName: `QA_PLAYER_${String(index + 1).padStart(2, '0')}`,
     number: index + 1,
     ageYears: 18 + index % 8,
-    primaryNaturalPosition: ['goalkeeper', 'defender', 'midfielder', 'forward'][index % 4],
+    primaryNaturalPosition: count === 25 ? (index < 2 ? 'goalkeeper' : index < 10 ? 'defender' : index < 16 ? 'midfielder' : 'forward') : ['goalkeeper', 'defender', 'midfielder', 'forward'][index % 4],
     specificPositionLabel: 'Posición',
     membershipType: index === 3 ? 'first_team' : index === 7 ? 'academy' : 'regular',
   }));
@@ -83,6 +83,14 @@ for (const count of [25, 30, 35, 45]) {
   assert.ok(rosterPdf.getNumberOfPages() >= emptyHistoryBaseline.getNumberOfPages(), `${count} jugadores: el capítulo se pagina sin abortar`);
   const activeRosterPages = pageSources.filter((sourceRow) => /Plantilla activa/.test(sourceRow));
   assert.ok(activeRosterPages.length >= 1 && activeRosterPages.length <= 3, `${count} jugadores: páginas de plantilla acotadas (${activeRosterPages.length})`);
+  if (count === 25) {
+    assert.equal(activeRosterPages.length, 1, '2 porteros, 8 defensas, 6 centrocampistas y 9 delanteros en una p?gina');
+    assert.equal(pageSources.findIndex((sourceRow) => /Plantilla activa/.test(sourceRow)) + 1, 5);
+    assert.match(pageSources[4], /25/);
+    assert.match(pageSources[4], /05 \/ /);
+    const indexLinks = rosterPdf.internal.getPageInfo(2).pageContext.annotations.filter((annotation) => annotation.type === 'link');
+    assert.equal(indexLinks[2].options.pageNumber, 6, 'el ?ndice dirige al cap?tulo Jugadores tras la plantilla de una p?gina');
+  }
   const lastRosterPage = pageSources.findLastIndex((sourceRow) => /Plantilla activa/.test(sourceRow));
   const nextChapterPage = pageSources.findIndex((sourceRow) => /JUGADORES/.test(sourceRow));
   assert.ok(nextChapterPage > lastRosterPage, `${count} jugadores: el capítulo siguiente empieza tras la plantilla paginada`);
