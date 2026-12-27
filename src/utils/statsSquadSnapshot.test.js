@@ -200,3 +200,8 @@ assert.equal(placeholderPreserved.stats.find(row=>row.jugador_id===roster[0].id)
 const recalled = applyMatchSquadSnapshotModel(placeholderPreserved, snapshot);
 assert.equal(recalled.stats.find(row=>row.jugador_id===roster[0].id).role,'Titular');
 assert.equal(applyMatchSquadSnapshotModel(recalled,withoutHistoricalPlayer).stats.find(row=>row.jugador_id===roster[0].id).role,'Fuera');
+
+const omittedSnapshot = { ...withoutHistoricalPlayer, p_squad: withoutHistoricalPlayer.p_squad.filter(row => row.jugador_id !== roster[0].id) };
+const omitted = applyMatchSquadSnapshotModel(recalled, omittedSnapshot);
+assert.equal(omitted.stats.find(row => row.jugador_id === roster[0].id).role, 'Fuera');
+assert.equal(applyMatchSquadSnapshotModel(historicalState, omittedSnapshot).stats.find(row => row.jugador_id === roster[0].id).role, 'Titular');

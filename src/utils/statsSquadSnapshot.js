@@ -114,7 +114,7 @@ export const validateMatchSquadSnapshot = (snapshot, availabilityById = {}) => {
 
   const squadIdentities = new Set();
   const activePlayerNames = new Set();
-  snapshot.p_squad.forEach((player) => {
+  snapshot.p_squad.filter((player) => player.role !== 'Fuera').forEach((player) => {
     if (!cleanName(player.player_name) || !['Titular', 'Suplente', 'Fuera'].includes(player.role)) throw new Error('Invalid squad row');
     const identity = getStatsSquadIdentity(player);
     if (squadIdentities.has(identity)) throw new Error('Duplicated squad player');
@@ -172,7 +172,7 @@ export const applyMatchSquadSnapshotModel = (state, snapshot, availabilityById =
         role: player.role,
         minutes: cleanName(existing.minutes),
       };
-    } else if (player.role !== 'Fuera') {
+    } else {
       next.stats.push({
         row_id: `stats:${identity}`,
         ...player,
@@ -186,5 +186,18 @@ export const applyMatchSquadSnapshotModel = (state, snapshot, availabilityById =
       });
     }
   });
+  const called = new Set(next.callups.map(getStatsSquadIdentity));
+  const starters = new Set(next.slots.map(getStatsSquadIdentity));
+  const events = Array.isArray(next.events) ? next.events : [];
+  for (const row of next.stats) {
+    const identity = getStatsSquadIdentity(row);
+    if (!row.jugador_id || called.has(identity) || starters.has(identity)) continue;
+    if (!['titular', 'suplente'].includes(normalizedName(row.role))) continue;
+    const minutes = cleanName(row.minutes);
+    if (minutes && !/^0+([.]0+)?$/.test(minutes)) continue;
+    if (cleanName(row.replacement_name) || next.stats.some(other => normalizedName(other.replacement_name) === normalizedName(row.player_name))) continue;
+    if (events.some(event => [event.incoming_jugador_id, event.outgoing_jugador_id, event.incomingPlayer?.playerId, event.outgoingPlayer?.playerId, event.scorer_id, event.assistant_id].includes(row.jugador_id))) continue;
+    row.role = 'Fuera';
+  }
   return next;
 };
