@@ -34397,14 +34397,19 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
                       minuteLabel: event.minuteLabel || (event.minute + "'"),
                       side: event.key === 'goal_for' ? 'caudal' : event.key === 'goal_against' ? 'rival' : 'staff',
                       label: event.key === 'substitution' ? 'Sale ' + event.playerName
-                        : event.source === 'goal' || event.source === 'stats' ? event.playerName : event.subtitle || event.title,
-                      typeLabel: event.source === 'goal' ? getMatchEventMeta(event.key).label : event.type,
+                        : event.source === 'goal' || event.source === 'stats' ? event.playerName : event.key === 'system_change' && event.fromSystem === event.toSystem ? event.toSystem : event.subtitle || event.title,
+                      typeLabel: event.source === 'goal' ? getMatchEventMeta(event.key).label : event.key === 'system_change' && event.fromSystem === event.toSystem ? 'Disposición táctica' : event.type,
                       assist: event.source === 'goal' ? event.secondaryPlayerName : '',
                       detail: event.dispositionLabel || '',
                     }));
-                    const visibleMatchEventRows = timelineExpanded ? matchEventRows : matchEventRows.slice(0, 5);
-                    const hiddenMatchEventCountDesktop = Math.max(0, matchEventRows.length - 5);
-                    const hiddenMatchEventCountMobile = Math.max(0, matchEventRows.length - 3);
+                    const goalRows = matchEventRows.filter(event => event.source === 'goal');
+                    const otherRows = matchEventRows.filter(event => event.source !== 'goal');
+                    const summaryIds = limit => new Set([...goalRows, ...otherRows.slice(0, Math.max(0, limit - goalRows.length))].map(event => event.id));
+                    const desktopSummary = summaryIds(5);
+                    const mobileSummary = summaryIds(3);
+                    const visibleMatchEventRows = timelineExpanded ? matchEventRows : matchEventRows.filter(event => desktopSummary.has(event.id));
+                    const hiddenMatchEventCountDesktop = matchEventRows.length - desktopSummary.size;
+                    const hiddenMatchEventCountMobile = matchEventRows.length - mobileSummary.size;
                     const cardToneClass = 'border-white/10 bg-[#091428]/[0.86] hover:border-white/20';
                     const competitionMeta = getCompetitionFromCatalog(match);
                     const competitionPanelClass = getCompetitionPanelClass(competitionMeta.key);
@@ -34474,14 +34479,14 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
                             {match.calendarTimelineLoadError && <p className="mb-1 text-[10px] text-amber-200">Cronología parcialmente disponible</p>}
                             {visibleMatchEventRows.length ? (
                               <div className="rounded-2xl border border-white/10 bg-slate-950/[0.18] p-2">
-                                <div className={`grid gap-1 ${timelineExpanded ? 'max-h-72 overflow-y-auto overscroll-contain pr-1' : ''}`}>
+                                <div id={`match-timeline-${match.id}`} className={`grid gap-1 ${timelineExpanded ? 'max-h-72 overflow-y-auto overscroll-contain pr-1' : ''}`}>
                                   {visibleMatchEventRows.map((event, index) => (
-                                    <div key={`${event.id || event.label}-${event.icon}-${index}`} className={`grid grid-cols-[54px_28px_minmax(0,1fr)] items-start gap-1.5 border-b border-white/[0.055] px-1.5 py-1.5 text-xs last:border-b-0 sm:grid-cols-[68px_30px_minmax(0,1fr)] sm:gap-2 ${!timelineExpanded && index >= 3 ? 'hidden sm:grid' : ''}`}>
+                                    <div key={`${event.id || event.label}-${event.icon}-${index}`} className={`grid-cols-[54px_28px_minmax(0,1fr)] items-start gap-1.5 border-b border-white/[0.055] px-1.5 py-1.5 text-xs last:border-b-0 sm:grid-cols-[68px_30px_minmax(0,1fr)] sm:gap-2 ${!timelineExpanded && !mobileSummary.has(event.id) ? 'hidden sm:grid' : 'grid'}`}>
                                       <span className="font-black tabular-nums text-slate-500">{event.hasMinute ? event.minuteLabel : 'Sin minuto registrado'}</span>
                                       <span className={`flex h-6 w-6 items-center justify-center rounded-lg border text-[9px] font-black leading-none text-white ${event.tone}`}>{event.badgeIcon || event.icon}</span>
                                       <span className={`min-w-0 font-semibold ${event.side === 'caudal' ? 'text-emerald-100' : event.side === 'rival' ? 'text-red-100' : 'text-slate-200'}`}>
                                         <span className="flex min-w-0 items-center gap-1.5">
-                                          <span className={event.key === 'substitution' ? 'min-w-0 break-words' : 'min-w-0 truncate'} title={`${event.typeLabel ? `${event.typeLabel}: ` : ''}${event.label}${event.detail ? ` ${event.detail}` : ''}`}>{event.typeLabel ? `${event.typeLabel}: ` : ''}{event.label}{event.detail ? ` ${event.detail}` : ''}</span>
+                                          <span className={event.key === 'substitution' ? 'min-w-0 break-words' : 'min-w-0 truncate'} title={`${event.typeLabel ? `${event.typeLabel}: ` : ''}${event.label}${event.detail ? ` ${event.detail}` : ''}`}>{event.typeLabel ? `${event.typeLabel}: ` : ''}{event.key === 'substitution' && <span aria-hidden="true" className="text-red-400">↓ </span>}{event.label}{event.detail ? ` ${event.detail}` : ''}</span>
                                           {event.videoUrl ? (
                                             <a
                                               href={event.videoUrl}
@@ -34495,18 +34500,18 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
                                             </a>
                                           ) : null}
                                         </span>
-                                        {event.key === 'substitution' ? <span className="mt-0.5 block break-words text-[11px] font-bold text-sky-200">Entra {event.secondaryPlayerName}</span> : null}
+                                        {event.key === 'substitution' ? <span className="mt-0.5 block break-words text-[11px] font-bold text-emerald-300"><span aria-hidden="true">↑ </span>Entra {event.secondaryPlayerName}</span> : null}
                                         {event.assist ? <span className="mt-0.5 block truncate text-[11px] font-bold text-caudal-electric" title={`Asistencia: ${event.assist}`}>Asistencia: {event.assist}</span> : null}
                                       </span>
                                     </div>
                                   ))}
                                 </div>
-                                {hiddenMatchEventCountMobile ? (
-                                  <button type="button" onClick={() => setExpandedMatchTimelines((current) => ({ ...current, [match.id]: !timelineExpanded }))} className="mt-1 w-full rounded-lg px-1.5 py-1 text-left text-[11px] font-black uppercase tracking-[0.12em] text-slate-500 transition hover:bg-white/5 hover:text-slate-300 sm:hidden">{timelineExpanded ? 'Ver menos' : `+${hiddenMatchEventCountMobile} eventos más`}</button>
-                                ) : null}
-                                {hiddenMatchEventCountDesktop ? (
-                                  <button type="button" onClick={() => setExpandedMatchTimelines((current) => ({ ...current, [match.id]: !timelineExpanded }))} className="mt-1 hidden w-full rounded-lg px-1.5 py-1 text-left text-[11px] font-black uppercase tracking-[0.12em] text-slate-500 transition hover:bg-white/5 hover:text-slate-300 sm:block">{timelineExpanded ? 'Ver menos' : `+${hiddenMatchEventCountDesktop} eventos más`}</button>
-                                ) : null}
+                                {(hiddenMatchEventCountMobile > 0 || hiddenMatchEventCountDesktop > 0 || timelineExpanded) && (
+                                  <button type="button" aria-expanded={timelineExpanded} aria-controls={`match-timeline-${match.id}`} onClick={() => setExpandedMatchTimelines(current => ({ ...current, [match.id]: !timelineExpanded }))} className={`mt-2 min-h-9 w-full items-center justify-between rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-bold text-slate-200 hover:bg-white/10 focus-visible:ring-2 focus-visible:ring-caudal-electric ${!timelineExpanded && !hiddenMatchEventCountDesktop ? 'flex sm:hidden' : 'flex'}`}>
+                                    {timelineExpanded ? 'Ver menos' : <><span className="sm:hidden">+{hiddenMatchEventCountMobile} eventos más</span><span className="hidden sm:inline">+{hiddenMatchEventCountDesktop} eventos más</span></>}
+                                    <span aria-hidden="true" className="text-caudal-electric">{timelineExpanded ? '\u25b4' : '\u25be'}</span>
+                                  </button>
+                                )}
                               </div>
                             ) : (
                               <div className="rounded-2xl border border-white/10 bg-slate-950/[0.18] px-3 py-3 text-xs font-semibold text-slate-500">
