@@ -29,6 +29,9 @@ begin
      or (select count(*) from public.partido_alineacion_slots where partido_id=target and scope='stats')<>11
      or (select count(distinct jugador_id) from public.partido_alineacion_slots where partido_id=target and scope='stats')<>11 then raise exception 'Expected 20 unique callups and 11 unique starters'; end if;
   if exists(select 1 from public.partido_alineacion_slots l where l.partido_id=target and l.scope='stats' and not exists(select 1 from public.partido_convocados c where c.partido_id=target and c.jugador_id=l.jugador_id)) then raise exception 'XI outside callup'; end if;
+  if exists(select 1 from public.partido_convocados c where c.partido_id=target and (
+    (select count(*) from public.partido_estadisticas_jugador s where s.partido_id=target and s.jugador_id=c.jugador_id)<>1
+    or not exists(select 1 from public.partido_estadisticas_jugador s where s.partido_id=target and s.jugador_id=c.jugador_id and lower(btrim(s.role))=case when exists(select 1 from public.partido_alineacion_slots l where l.partido_id=target and l.scope='stats' and l.jugador_id=c.jugador_id) then 'titular' else 'suplente' end))) then raise exception 'Unexpected statistics for the confirmed 20 players'; end if;
   if exists(select 1 from public.partido_estadisticas_jugador s where s.partido_id=target and nullif(btrim(s.minutes),'') is not null and btrim(s.minutes)!~'^[0-9]+([.][0-9]+)?$') then raise exception 'Unexpected minutes format'; end if;
   select coalesce(sum(case when btrim(minutes)~'^[0-9]+([.][0-9]+)?$' then minutes::numeric else 0 end),0) into total_minutes from public.partido_estadisticas_jugador where partido_id=target;
   if total_minutes<>990 then raise exception 'Expected 990 minutes, found %',total_minutes; end if;

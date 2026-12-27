@@ -47,7 +47,6 @@ try {
  create function public.current_jugador_id() returns uuid language sql stable as $$ select nullif(current_setting('fixture.player',true),'')::uuid $$;
  create function public.is_player() returns boolean language sql stable as $$ select current_setting('fixture.role',true)='player' $$;
  create function public.current_membership() returns table(user_id uuid,club_id uuid,role text,jugador_id uuid,is_active boolean) language sql stable as $$ select auth.uid(),'${club}'::uuid,current_setting('fixture.role',true),public.current_jugador_id(),true where auth.uid() is not null $$;
- create function public.is_player_match_publishable(text,text) returns boolean language sql stable as $$ select $2::date < current_date and lower($1) not in ('cancelado','aplazado','suspendido') $$;
  create function public.has_authorized_staff_scope() returns boolean language sql stable as $$ select auth.uid() is not null and current_setting('fixture.role',true) in ('owner','staff') $$;
  create function public.can_write_match(uuid) returns boolean language sql stable security definer as $$ select public.has_authorized_staff_scope() and exists(select 1 from public.partidos p join public.club_team_seasons c on c.id=p.club_team_season_id join public.club_seasons s on s.id=c.season_id where p.id=$1 and c.id='${cts}' and s.status='open') $$;
  grant select,insert,update,delete on all tables in schema public to authenticated;
@@ -61,7 +60,12 @@ try {
  insert into partido_convocados values('${match}','${a}','A'),('${match}','${b}','B'),('${match}','${c}','C'),('${match}','${d}','D');
  insert into partido_alineacion_slots values('${match}','${c}','C','stats',0),('${pending}','${b}','B','stats',0);
  insert into partido_eventos_sustitucion values('${match}','${b}','${c}');`);
+ await exec(extract('supabase_player_match_publication_gate.sql','is_player_match_publishable'));
  await exec(squad);await exec(overview);await exec(summary);
+ for (const table of ['partido_estadisticas_jugador','partido_convocados','partido_alineacion_slots','partido_eventos_sustitucion','partido_eventos_gol','partido_snapshots_tacticos']) {
+   await exec(`alter table ${table} enable row level security;create policy staff_scope on ${table} for all to authenticated using (public.can_write_match(partido_id)) with check (public.can_write_match(partido_id));`);
+ }
+ await exec(`alter table partidos enable row level security;create policy staff_scope on partidos for all to authenticated using (public.can_write_match(id)) with check (public.can_write_match(id));`);
  await exec(`revoke all on function public.save_match_squad_lineup_atomic(uuid,text,jsonb,jsonb),public.get_my_player_analysis_overview(text,text),public.get_my_player_analysis_summary() from public,anon;grant execute on function public.save_match_squad_lineup_atomic(uuid,text,jsonb,jsonb),public.get_my_player_analysis_overview(text,text),public.get_my_player_analysis_summary() to authenticated;`);
  const signatures=['save_match_squad_lineup_atomic(uuid,text,jsonb,jsonb)','get_my_player_analysis_overview(text,text)','get_my_player_analysis_summary()'];
  const metadata=async()=>query(`select oid,proacl::text,proowner,prosecdef,proconfig,provolatile,pg_get_functiondef(oid) as def from pg_proc where oid in (${signatures.map(s=>`'public.${s}'::regprocedure`).join(',')}) order by oid`);
@@ -76,6 +80,7 @@ try {
  await save(match);assert.equal(await selectRole(match,a),'Fuera');
  assert.equal((await query(`select yellow_count from partido_estadisticas_jugador where jugador_id='${a}'`))[0].yellow_count,1);
  await assert.rejects(save(other),{code:'42501'});
+ await exec("select set_config('fixture.role','owner',false)");await save(match);await exec("select set_config('fixture.role','staff',false)");
  await exec('reset role');await exec(`update club_seasons set status='closed'`);await exec('set role authenticated');await assert.rejects(save(match),{code:'42501'});await exec('reset role');await exec(`update club_seasons set status='open'`);
  await exec(`select set_config('fixture.role','player',false);select set_config('fixture.player','${b}',false);set role authenticated;`);
  const over=()=>query("select matches_played,starts,bench_entries,yellow_cards from get_my_player_analysis_overview('all','all')");
@@ -83,6 +88,7 @@ try {
  assert.deepEqual((await over())[0],{matches_played:1,starts:0,bench_entries:1,yellow_cards:0});
  assert.deepEqual((await summ())[0],{matches:1,starts:0,bench_entries:1,yellow_cards:'0'});
  await assert.rejects(save(match),{code:'42501'});
+ assert.deepEqual(await query('select * from partido_estadisticas_jugador'),[]);
  await exec(`select set_config('fixture.player','${d}',false)`);assert.equal((await over())[0].matches_played,0);assert.equal((await over())[0].yellow_cards,1);
  await exec(`select set_config('fixture.player','${a}',false)`);assert.equal((await over())[0].matches_played,0);assert.equal((await over())[0].starts,0);
  await exec('reset role');await exec("select set_config('request.jwt.claim.sub','',false)");
@@ -91,6 +97,7 @@ try {
  const names=['KHALIFA','SUFYAN','ABDE','LUKAKU','MOEZ',...Array.from({length:20},(_,i)=>`Player ${i+1}`)];
  for (const [i,name] of names.entries()) {const pid=id(100+i),member=id(200+i);await exec(`insert into jugadores(id,name,shirt_name,global_player_id,membership_id) values('${pid}','${name}','${name}','${pid}','${pid}');insert into player_team_memberships values('${pid}','${pid}','${team}');insert into club_team_season_players values('${member}','${cts}','${pid}',null);insert into legacy_jugador_cts_links_v1 values('${pid}','${member}');insert into partido_estadisticas_jugador(partido_id,jugador_id,player_name,role,minutes) values('${alSalam}','${pid}','${name}','${i<2||i>=5&&i<16?'Titular':'Suplente'}','${i<5?0:i<14?45:i<16?90:i<23?45:45}');`);if(i>=5)await exec(`insert into partido_convocados values('${alSalam}','${pid}','${name}')`);if(i>=5&&i<16)await exec(`insert into partido_alineacion_slots values('${alSalam}','${pid}','${name}','stats',${i-5})`);}
  // 18 x45 + 2 x90 = 990.
+ await exec(read('supabase_match_participation_roles_v1_preflight.sql'));
  const snapshot=await query(`select to_jsonb(s) as row from partido_estadisticas_jugador s where partido_id='${alSalam}' order by jugador_id`);
  await exec(read('supabase_al_salam_roles_repair_v1.sql'));
  await exec(read('supabase_al_salam_roles_repair_v1_verify.sql'));
