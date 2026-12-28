@@ -77,7 +77,8 @@ export function rankIndividuals(rows, field, limit = 6) {
 }
 
 export function buildRealIndividualMemory({ context, matches = [], competitions = [], source = {}, includeAllPlayers = false }) {
-  const played = matches.filter((match) => match.result);
+  const officialMatches = matches.filter((match) => match.result && ['league', 'cup'].includes(match.competition?.kind));
+  const played = officialMatches;
   const byMatch = new Map(played.map((match) => [match.id, match]));
   const coverage = { unattributedStats: 0, conflictingStats: 0, unattributedGoals: 0,
     incompleteGoalMatches: 0, unattributedSlots: 0, invalidPlayers: 0, minuteConflicts: 0 };

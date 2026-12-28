@@ -42,7 +42,7 @@ function image(pdf, data, x, y, w, h) {
 }
 function crest(pdf, data, x, y, w, h) {
   if (image(pdf, data, x, y, w, h)) return;
-  pdf.setDrawColor(...C.line); pdf.circle(x + w / 2, y + h / 2, Math.min(w, h) / 2 - .5, 'S');
+  fill(pdf, x, y, w, h, C.mist, 2);
 }
 function titleFit(pdf, value, x, y, width, color = C.paper) {
   fit(pdf, value, x, y, width, 10.2, color, true, 'center');

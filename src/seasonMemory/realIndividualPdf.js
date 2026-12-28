@@ -211,7 +211,7 @@ export function renderIndividualGlobal(pdf, individual, sections, model) {
 
 export function renderIndividualCompetition(pdf, competition, individual, sections, model) {
   const group = individual?.byCompetition?.find((item) => item.id === competition.id);
-  if (!group?.rows.length) return;
+  if (!group?.rows.length) { if (['league','cup'].includes(competition.kind)) { const page = newPage(pdf, 'Competici?n oficial', competitionColor(competition.kind)); sections.push({ name: 'Competici?n oficial', page }); title(pdf, 'COMPETICI?N OFICIAL', 'Sin participaci?n en competici?n oficial'); } return; }
   const color = competitionColor(competition.kind);
   const scope = `${competition.name} · Temporada ${selectedSeason(model.context.seasonLabel)}`;
   if (group.rows.length >= 3
