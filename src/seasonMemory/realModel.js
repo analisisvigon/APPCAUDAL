@@ -312,10 +312,15 @@ export function buildRealSeasonMemory({ context, matches = [], catalog = [], unl
     Object.keys(newTotals()).forEach((key) => { acc[key] += competition.totals[key]; });
     return acc;
   }, newTotals()));
-  const individualMemory = individual
+  const officialMatches = selected.filter(match => ['league', 'cup'].includes(match.competition?.kind));
+  const officialCompetitions = competitions.filter(competition => ['league', 'cup'].includes(competition.kind));
+  const matchIndividualMemory = individual
     ? attachPositionUsage(buildRealIndividualMemory({ context, matches: selected, competitions, source: individual,
       includeAllPlayers: includeAllIndividualPlayers }), selected, individual) : null;
-  const matchCards = buildRealMatchCards({ context, matches: selected, individual: individualMemory,
+  const individualMemory = individual
+    ? attachPositionUsage(buildRealIndividualMemory({ context, matches: officialMatches,
+      competitions: officialCompetitions, source: individual, includeAllPlayers: includeAllIndividualPlayers }), officialMatches, individual) : null;
+  const matchCards = buildRealMatchCards({ context, matches: selected, individual: matchIndividualMemory,
     source: individual, videoSelections });
   const physical = competitionId === 'all'
     ? buildRealPerformanceMemory({ context, source: performance }) : null;

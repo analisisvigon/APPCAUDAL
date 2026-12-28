@@ -56,7 +56,7 @@ assert.equal(card.formation, '4-4-2');
 assert.equal(card.lineupCoverage, 11);
 assert.equal(card.lineup.length, 11);
 assert.equal(card.bench.length, 9);
-assert.equal(model.individual.totals.minutes, 990, 'se conservan los minutos totales efectivos del encuentro');
+assert.equal(model.individual.totals.minutes, 0, 'los amistosos quedan fuera de las fichas individuales oficiales');
 assert.equal(card.captainPlayerId, players[0].id);
 assert.equal(card.timeline[0].team, 'rival');
 assert.equal(card.timeline.find((event) => event.incident === 'yellow1').minuteText, '45+2');
@@ -130,7 +130,7 @@ assert.equal(loadedSnapshot.sourceErrors.find(error=>error.source==='partido_eve
 const loadedModel = buildRealSeasonMemory({ context, ...loadedSnapshot, now:new Date('2026-12-27T12:00:00') });
 assert.equal(loadedModel.totals.played,1);
 assert.equal(loadedModel.totals.draws,1);
-assert.equal(loadedModel.individual.totals.minutes,990);
+assert.equal(loadedModel.individual.totals.minutes,0);
 assert.equal(loadedModel.matchCards[0].lineupCoverage,11);
 assert.equal(loadedModel.matchCards[0].bench.length,9);
 assert.equal(loadedModel.matchCards[0].goals.length,2);
