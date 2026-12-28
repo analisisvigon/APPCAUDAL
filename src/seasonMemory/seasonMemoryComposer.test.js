@@ -42,11 +42,11 @@ const cardsPdf = composeSeasonMemoryPdf({
   model,
   trainingCards: [{ id: 's-1', pageCount: 2 }],
 });
-assert.equal(cardsPdf.seasonMemoryTrainingPageMap.get('s-1'), 12, 'la ficha comienza después de la portada y el índice reales');
-cardsPdf.setPage(12);
+assert.equal(cardsPdf.seasonMemoryTrainingPageMap.get('s-1'), 13, 'la ficha sigue al índice y al separador del microciclo');
+cardsPdf.setPage(13);
 assert.ok(Math.abs(cardsPdf.internal.pageSize.getWidth() - 297) < 0.01);
 assert.ok(Math.abs(cardsPdf.internal.pageSize.getHeight() - 210) < 0.01);
-cardsPdf.setPage(13);
+cardsPdf.setPage(14);
 assert.ok(Math.abs(cardsPdf.internal.pageSize.getWidth() - 297) < 0.01, 'las fichas de dos páginas mantienen orientación horizontal');
 
 const consecutiveRows = Array.from({ length: 6 }, (_, index) => ({
@@ -61,8 +61,23 @@ const consecutivePdf = composeSeasonMemoryPdf({
   trainingCards: consecutiveRows.map((row, index) => ({ id: row.id, pageCount: index % 2 ? 2 : 1 })),
 });
 const starts = consecutiveRows.map((row) => consecutivePdf.seasonMemoryTrainingPageMap.get(row.id));
-assert.deepEqual(starts, [12, 13, 15, 16, 18, 19], 'seis sesiones consecutivas conservan su correspondencia y páginas físicas');
+assert.deepEqual(starts, [13, 14, 16, 18, 20, 21], 'seis sesiones conservan su correspondencia tras los separadores');
 starts.forEach((page) => { consecutivePdf.setPage(page); assert.ok(Math.abs(consecutivePdf.internal.pageSize.getWidth() - 297) < 0.01); });
+const longSessions = Array.from({ length: 201 }, (_, index) => ({
+  id: `long-${index}`, session_date: `2026-09-${String(index % 28 + 1).padStart(2, '0')}`,
+  session_number: index + 1, mc_number: index === 200 ? null : Math.floor(index / 4) + 1,
+  minutes: 60, taskCount: 2,
+}));
+const longPdf = composeSeasonMemoryPdf({ context, rosterData: { active: [], historical: [] },
+  training: { sessions: longSessions, realizedCount: 201, minutes: 12060 }, model,
+  trainingCards: longSessions.map(({ id }) => ({ id, pageCount: 1 })) });
+assert.equal(longPdf.seasonMemoryTrainingPageMap.size, 201);
+assert.equal(longPdf.seasonMemoryMicrocyclePageMap.size, 51);
+assert.equal(new Set([...longPdf.seasonMemoryTrainingPageMap.values()]).size, 201);
+const internalTargets = new Set(Array.from({ length: longPdf.getNumberOfPages() }, (_, index) =>
+  longPdf.internal.getPageInfo(index + 1).pageContext.annotations || []).flat()
+  .filter((annotation) => annotation.type === 'link').map((annotation) => annotation.options?.pageNumber));
+for (const page of longPdf.seasonMemoryMicrocyclePageMap.values()) assert.ok(internalTargets.has(page), `microciclo en página ${page} enlazado`);
 for (const count of [25, 26, 30, 35, 45]) {
   const active = Array.from({ length: count }, (_, index) => ({
     globalPlayerId: `qa-${count}-${index}`,

@@ -145,8 +145,9 @@ function trainingDate(value) {
 function trainingGroups(rows) {
   const groups = new Map();
   for (const row of rows) {
-    const key = row.mc_number == null ? 'unassigned' : `mc:${row.mc_number}`;
-    if (!groups.has(key)) groups.set(key, { key, mcNumber: row.mc_number ?? null, rows: [], from: row.session_date, to: row.session_date });
+      const key = row.mc_number == null ? 'unassigned' : `mc:${row.mc_number}`;
+    if (!groups.has(key)) groups.set(key, { key, mcNumber: row.mc_number ?? null, rows: [], from: row.session_date, to: row.session_date,
+      periodLabel: row.period_label || row.period_name || null });
     const group = groups.get(key);
     group.rows.push(row);
     if (row.session_date < group.from) group.from = row.session_date;
@@ -189,7 +190,7 @@ function addTrainingIndexPage(pdf, context, entries, pageStarts, indexPage) {
   addFooter(pdf, context, 'landscape');
 }
 
-function addTrainingChapter(pdf, context, training, trainingCards = null) {
+function addTrainingChapterLegacy(pdf, context, training, trainingCards = null) {
   addChapterCover(pdf, context, '04', 'Sesiones de entrenamiento', 'Cuaderno histórico, microciclos y sesiones realizadas.');
   const rows = training?.sessions || [];
   const cards = Array.isArray(trainingCards) ? trainingCards : [];
@@ -226,6 +227,85 @@ function addTrainingChapter(pdf, context, training, trainingCards = null) {
   // Keep the map on the document so the browser adapter can fill the reserved
   // pages with the original React print cards after this synchronous layout.
   Object.defineProperty(pdf, 'seasonMemoryTrainingPageMap', { value: pageStarts, enumerable: false, configurable: true });
+}
+function addTrainingChapter(pdf, context, training, trainingCards = null) {
+  addChapterCoverV2(pdf, context, '04', 'Sesiones de entrenamiento', 'Microciclos y sesiones realizadas.');
+  const rows = training?.sessions || [];
+  const cards = Array.isArray(trainingCards) ? trainingCards : [];
+  if (cards.length && (cards.length !== rows.length || rows.some((row) => !cards.some((card) => card.id === row.id))))
+    throw new Error('La exportación de Sesiones no contiene una ficha para cada sesión realizada.');
+  const cardsById = new Map(cards.map((card) => [card.id, card]));
+  const groups = trainingGroups(rows).map((group) => ({ ...group,
+    periodLabel: training?.groups?.find((item) => item.key === group.key)?.periodLabel || group.periodLabel,
+    rows: [...group.rows]
+    .sort((a, b) => String(a.session_date).localeCompare(String(b.session_date)) || Number(a.session_number || 0) - Number(b.session_number || 0)) }));
+  const indexPages = Math.max(1, Math.ceil(groups.length / 18));
+  const pageStarts = new Map(); const groupStarts = new Map();
+  let page = pdf.getNumberOfPages() + indexPages + 1;
+  for (const group of groups) {
+    groupStarts.set(group.key, page++);
+    for (const session of group.rows) { pageStarts.set(session.id, page); page += Math.max(1, Number(cardsById.get(session.id)?.pageCount) || 1); }
+  }
+  for (let index = 0; index < indexPages; index++) {
+    newPage(pdf, '04 · Índice de microciclos', 'landscape');
+    text(pdf, 'Índice de microciclos', M, 41, { size: 18, bold: true });
+    text(pdf, visibleScope(context), M, 49, { size: 8, color: C.muted });
+    groups.slice(index * 18, (index + 1) * 18).forEach((group, offset) => {
+      const y = 61 + offset * 7.3; const minutes = group.rows.reduce((sum, row) => sum + (Number(row.minutes) || 0), 0);
+      const numbers = group.rows.map((row) => Number(row.session_number)).filter(Number.isFinite);
+      const range = numbers.length ? `${Math.min(...numbers)}-${Math.max(...numbers)}` : '—';
+      const label = group.mcNumber == null ? 'Sin microciclo' : `Microciclo ${group.mcNumber}`;
+      const period = group.periodLabel || group.period_name || group.seasonPeriod || '';
+      rect(pdf, M, y - 5, 269, 6, offset % 2 ? C.paper : C.soft, 1);
+      text(pdf, label, M + 3, y - .5, { size: 7, bold: true, maxWidth: 42 });
+      if (period) text(pdf, period, M + 48, y - .5, { size: 6, maxWidth: 37 });
+      text(pdf, `${trainingDate(group.from)} - ${trainingDate(group.to)}`, M + 88, y - .5, { size: 6 });
+      text(pdf, `${group.rows.length} ses. · nº ${range}`, M + 153, y - .5, { size: 6 });
+      text(pdf, formatTrainingDuration(minutes), M + 218, y - .5, { size: 6, align: 'right' });
+      text(pdf, String(groupStarts.get(group.key)), 278, y - .5, { size: 7, bold: true, align: 'right' });
+      pdf.link(M, y - 5, 269, 6, { pageNumber: groupStarts.get(group.key) });
+    });
+    addFooter(pdf, context, 'landscape');
+  }
+  for (const group of groups) {
+    newPage(pdf, group.mcNumber == null ? '04 · Sin microciclo' : `04 · Microciclo ${group.mcNumber}`, 'landscape');
+    const title = group.mcNumber == null ? 'Sesiones sin microciclo' : `Microciclo ${group.mcNumber}`;
+    text(pdf, title, M, 41, { size: 20, bold: true });
+    text(pdf, `${visibleScope(context)} · ${trainingDate(group.from)} - ${trainingDate(group.to)}${group.periodLabel ? ` · ${group.periodLabel}` : ''}`, M, 50, { size: 8, color: C.muted });
+    const crest = context?.crestDataUrl;
+    if (crest) addContainedImage(pdf, crest, 258, 27, 24, 24);
+    const minutes = group.rows.reduce((sum, row) => sum + (Number(row.minutes) || 0), 0);
+    const tasks = group.rows.reduce((sum, row) => sum + (Number(row.taskCount) || 0), 0);
+    const values = [['Sesiones', group.rows.length], ['Tiempo total', formatTrainingDuration(minutes)],
+      ['Media por sesión', formatTrainingDuration(Math.round(minutes / group.rows.length))], ['Tareas', tasks]];
+    values.forEach(([label, value], i) => { const x = M + i * 68; rect(pdf, x, 61, 63, 24, C.soft, 2);
+      text(pdf, label, x + 4, 69, { size: 7, color: C.muted }); text(pdf, value, x + 4, 80, { size: 14, bold: true }); });
+    text(pdf, 'Tiempo de entrenamiento por sesión', M, 101, { size: 10, bold: true });
+    const max = Math.max(1, ...group.rows.map((row) => Number(row.minutes) || 0));
+    const step = Math.min(20, 253 / Math.max(1, group.rows.length));
+    group.rows.forEach((session, i) => { const x = M + i * step; const height = 34 * (Number(session.minutes) || 0) / max;
+      rect(pdf, x, 143 - height, Math.max(2, step - 3), height, themeAccent(context), 1);
+      text(pdf, session.session_number || i + 1, x + (step - 3) / 2, 151, { size: 6, align: 'center' }); });
+    const breakdown = training?.analysis?.microcycleBreakdown?.find((row) => row.key === group.key);
+    const types = (breakdown?.types || []).filter((row) => row.count > 0);
+    if (types.length) text(pdf, `Tipologías: ${types.map((row) => `${row.label} ${row.count}`).join(' · ')}`, M, 164, { size: 6.5, maxWidth: 269 });
+    const objectives = (training?.objectives?.rows || []).filter((row) => row.microcycles?.some((item) => String(item.key) === String(group.mcNumber)))
+      .map((row) => row.name);
+    if (objectives.length) text(pdf, `Objetivos: ${objectives.join(' · ')}`, M, 175, { size: 6.5, maxWidth: 269 });
+    text(pdf, 'Duraciones acreditadas; las actividades simultáneas no duplican el tiempo.', M, 184, { size: 7, color: C.muted });
+    addFooter(pdf, context, 'landscape');
+    for (const session of group.rows) {
+      const count = Math.max(1, Number(cardsById.get(session.id)?.pageCount) || 1);
+      for (let i = 0; i < count; i++) {
+        pdf.addPage('a4', 'landscape');
+        if (!cards.length) { addHeader(pdf, `04 · Sesión ${session.session_number || ''}`, 'landscape');
+          text(pdf, `${trainingDate(session.session_date)} · ${formatTrainingDuration(session.minutes)}`, M, 42, { size: 12, bold: true });
+          addFooter(pdf, context, 'landscape'); }
+      }
+    }
+  }
+  Object.defineProperty(pdf, 'seasonMemoryTrainingPageMap', { value: pageStarts, enumerable: false, configurable: true });
+  Object.defineProperty(pdf, 'seasonMemoryMicrocyclePageMap', { value: groupStarts, enumerable: false, configurable: true });
 }
 function addGroupMetricPage(pdf, context, title, rows, subtitle = '') {
   newPage(pdf, title);
@@ -361,6 +441,39 @@ function addEvolutionCompact(pdf, state, sessions) {
     text(pdf, label, x + barW / 2, top + chartH + 5.5, { size: 6, align: 'center', color: C.muted });
   });
   state.cursor += 65; return state;
+}
+function addMicrocycleVolumeCharts(pdf, context, state, sessions) {
+  const groups = trainingGroups(sessions || []).filter((group) => group.mcNumber != null);
+  if (!groups.length) return state;
+  for (let offset = 0; offset < groups.length; offset += 12) {
+    state = groupNeed(pdf, context, state, 155, '05.1 · Entrenamientos');
+    const chunk = groups.slice(offset, offset + 12).map((group) => ({
+      label: `MC ${group.mcNumber}`, count: group.rows.length,
+      minutes: group.rows.reduce((sum, row) => sum + (Number(row.minutes) || 0), 0),
+    }));
+    text(pdf, `Tiempo de entrenamiento por microciclo · ${offset + 1}-${offset + chunk.length}`, M, state.cursor + 6, { size: 9, bold: true });
+    const charts = [
+      ['Tiempo total', (row) => row.minutes, (row) => formatTrainingDuration(row.minutes)],
+      ['Media por sesión', (row) => row.minutes / row.count, (row) => formatTrainingDuration(Math.round(row.minutes / row.count))],
+      ['Sesiones realizadas', (row) => row.count, (row) => String(row.count)],
+    ];
+    charts.forEach(([title, value, display], chartIndex) => {
+      const top = state.cursor + 15 + chartIndex * 43; const baseline = top + 29;
+      text(pdf, title, M, top, { size: 7, bold: true });
+      const maximum = Math.max(1, ...chunk.map(value)); const step = 182 / chunk.length;
+      pdf.setDrawColor(...C.line); pdf.line(M, baseline, 196, baseline);
+      chunk.forEach((row, i) => {
+        const x = M + i * step + step * .2; const w = step * .6;
+        const h = Math.max(.3, 18 * value(row) / maximum);
+        rect(pdf, x, baseline - h, w, h, themeAccent(context), .5);
+        text(pdf, display(row), x + w / 2, baseline - h - 1.5, { size: 5.1, align: 'center' });
+        text(pdf, row.label, x + w / 2, baseline + 4.5, { size: 5.1, align: 'center', color: C.muted });
+      });
+    });
+    text(pdf, 'Tiempo de entrenamiento acreditado; no representa carga física ni intensidad.', M, state.cursor + 149, { size: 6, color: C.muted });
+    state.cursor += 157;
+  }
+  return state;
 }
 function addDistributionCompact(pdf, context, state, title, rows, denominator, totalActivities, columns = 1) {
   if ((totalActivities === 1 || totalActivities === 2) && columns === 1) { columns = totalActivities; totalActivities = pdf.__groupActivityCount || denominator; }
@@ -822,7 +935,7 @@ function addGroupChapterV2(pdf, context, training, model) {
   if (!analysis) { text(pdf, 'Análisis de entrenamientos no disponible.', M, state.cursor, { size: 8, color: C.muted }); addFooter(pdf, context); return; }
   pdf.__groupActivityCount = analysis.activityCount;
   state = addGroupMetricsCompact(pdf, context, state, analysis, training);
-  state = addEvolutionCompact(pdf, state, training?.sessions);
+  state = addMicrocycleVolumeCharts(pdf, context, state, training?.sessions);
   const dates = (training?.sessions || []).map((row) => row.session_date).filter(Boolean).sort();
   if (dates.length) { const period = dates[0] === dates[dates.length - 1] ? memoryDate(dates[0]) : `${memoryDate(dates[0])} – ${memoryDate(dates[dates.length - 1])}`; text(pdf, `Periodo analizado: ${period} · franjas sumadas una vez`, M, state.cursor - 2, { size: 5.5, color: C.muted }); }
   const microRows = analysis.microcycles || [];
