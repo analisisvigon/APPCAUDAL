@@ -5,6 +5,38 @@ import { formatTrainingDuration } from './seasonMemoryTrainingUtils.js';
 const chapters = [['cover', 'Portada'], ['summary', 'Resumen'], ['roster', '01. Plantilla'], ['players', '02. Jugadores'], ['competitions', '03. Competiciones'], ['sessions', '04. Sesiones de entrenamiento'], ['group', '05. Análisis grupal']];
 export const SEASON_MEMORY_CHAPTERS = chapters;
 
+export function SeasonMemorySummaryDashboard({ context, rosterData, training, model }) {
+  const active = rosterData?.active || [];
+  const count = (type) => active.filter((player) => (player.membershipType || 'regular') === type).length;
+  const total = (kinds) => model?.competitions?.filter((item) => kinds.includes(item.kind))
+    .reduce((acc, item) => {
+      for (const key of ['played', 'wins', 'draws', 'losses', 'goalsFor', 'goalsAgainst']) acc[key] += Number(item.totals?.[key] || 0);
+      return acc;
+    }, { played: 0, wins: 0, draws: 0, losses: 0, goalsFor: 0, goalsAgainst: 0 });
+  const official = total(['league', 'cup']);
+  const friendly = total(['friendly']);
+  const metric = (label, value) => <div className="season-memory-summary-metric"><span>{label}</span><b>{value ?? '—'}</b></div>;
+  const result = (label, values) => <div className="season-memory-summary-block"><h3>{label}</h3>
+    {metric('Partidos disputados', values?.played)}
+    {metric('Victorias / Empates / Derrotas', values ? `${values.wins} / ${values.draws} / ${values.losses}` : null)}
+    {metric('Goles a favor / en contra', values ? `${values.goalsFor} / ${values.goalsAgainst}` : null)}
+    {metric('Diferencia', values ? values.goalsFor - values.goalsAgainst : null)}
+    {values?.played ? metric('Victorias', `${Math.round(values.wins / values.played * 100)} %`) : null}</div>;
+  return <section className="season-memory-summary-document season-memory-document-page" aria-label="Resumen documental de temporada">
+    <header><p>MEMORIA DE TEMPORADA</p><h2>{context?.displayName || 'Equipo'}</h2><span>{context?.seasonLabel || 'Temporada'}</span></header>
+    <div className="season-memory-summary-block"><h3>Plantilla</h3>{metric('Jugadores activos', rosterData?.active?.length)}
+      {metric('En la temporada', rosterData?.historical?.length)}{metric('Habituales', rosterData ? count('regular') : null)}
+      {metric('Primer equipo', rosterData ? count('first_team') : null)}{metric('Cantera', rosterData ? count('academy') : null)}</div>
+    <div className="season-memory-summary-block"><h3>Entrenamientos</h3>{metric('Sesiones realizadas', training?.realizedCount)}
+      {metric('Microciclos', training?.analysis?.microcycles?.length ?? training?.microcycles)}
+      {metric('Tiempo total', training?.minutes == null ? null : formatTrainingDuration(training.minutes))}
+      {metric('Media por sesión', training?.realizedCount && training?.minutes != null ? formatTrainingDuration(Math.round(training.minutes / training.realizedCount)) : null)}
+      {metric('Tareas', training?.analysis?.activityCount)}</div>
+    {result('Competición oficial', official)}{result('Amistosos', friendly)}
+    <footer>{context?.displayName || 'Equipo'} · {context?.seasonLabel || 'Temporada'} · NEXO CLUB</footer>
+  </section>;
+}
+
 function LegacySeasonMemoryHeader({ context, updatedAt, onExport, exportDisabled, exportLabel = 'Exportar informe de partidos', onExportFull, fullExportDisabled = false, fullExportLabel = 'Exportar memoria completa' }) {
   return <header className="rounded-2xl border border-white/10 bg-[#0b1220] p-4 text-white shadow-[0_16px_48px_rgba(0,0,0,0.2)]"><div className="flex flex-wrap items-center justify-between gap-4"><div className="flex min-w-0 items-center gap-3">{context?.crest ? <img src={context.crest} alt="" className="h-12 w-12 rounded-xl object-contain" /> : <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-white/10 text-xs font-black text-slate-400">NEXO</div>}<div className="min-w-0"><p className="text-[10px] font-black uppercase tracking-[0.18em] text-caudal-electric">Memoria de temporada</p><h2 className="truncate text-xl font-black">{context?.displayName || 'Equipo'}</h2><p className="text-xs text-slate-400">{context?.seasonLabel || 'Selecciona un CTS'}{updatedAt ? ` · Actualizada ${new Date(updatedAt).toLocaleString('es-ES')}` : ''}</p></div></div><div className="flex flex-wrap gap-2"><button type="button" disabled={fullExportDisabled} onClick={onExportFull} className="rounded-xl border border-caudal-electric/50 bg-caudal-electric px-4 py-2 text-xs font-bold text-slate-950 disabled:cursor-not-allowed disabled:opacity-40">{fullExportLabel}</button><button type="button" disabled={exportDisabled} onClick={onExport} className="rounded-xl border border-caudal-electric/40 bg-caudal-electric/10 px-4 py-2 text-xs font-bold text-caudal-electric disabled:cursor-not-allowed disabled:opacity-40">{exportLabel}</button></div></div></header>;
 }

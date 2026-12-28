@@ -3,7 +3,7 @@ import { loadRealSeasonMemoryContexts, loadRealSeasonMemorySnapshot, loadRealTra
 import { buildRealSeasonMemory } from './realModel.js';
 import { persistentVideoUrl } from './realMatchLinks.js';
 import { seasonMemoryDownloadName } from './downloadName.js';
-import { SeasonMemoryChapterCover, SeasonMemoryCover, SeasonMemoryHeader, SeasonMemorySummaryDocument, SeasonMemoryTabs } from './SeasonMemoryNavigation.jsx';
+import { SeasonMemoryChapterCover, SeasonMemoryCover, SeasonMemoryHeader, SeasonMemorySummaryDashboard as SeasonMemorySummaryDocument, SeasonMemoryTabs } from './SeasonMemoryNavigation.jsx';
 import { loadSeasonMemoryPlayers } from './realRosterData.js';
 import SeasonMemoryRoster from './SeasonMemoryRoster.jsx';
 import SeasonMemoryPlayers from './SeasonMemoryPlayers.jsx';

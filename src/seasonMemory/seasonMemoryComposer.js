@@ -65,13 +65,64 @@ function addFooter(pdf, context, orientation = 'portrait') { const { width, heig
 function newPage(pdf, title, orientation = 'portrait') { pdf.addPage('a4', orientation); addHeader(pdf, title, orientation); return pdf.getNumberOfPages(); }
 function addCover(pdf, context, crestDataUrl) { const { width, height } = PAGE.portrait; const accent = themeAccent(context); rect(pdf, 0, 0, width, height, C.dark); rect(pdf, 0, 0, 5, height, accent); text(pdf, 'NEXO CLUB', M, 28, { size: 13, bold: true, color: C.paper }); if (crestDataUrl) { try { const p = pdf.getImageProperties(crestDataUrl); const ratio = Math.min(72 / p.width, 72 / p.height); pdf.addImage(crestDataUrl, 'PNG', 105 - p.width * ratio / 2, 55, p.width * ratio, p.height * ratio, undefined, 'FAST'); } catch { /* el documento sigue siendo válido sin escudo */ } } else rect(pdf, 73, 58, 64, 64, [55, 65, 81], 5); text(pdf, 'MEMORIA DE TEMPORADA', M, 164, { size: 24, bold: true, color: C.paper }); text(pdf, context?.displayName || context?.teamName || 'Equipo', M, 184, { size: 14, bold: true, color: C.paper }); text(pdf, context?.seasonLabel || 'Temporada no seleccionada', M, 196, { size: 10, color: [203, 213, 225] }); text(pdf, 'Documentación deportiva · NEXO CLUB', M, 272, { size: 7, color: [203, 213, 225] }); }
 function addIndex(pdf, sections, context) { addHeader(pdf, 'Índice general'); text(pdf, 'ÍNDICE', M, 43, { size: 22, bold: true, color: C.dark }); text(pdf, `${context?.displayName || 'Equipo'} · ${context?.seasonLabel || ''}`, M, 52, { size: 8, color: C.muted }); let y = 70; sections.forEach((section) => { text(pdf, section.number || '', M, y, { size: 11, bold: true, color: C.muted }); text(pdf, section.title, M + 20, y, { size: 9, bold: true }); text(pdf, String(section.page), 196, y, { size: 9, bold: true, color: [37, 99, 235], align: 'right' }); pdf.setDrawColor(...C.line); pdf.line(M + 20, y + 4, 196, y + 4); pdf.link(M, y - 6, 182, 11, { pageNumber: section.page }); y += 14; }); addFooter(pdf, context); }
-function addSummary(pdf, context, roster, training, model) { newPage(pdf, 'Resumen de temporada'); const accent = themeAccent(context); text(pdf, 'Resumen de temporada', M, 42, { size: 21, bold: true }); text(pdf, visibleScope(context), M, 51, { size: 8, color: C.muted }); const blocks = [
+function addSummaryLegacy(pdf, context, roster, training, model) { newPage(pdf, 'Resumen de temporada'); const accent = themeAccent(context); text(pdf, 'Resumen de temporada', M, 42, { size: 21, bold: true }); text(pdf, visibleScope(context), M, 51, { size: 8, color: C.muted }); const blocks = [
   { title: 'PLANTILLA', rows: [['Jugadores activos', roster?.active?.length ?? '—'], ['Jugadores de la temporada', roster?.historical?.length ?? '—']] },
   { title: 'ENTRENAMIENTOS', rows: [['Sesiones realizadas', training?.realizedCount ?? '—'], ['Volumen total', training?.minutes == null ? '—' : formatTrainingDuration(training.minutes)]] },
   { title: 'COMPETICIÓN', rows: model?.totals?.played ? [['Partidos', model.totals.played], ['Victorias · Empates · Derrotas', `${model.totals.wins} · ${model.totals.draws} · ${model.totals.losses}`], ['Goles a favor · contra', `${model.totals.goalsFor} · ${model.totals.goalsAgainst}`]] : [['Estado', 'Sin partidos acreditados']] },
 ];
   blocks.forEach((block, index) => { const x = M + index * 61; const width = index === 2 ? 60 : 59; rect(pdf, x, 67, width, 65, C.soft, 3); rect(pdf, x, 67, width, 5, index === 0 ? accent : C.accent, 2); text(pdf, block.title, x + 5, 82, { size: 6.5, bold: true, color: C.muted }); block.rows.forEach(([label, value], rowIndex) => { const yy = 94 + rowIndex * 12; wrap(pdf, label, x + 5, yy, width - 10, { size: 5.2, color: C.muted, leading: 4.5 }); text(pdf, value, x + 5, yy + 7, { size: rowIndex === 0 ? 10 : 6.5, bold: true, maxWidth: width - 10 }); }); });
   rect(pdf, M, 151, 182, 80, [249, 250, 251], 3); text(pdf, 'ALCANCE DOCUMENTAL', M + 7, 164, { size: 7, bold: true, color: C.muted }); wrap(pdf, 'La memoria reúne exclusivamente registros acreditados del equipo y temporada seleccionados. Los datos ausentes se muestran como no disponibles y no se convierten en ceros.', M + 7, 175, 168, { size: 8, color: C.ink, leading: 5 }); if (!model?.totals?.played) wrap(pdf, 'No existen partidos disputados acreditados en este equipo y temporada.', M + 7, 211, 168, { size: 8, bold: true, color: C.muted }); addFooter(pdf, context); }
+function addSummary(pdf, context, roster, training, model) {
+  newPage(pdf, 'Resumen de temporada');
+  const accent = themeAccent(context);
+  text(pdf, 'La temporada en cifras', M, 40, { size: 20, bold: true });
+  text(pdf, visibleScope(context), M, 49, { size: 8, color: C.muted });
+  const active = roster?.active || [];
+  const memberships = { regular: 0, first_team: 0, academy: 0 };
+  active.forEach((player) => { memberships[player.membershipType || 'regular'] = (memberships[player.membershipType || 'regular'] || 0) + 1; });
+  const competitions = model?.competitions || [];
+  const summarize = (items) => items.reduce((total, item) => {
+    for (const key of ['played', 'wins', 'draws', 'losses', 'goalsFor', 'goalsAgainst']) total[key] += Number(item.totals?.[key] || 0);
+    return total;
+  }, { played: 0, wins: 0, draws: 0, losses: 0, goalsFor: 0, goalsAgainst: 0 });
+  const official = model ? summarize(competitions.filter((item) => ['league', 'cup'].includes(item.kind))) : null;
+  const friendly = model ? summarize(competitions.filter((item) => item.kind === 'friendly')) : null;
+  const metric = (label, value, x, y, width = 78) => {
+    text(pdf, label, x, y, { size: 7, color: C.muted, maxWidth: width - 18 });
+    text(pdf, value ?? '—', x + width, y, { size: 9, bold: true, align: 'right' });
+  };
+  const panel = (title, x, y, color) => {
+    rect(pdf, x, y, 88, 91, C.soft, 3); rect(pdf, x, y, 88, 4, color, 1);
+    text(pdf, title, x + 5, y + 13, { size: 8, bold: true });
+  };
+  panel('PLANTILLA', M, 61, accent);
+  text(pdf, roster?.active?.length ?? '—', M + 5, 89, { size: 24, bold: true });
+  text(pdf, 'jugadores activos', M + 31, 86, { size: 8, color: C.muted });
+  metric('En la temporada', roster?.historical?.length, M + 5, 101);
+  metric('Habituales', roster?.active ? memberships.regular : null, M + 5, 114);
+  metric('Primer equipo', roster?.active ? memberships.first_team : null, M + 5, 127);
+  metric('Cantera', roster?.active ? memberships.academy : null, M + 5, 140);
+  panel('ENTRENAMIENTOS', 108, 61, [22, 163, 74]);
+  text(pdf, training?.realizedCount ?? '—', 113, 89, { size: 24, bold: true });
+  text(pdf, 'sesiones realizadas', 139, 86, { size: 8, color: C.muted });
+  metric('Microciclos', training?.analysis?.microcycles?.length ?? training?.microcycles, 113, 101);
+  metric('Tiempo total', training?.minutes == null ? null : formatTrainingDuration(training.minutes), 113, 114);
+  metric('Media por sesión', training?.realizedCount && training?.minutes != null ? formatTrainingDuration(Math.round(training.minutes / training.realizedCount)) : null, 113, 127);
+  metric('Tareas', training?.analysis?.activityCount, 113, 140);
+  const competitionPanel = (title, result, x, color) => {
+    panel(title, x, 159, color);
+    text(pdf, result?.played ?? '—', x + 5, 187, { size: 24, bold: true });
+    text(pdf, 'partidos disputados', x + 31, 184, { size: 8, color: C.muted });
+    metric('Victorias / Empates / Derrotas', result ? `${result.wins} / ${result.draws} / ${result.losses}` : null, x + 5, 199);
+    metric('Goles a favor / en contra', result ? `${result.goalsFor} / ${result.goalsAgainst}` : null, x + 5, 212);
+    metric('Diferencia', result ? result.goalsFor - result.goalsAgainst : null, x + 5, 225);
+    if (result?.played) metric('Victorias', formatSeasonMemoryPercentage(result.wins / result.played * 100), x + 5, 238);
+  };
+  competitionPanel('COMPETICIÓN OFICIAL', official, M, accent);
+  competitionPanel('AMISTOSOS', friendly, 108, [124, 58, 237]);
+  text(pdf, 'Cifras acreditadas del equipo y temporada seleccionados.', M, 263, { size: 7, color: C.muted });
+  addFooter(pdf, context);
+}
 function addChapterCover(pdf, context, number, title, description) { newPage(pdf, title); const accent = themeAccent(context); const crest = context?.crestDataUrl || pdf.__seasonMemoryCrest; rect(pdf, 0, 23, 210, 274, C.dark); rect(pdf, 0, 23, 5, 274, accent); if (crest) { try { const p = pdf.getImageProperties(crest); const ratio = Math.min(28 / p.width, 28 / p.height); pdf.addImage(crest, 'PNG', 168, 37, p.width * ratio, p.height * ratio, undefined, 'FAST'); } catch { /* recurso opcional */ } } text(pdf, number, M, 150, { size: 64, bold: true, color: [75, 85, 99] }); text(pdf, title.toUpperCase(), M, 190, { size: 22, bold: true, color: C.paper }); wrap(pdf, description, M, 202, 175, { size: 9, color: [203, 213, 225], leading: 5 }); text(pdf, visibleScope(context), M, 266, { size: 8, color: [203, 213, 225] }); }
 function addRoster(pdf, context, roster, images = {}) { const rows = roster?.active || []; if (rows.length > 28) throw new Error('La plantilla supera la capacidad legible de una página A4.'); newPage(pdf, '01 · Plantilla'); text(pdf, `Plantilla activa · ${rows.length}`, M, 42, { size: 18, bold: true }); const groups = [['goalkeeper', 'Porteros'], ['defender', 'Defensas'], ['midfielder', 'Centrocampistas'], ['forward', 'Delanteros']].map(([key, label]) => ({ key, label, rows: rows.filter((player) => player.primaryNaturalPosition === key) })).filter((group) => group.rows.length); let cursor = 58; groups.forEach((group) => { text(pdf, `${group.label} · ${group.rows.length}`, M, cursor, { size: 7, bold: true, color: C.muted }); cursor += 5; group.rows.forEach((player, groupIndex) => { const col = groupIndex % 2; const x = M + col * 91; const y = cursor; rect(pdf, x, y - 7, 85, 14, groupIndex % 2 ? C.paper : C.soft, 1); const image = images[player.globalPlayerId]; if (image) { try { pdf.addImage(image, image.startsWith('data:image/png') ? 'PNG' : 'JPEG', x + 2, y - 5, 10, 10, undefined, 'FAST'); } catch { /* recurso opcional */ } } text(pdf, player.shirtName || player.name, x + 14, y - 1, { size: 7, bold: true, maxWidth: 42 }); text(pdf, `${player.number || '—'} · ${player.ageYears == null ? 'Edad —' : `${player.ageYears} años`}`, x + 82, y - 1, { size: 6, color: C.muted, align: 'right' }); text(pdf, `${player.foot || 'Pie no indicado'} · ${player.specificPositionLabel || 'Posición no indicada'}`, x + 14, y + 4, { size: 5.5, color: C.muted, maxWidth: 65 }); if (col === 1) cursor += 17; }); if (group.rows.length % 2) cursor += 17; }); addFooter(pdf, context); }
 function addCompetitionChapter(pdf, context, model) { addChapterCover(pdf, context, '03', 'Competiciones', 'Resultados, clasificaciones y partidos acreditados.'); const competitions = model?.competitions || []; newPage(pdf, '03 · Competiciones'); text(pdf, 'Competiciones', M, 42, { size: 20, bold: true }); competitions.forEach((comp, i) => { const y = 58 + i * 18; rect(pdf, M, y - 8, 182, 13, i % 2 ? C.paper : C.soft, 1); text(pdf, comp.name, M + 4, y, { size: 8, bold: true }); text(pdf, `${comp.totals.played} PJ · ${comp.totals.wins} V · ${comp.totals.draws} E · ${comp.totals.losses} D`, 192, y, { size: 7, color: C.muted, align: 'right' }); }); (model?.matches || []).forEach((match) => { newPage(pdf, 'Ficha de partido'); text(pdf, `${match.date} · ${match.competition?.name || 'Competición'}`, M, 42, { size: 12, bold: true }); text(pdf, `${match.isHome ? context?.teamName : match.opponent}  ${match.result ? `${match.result.goalsFor}-${match.result.goalsAgainst}` : 'Resultado no disponible'}  ${match.isHome ? match.opponent : context?.teamName}`, M, 58, { size: 12, bold: true }); const card = (model?.matchCards || []).find((item) => item.id === match.id); const videos = (card?.videos || []).map((video) => ({ ...video, url: safeUrl(video.url) })).filter((video) => video.url); if (videos.length) { text(pdf, 'Vídeos seleccionados', M, 86, { size: 8, bold: true }); videos.forEach((video, index) => { const y = 96 + index * 8; text(pdf, video.label || `Vídeo ${index + 1}`, M, y, { size: 8, color: [37, 99, 235] }); pdf.link(M, y - 5, 120, 7, { url: video.url }); }); } else text(pdf, 'Sin vídeos seleccionados.', M, 86, { size: 8, color: C.muted }); wrap(pdf, 'Ficha de partido generada con los datos acreditados disponibles. Los acontecimientos sin dato validado no se inventan.', M, videos.length ? 110 + videos.length * 8 : 98, 182, { size: 8, color: C.muted }); }); }
@@ -484,7 +535,7 @@ function addIndexV2(pdf, sections, context) {
 
 // Render institucional con el escudo sin compresion rapida, que producia
 // bordes blandos al ampliar la portada y las aperturas de capitulo.
-function addCoverV2(pdf, context, crestDataUrl) {
+function addCoverV2Legacy(pdf, context, crestDataUrl) {
   const { width, height } = PAGE.portrait; const accent = themeAccent(context);
   rect(pdf, 0, 0, width, height, C.dark); rect(pdf, 0, 0, 5, height, accent);
   text(pdf, 'NEXO CLUB', M, 28, { size: 13, bold: true, color: C.paper });
@@ -493,6 +544,29 @@ function addCoverV2(pdf, context, crestDataUrl) {
   text(pdf, 'MEMORIA DE TEMPORADA', M, 164, { size: 24, bold: true, color: C.paper }); text(pdf, context?.displayName || context?.teamName || 'Equipo', M, 184, { size: 14, bold: true, color: C.paper }); text(pdf, context?.seasonLabel || 'Temporada no seleccionada', M, 196, { size: 10, color: [203, 213, 225] }); text(pdf, 'Documentacion deportiva · NEXO CLUB', M, 272, { size: 7, color: [203, 213, 225] });
 }
 
+function addCoverV2(pdf, context, crestDataUrl) {
+  const accent = themeAccent(context);
+  rect(pdf, 0, 0, 210, 297, C.dark);
+  rect(pdf, 0, 0, 5, 297, accent);
+  rect(pdf, 19, 34, 172, 115, [26, 34, 49], 5);
+  if (crestDataUrl) {
+    try {
+      const image = pdf.getImageProperties(crestDataUrl);
+      const size = Math.min(48, image.width * 25.4 / 90, image.height * 25.4 / 90);
+      const scale = Math.min(size / image.width, size / image.height);
+      const format = crestDataUrl.startsWith('data:image/png') ? 'PNG' : 'JPEG';
+      pdf.addImage(crestDataUrl, format, 105 - image.width * scale / 2,
+        55 + (48 - image.height * scale) / 2, image.width * scale, image.height * scale, undefined, 'SLOW');
+    } catch { text(pdf, context?.teamName || 'CLUB', 105, 91, { size: 12, bold: true, color: C.paper, align: 'center' }); }
+  } else text(pdf, context?.teamName || 'CLUB', 105, 91, { size: 12, bold: true, color: C.paper, align: 'center' });
+  text(pdf, context?.displayName || context?.teamName || 'Equipo', 105, 126,
+    { size: 15, bold: true, color: C.paper, align: 'center', maxWidth: 155 });
+  text(pdf, 'Memoria deportiva de temporada', M, 188, { size: 22, bold: true, color: C.paper, maxWidth: 180 });
+  rect(pdf, M, 199, 31, 1.5, accent);
+  text(pdf, context?.seasonLabel || 'Temporada no seleccionada', M, 215,
+    { size: 13, bold: true, color: [203, 213, 225] });
+  text(pdf, 'NEXO CLUB', M, 275, { size: 8, color: [203, 213, 225] });
+}
 function addChapterCoverV2(pdf, context, number, title, description) {
   newPage(pdf, title); const accent = themeAccent(context); const crest = context?.crestDataUrl || pdf.__seasonMemoryCrest;
   rect(pdf, 0, 23, 210, 274, C.dark); rect(pdf, 0, 23, 5, 274, accent);
