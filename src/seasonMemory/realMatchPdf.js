@@ -4,7 +4,16 @@ const { page: P, colors: C } = PDF_THEME;
 const M = P.margin;
 const W = P.width;
 const RIGHT = W - M;
-const clean = (value) => String(value ?? '').trim();
+const normalizePdfText = (value) => String(value ?? '')
+  .replace(/\u00c3\u00a1/g, '\u00e1').replace(/\u00c3\u00a9/g, '\u00e9').replace(/\u00c3\u00ad/g, '\u00ed')
+  .replace(/\u00c3\u00b3/g, '\u00f3').replace(/\u00c3\u00ba/g, '\u00fa').replace(/\u00c3\u00b1/g, '\u00f1')
+  .replace(/\u00c3\u0081/g, '\u00c1').replace(/\u00c3\u0089/g, '\u00c9').replace(/\u00c3\u008d/g, '\u00cd')
+  .replace(/\u00c3\u0093/g, '\u00d3').replace(/\u00c3\u009a/g, '\u00da').replace(/\u00c3\u0091/g, '\u00d1')
+  .replace(/\u00c3\u00bc/g, '\u00fc').replace(/\u00c2\u00b7/g, '\u00b7')
+  .replace(/\u00e2\u0080\u0094/g, '-').replace(/\u00e2\u0080\u0093/g, '-')
+  .replace(/\u00e2\u0080\u0098/g, "'").replace(/\u00e2\u0080\u0099/g, "'")
+  .replace(/\u00c2\u00bf/g, '\u00bf').replace(/\u00c2\u00a1/g, '\u00a1');
+const clean = (value) => normalizePdfText(value).trim();
 const dateLabel = (value) => {
   const found = clean(value).match(/^(\d{4})-(\d{2})-(\d{2})$/);
   return found ? `${found[3]}/${found[2]}/${found[1]}` : clean(value);
@@ -15,7 +24,7 @@ const fill = (pdf, x, y, w, h, color, radius = 0) => {
 };
 const ink = (pdf, value, x, y, size = 8, color = C.ink, bold = false, align = 'left') => {
   pdf.setFont('helvetica', bold ? 'bold' : 'normal'); pdf.setFontSize(size); pdf.setTextColor(...color);
-  pdf.text(String(value ?? ''), x, y, { align });
+  pdf.text(normalizePdfText(value), x, y, { align });
 };
 function fit(pdf, value, x, y, width, size = 7, color = C.ink, bold = false, align = 'left') {
   const text = clean(value); pdf.setFont('helvetica', bold ? 'bold' : 'normal'); pdf.setFontSize(size);
@@ -40,9 +49,11 @@ function image(pdf, data, x, y, w, h) {
     return true;
   } catch { return false; }
 }
-function crest(pdf, data, x, y, w, h) {
+function crest(pdf, data, initials, x, y, w, h) {
   if (image(pdf, data, x, y, w, h)) return;
   fill(pdf, x, y, w, h, C.mist, 2);
+  const mark = clean(initials).split(/\s+/).slice(0, 2).map((part) => part[0] || '').join('').toUpperCase();
+  ink(pdf, mark || 'FC', x + w / 2, y + h / 2 + 1.5, 7, C.navy, true, 'center');
 }
 function titleFit(pdf, value, x, y, width, color = C.paper) {
   fit(pdf, value, x, y, width, 10.2, color, true, 'center');
@@ -50,17 +61,20 @@ function titleFit(pdf, value, x, y, width, color = C.paper) {
 function renderHeader(pdf, card, clubCrest, rivalCrests) {
   const color = competitionColor(card.match.competition.kind);
   fill(pdf, 0, 0, W, 2.5, C.navy); fill(pdf, 0, 2.5, W, 1, color);
-  fill(pdf, M, 9, W - 2 * M, 40, C.navy, 3);
+  fill(pdf, M, 9, W - 2 * M, 42, C.navy, 3);
   const leftName = card.match.isHome ? card.context.teamName : card.match.opponent;
   const rightName = card.match.isHome ? card.match.opponent : card.context.teamName;
   const leftCrest = card.match.isHome ? clubCrest : rivalCrests[card.opponentCrest];
   const rightCrest = card.match.isHome ? rivalCrests[card.opponentCrest] : clubCrest;
-  crest(pdf, leftCrest, M + 3, 14, 17, 19); crest(pdf, rightCrest, W - M - 20, 14, 17, 19);
-  titleFit(pdf, leftName, M + 22, 24, 49);
-  titleFit(pdf, rightName, W - M - 71, 24, 49);
-  ink(pdf, card.match.result ? `${card.match.isHome ? card.match.result.goalsFor : card.match.result.goalsAgainst} – ${card.match.isHome ? card.match.result.goalsAgainst : card.match.result.goalsFor}` : '— : —', W / 2, 27, 16, C.paper, true, 'center');
-  const info = [dateLabel(card.match.date), card.match.competition.name, card.match.round, card.match.isHome ? 'Local' : 'Visitante'].filter(Boolean).join('  ·  ');
-  fit(pdf, info, M + 5, 43, W - 2 * M - 10, 7, [206, 219, 232], true, 'center');
+  crest(pdf, leftCrest, leftName, M + 30, 12, 14, 14);
+  crest(pdf, rightCrest, rightName, W - M - 44, 12, 14, 14);
+  fit(pdf, leftName, M + 37, 33, 66, 7, C.paper, true, 'center');
+  fit(pdf, rightName, W - M - 37, 33, 66, 7, C.paper, true, 'center');
+  const home = card.match.isHome ? card.match.result?.goalsFor : card.match.result?.goalsAgainst;
+  const away = card.match.isHome ? card.match.result?.goalsAgainst : card.match.result?.goalsFor;
+  ink(pdf, card.match.result ? String(home) + ' - ' + String(away) : '- : -', W / 2, 26, 17, C.paper, true, 'center');
+  const info = [dateLabel(card.match.date), card.match.competition.name, card.match.round, card.match.isHome ? 'Local' : 'Visitante'].filter(Boolean).join(' | ');
+  fit(pdf, info, W / 2, 46, W - 2 * M - 10, 6.5, [206, 219, 232], true, 'center');
 }
 function section(pdf, label, x, y, width, accent = C.blue) {
   fill(pdf, x, y - 3.8, 2.2, 4.2, accent, .8);
@@ -70,15 +84,23 @@ function playerNode(pdf, row, x, y, size, playerImages, captainId) {
   const player = row.player;
   const photo = playerImages[player.globalPlayerId || player.id] || playerImages[player.id];
   pdf.setDrawColor(...C.paper); pdf.setFillColor(...C.navySoft); pdf.circle(x, y, size / 2, 'FD');
-  if (photo) image(pdf, photo, x - size / 2 + .5, y - size / 2 + .5, size - 1, size - 1);
-  else ink(pdf, player.number ?? row.slot + 1, x, y + 1.4, 7, C.paper, true, 'center');
+  const photoSize = size - 3;
+  if (photo) image(pdf, photo, x - photoSize / 2, y - photoSize / 2, photoSize, photoSize);
+  else ink(pdf, player.number > 0 ? player.number : '-', x, y + 1.4, 7, C.paper, true, 'center');
+  pdf.setDrawColor(...C.paper); pdf.setLineWidth(.45); pdf.circle(x, y, size / 2, 'S');
   fill(pdf, x - 3.1, y + size / 2 - 1.6, 6.2, 3.4, C.navy, 1);
-  ink(pdf, player.number ?? row.slot + 1, x, y + size / 2 + .9, 5.2, C.paper, true, 'center');
+  ink(pdf, player.number > 0 ? player.number : '-', x, y + size / 2 + .9, 5.2, C.paper, true, 'center');
   if (player.id === captainId) { fill(pdf, x + size / 2 - 1, y - size / 2 - .3, 4.5, 4, C.amber, 1); ink(pdf, 'C', x + size / 2 + 1.2, y - size / 2 + 2.5, 5, C.navy, true, 'center'); }
   const eventKinds = [...new Set((player.events || []).map((event) => event.kind))];
-  if (eventKinds.length) ink(pdf, eventKinds.map((kind) => ({ goal: 'G', out: '↓', in: '↑', card: 'A', dismissal: 'R', injury: 'L' }[kind] || '')).join(''), x + size / 2 + 1, y + .8, 5.2, C.amber, true);
+  eventKinds.forEach((kind, index) => {
+    const markX = x + size / 2 + 1 + index * 3;
+    pdf.setDrawColor(...(kind === 'in' || kind === 'goal' ? C.green : kind === 'out' || kind === 'dismissal' ? C.red : kind === 'injury' ? C.violet : C.amber));
+    if (kind === 'in') { pdf.line(markX, y, markX + 2, y + 1.5); pdf.line(markX + 2, y + 1.5, markX, y + 3); }
+    else if (kind === 'out') { pdf.line(markX, y + 1.5, markX + 2, y + 1.5); pdf.line(markX + 1, y + .5, markX + 1, y + 2.5); }
+    else pdf.circle(markX + 1, y + 1.5, 1, 'S');
+  });
   const name = clean(player.shirtName || player.name).split(/\s+/).slice(-2).join(' ');
-  fit(pdf, name, x - 9, y + size / 2 + 6.2, 18, 5.4, C.paper, true, 'center');
+  fit(pdf, name, x, y + size / 2 + 6.2, 21, 5.3, C.paper, true, 'center');
 }
 function pitch(pdf, card, playerImages, x, y, w, h) {
   fill(pdf, x, y, w, h, C.pitch, 2);
@@ -102,7 +124,7 @@ function lineupList(pdf, card, playerImages, x, y, w) {
     section(pdf, 'XI inicial', x, y + 2, w);
     let at = y + 8;
     card.lineup.forEach((row) => {
-      const value = `${String(row.slot + 1).padStart(2, '0')}  ${row.player.number ?? '—'}  ${row.player.name}${row.player.id === card.captainPlayerId ? ' (C)' : ''}`;
+      const value = `${String(row.slot + 1).padStart(2, '0')}  ${row.player.number > 0 ? row.player.number : '-'}  ${row.player.name}${row.player.id === card.captainPlayerId ? ' (C)' : ''}`;
       pdf.setFont('helvetica', 'normal'); pdf.setFontSize(6.1);
       const lines = pdf.splitTextToSize(value, w - 4);
       if (lines.length > 2) throw new Error(`Un nombre del XI del partido ${card.match.id} no cabe completo en la ficha A4.`);
@@ -121,27 +143,58 @@ function lineupList(pdf, card, playerImages, x, y, w) {
       const group = card.bench.slice(index, index + 3);
       const colW = (w - 2) / 3;
       const cells = group.map((player, col) => {
-        const label = `${player.number ?? '—'}  ${player.name}${player.id === card.captainPlayerId ? ' (C)' : ''}`;
+        const label = `${player.number > 0 ? player.number : '-'}  ${player.name}${player.minutes !== null ? ` · ${player.minutes}'` : ''}${player.id === card.captainPlayerId ? ' (C)' : ''}`;
+        const events = player.events || [];
         pdf.setFont('helvetica', 'normal'); pdf.setFontSize(5.1);
-        const lines = pdf.splitTextToSize(label, colW - 4);
-        if (lines.length > 2) throw new Error(`Un nombre del banquillo del partido ${card.match.id} no cabe completo en la ficha A4.`);
-        return { x: x + 1 + col * colW, lines };
+        const lines = pdf.splitTextToSize(label, colW - (events.length ? 12 : 4));
+        if (lines.length > 3) throw new Error(`Un nombre del banquillo del partido ${card.match.id} no cabe completo en la ficha A4.`);
+        return { x: x + 1 + col * colW, lines, events };
       });
       const rows = Math.max(...cells.map((cell) => cell.lines.length));
       const height = Math.max(6, rows * 3.2 + 1.4);
       fill(pdf, x, by - 3.5, w, height, C.mist, .7);
       cells.forEach((cell) => cell.lines.forEach((line, rowIndex) =>
         ink(pdf, line, cell.x + 2, by + rowIndex * 3.2, 5.1, C.ink)));
+      cells.forEach((cell, col) => [...new Map(cell.events.map((event) => [event.kind, event])).values()].slice(0, 3)
+        .forEach((event, index) => timelineMark(pdf, event, x + (col + 1) * colW - 4 - index * 3.5, by - .8)));
       by += height + .7;
     }
   }
   return by;
 }
 function timelineLabel(event) {
-  if (event.kind === 'substitution') return `↓ ${event.outgoing}   ↑ ${event.incoming}`;
+  if (event.kind === 'substitution') return `Sale ${event.outgoing} / Entra ${event.incoming}`;
   if (event.kind === 'goal') return `${event.team === 'own' ? 'Gol propio' : 'Gol rival'}${event.ownGoal ? ' (p.p.)' : ''}${event.scorer ? ` · ${event.scorer}` : ''}${event.assistant ? ` · asist. ${event.assistant}` : ''}`;
   if (['card', 'dismissal', 'injury'].includes(event.kind)) return `${event.label} · ${event.player}`;
   return `${event.label || event.kind}${event.detail ? ` · ${event.detail}` : ''}`;
+}
+function timelineMark(pdf, event, x, y) {
+  const kind = event.kind;
+  const color = kind === 'goal' ? (event.team === 'own' ? C.green : C.red)
+    : kind === 'substitution' ? C.blue : kind === 'card' ? C.amber : kind === 'dismissal' ? C.red
+      : kind === 'injury' ? C.violet : kind === 'system' ? C.blue : C.slate;
+  pdf.setDrawColor(...color); pdf.setFillColor(...color); pdf.setLineWidth(.55);
+  if (kind === 'goal') {
+    pdf.circle(x + 1.7, y + 1.6, 1.35, 'S');
+    pdf.line(x + .8, y + .7, x + 2.6, y + 2.5);
+    pdf.line(x + 2.6, y + .7, x + .8, y + 2.5);
+  } else if (kind === 'substitution') {
+    pdf.setDrawColor(...C.green);
+    pdf.line(x, y + .8, x + 2.8, y + .8); pdf.line(x + 2.8, y + .8, x + 1.9, y);
+    pdf.line(x + 2.8, y + .8, x + 1.9, y + 1.6);
+    pdf.setDrawColor(...C.red);
+    pdf.line(x + 2.8, y + 2.4, x, y + 2.4); pdf.line(x, y + 2.4, x + .9, y + 1.6);
+    pdf.line(x, y + 2.4, x + .9, y + 3.2);
+  } else if (kind === 'card' || kind === 'dismissal') {
+    pdf.roundedRect(x + .5, y, 2.1, 3.2, .25, .25, 'F');
+  } else if (kind === 'injury') {
+    pdf.line(x + 1.6, y, x + 1.6, y + 3.2); pdf.line(x, y + 1.6, x + 3.2, y + 1.6);
+  } else if (kind === 'disposition') {
+    pdf.rect(x + .2, y + .2, 2.8, 2.8, 'S'); pdf.circle(x + 1.6, y + 1.6, .55, 'F');
+  } else {
+    pdf.line(x, y + 1.6, x + 3.1, y + 1.6); pdf.line(x + 3.1, y + 1.6, x + 2.2, y + .7);
+    pdf.line(x + 3.1, y + 1.6, x + 2.2, y + 2.5);
+  }
 }
 function timeline(pdf, card, x, y, w, maxY) {
   section(pdf, 'Cronología completa', x, y, w, C.blue); y += 6;
@@ -149,18 +202,15 @@ function timeline(pdf, card, x, y, w, maxY) {
   for (const event of card.timeline) {
     const label = timelineLabel(event);
     pdf.setFont('helvetica', 'normal'); pdf.setFontSize(6.5);
-    const lines = pdf.splitTextToSize(label, w - 15);
+    const lines = pdf.splitTextToSize(label, w - 26);
     if (lines.length > 3) throw new Error(`Un acontecimiento del partido ${card.match.id} no cabe completo en la ficha A4.`);
     const h = Math.max(5.2, lines.length * 3.7 + 1.8);
     if (y + h > maxY) throw new Error(`La cronología del partido ${card.match.id} no cabe completa en una página A4.`);
     fill(pdf, x, y - .5, w, h, C.mist, .6);
-    const when = event.minuteText ? `${event.minuteText}′` : 'Sin min.';
-    ink(pdf, when, x + 2, y + 3.1, 5.8, event.minuteText ? C.blue : C.slate, true);
-    const symbol = event.kind === 'goal' ? 'G' : event.kind === 'substitution' ? '⇄'
-      : event.kind === 'card' ? 'A' : event.kind === 'dismissal' ? 'R'
-        : event.kind === 'injury' ? 'L' : event.kind === 'system' ? 'S' : 'D';
-    ink(pdf, symbol, x + 10, y + 3.1, 5.8, event.kind === 'dismissal' ? C.red : C.blue, true, 'center');
-    lines.forEach((line, index) => ink(pdf, line, x + 13, y + 3.1 + index * 3.7, 6.5, C.ink));
+    const when = event.minuteText ? normalizePdfText(event.minuteText) + "'" : 'Sin minuto';
+    ink(pdf, when, x + 2, y + 3.1, 5.6, event.minuteText ? C.blue : C.slate, true);
+    timelineMark(pdf, event, x + 18, y + .4);
+    lines.forEach((line, index) => ink(pdf, line, x + 23, y + 3.1 + index * 3.7, 6.2, C.ink));
     y += h + .7;
   }
   return y;

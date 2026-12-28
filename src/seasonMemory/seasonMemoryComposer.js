@@ -355,17 +355,18 @@ function addRosterV2(pdf, context, roster, images = {}, crestDataUrl = null) {
     .map(([key, label]) => ({ key, label, rows: orderSeasonMemoryPlayers(rows.filter((player) => (player.primaryNaturalPosition || '') === key)) }))
     .filter((group) => group.rows.length);
   const headingHeight = 4.5;
-  const cardHeight = 24;
-  const rowStep = 26;
-  const groupGap = 2;
-  const startY = 49;
+  const cardHeight = 22;
+  const rowStep = 23;
+  const groupGap = 1.5;
+  const startY = 47;
   const maxCardBottom = PAGE.portrait.height - 21;
   const fits = (columns) => startY + groups.reduce((height, group) =>
     height + headingHeight + Math.ceil(group.rows.length / columns) * rowStep + groupGap, 0) - (rowStep - cardHeight) - groupGap <= maxCardBottom;
-  const columns = [4, 5, 6].find(fits) || 6;
+  const preferredColumns = rows.length <= 19 ? 4 : rows.length <= 30 ? 5 : 6;
+  const columns = [preferredColumns, ...[4, 5, 6].filter((count) => count > preferredColumns)].find(fits) || 6;
   const cardGap = 2;
   const cardWidth = (PAGE.portrait.width - 2 * M - (columns - 1) * cardGap) / columns;
-  const photoSize = columns === 4 ? 12 : columns === 5 ? 11 : 10;
+  const photoSize = columns === 4 ? 11 : columns === 5 ? 10 : 9;
   const textOffset = photoSize + 3;
   const textWidth = cardWidth - textOffset - 1.5;
   const drawPageHeader = (continued) => {
@@ -403,16 +404,24 @@ function addRosterV2(pdf, context, roster, images = {}, crestDataUrl = null) {
         const player = group.rows[index];
         const localIndex = index - offset;
         const col = localIndex % columns; const row = Math.floor(localIndex / columns); const x = M + col * (cardWidth + cardGap); const y = cursor + row * rowStep;
-        rect(pdf, x, y, cardWidth, cardHeight, index % 2 ? C.paper : C.soft, 1.5);
+        const membershipStyle = player.membershipType === 'first_team'
+          ? { fill: [239, 248, 255], border: [125, 211, 252], label: [3, 105, 161] }
+          : player.membershipType === 'academy'
+            ? { fill: [240, 253, 244], border: [134, 239, 172], label: [21, 128, 61] }
+            : null;
+        pdf.setFillColor(...(membershipStyle?.fill || (index % 2 ? C.paper : C.soft)));
+        pdf.setDrawColor(...(membershipStyle?.border || [226, 232, 240]));
+        pdf.setLineWidth(.25);
+        pdf.roundedRect(x, y, cardWidth, cardHeight, 1.5, 1.5, 'FD');
         const image = images[player.globalPlayerId];
         addContainedImage(pdf, image, x + 1.5, y + 1.5, photoSize, photoSize);
-        text(pdf, player.shirtName || player.name, x + 1.5, y + 15.5, { size: 6.5, bold: true, maxWidth: cardWidth - 3 });
+        text(pdf, player.shirtName || player.name, x + 1.5, y + 13.5, { size: 6.5, bold: true, maxWidth: cardWidth - 3, color: membershipStyle?.label || C.ink });
         text(pdf, `${player.number ? `#${player.number}` : 'Sin dorsal'} · ${player.ageYears == null ? 'Edad —' : `${player.ageYears} años`}`, x + textOffset, y + 5, { size: 6, color: C.muted, maxWidth: textWidth });
         text(pdf, player.specificPositionLabel || 'Sin posición', x + textOffset, y + 10, { size: 5.5, color: C.muted, maxWidth: textWidth });
         const reinforcement = player.membershipType === 'first_team' ? 'Refuerzo · primer equipo' : player.membershipType === 'academy' ? 'Refuerzo · cantera' : '';
         if (reinforcement) {
-          rect(pdf, x + 1.5, y + 19.5, cardWidth - 3, 3.5, [224, 242, 254], 1);
-          text(pdf, reinforcement, x + 3, y + 22, { size: 5.5, bold: true, color: [3, 105, 161], maxWidth: cardWidth - 6 });
+          rect(pdf, x + 1.5, y + 17.5, cardWidth - 3, 3.5, player.membershipType === 'academy' ? [220, 252, 231] : [224, 242, 254], 1);
+          text(pdf, reinforcement, x + 3, y + 20, { size: 5.5, bold: true, color: membershipStyle.label, maxWidth: cardWidth - 6 });
         }
       }
       const renderedRows = Math.ceil(take / columns);

@@ -119,7 +119,10 @@ export function buildRealMatchCards({ context, matches = [], individual, source 
     const starterIds = new Set(lineup.map((row) => row.player.id));
     const bench = played ? [...new Map(calls.map((row) => {
       const player = valid(row.jugador_id);
-      return player && !starterIds.has(player.id) ? [player.id, player] : null;
+      if (!player || starterIds.has(player.id)) return null;
+      const stat = forMatch(source.stats, match.id).find((item) => item.jugador_id === player.id);
+      const parsedMinutes = stat?.minutes == null || stat.minutes === '' ? null : Number(stat.minutes);
+      return [player.id, { ...player, minutes: Number.isFinite(parsedMinutes) && parsedMinutes >= 0 ? parsedMinutes : null }];
     }).filter(Boolean)).values()] : [];
     const playerEvents = new Map();
     const attachPlayerEvent = (id, event) => { if (!id) return; playerEvents.set(id, [...(playerEvents.get(id) || []), event]); };

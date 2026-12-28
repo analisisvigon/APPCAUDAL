@@ -28,8 +28,9 @@ const provisional = { ...baseMatch(14, '2026-12-20'), status: 'Previa' };
 const matches = [alSalam, zero, future, postponed, provisional];
 const stats = players.map((player, i) => ({ id: id(500 + i), partido_id: alSalam.id, jugador_id: player.id,
   role: i < 11 ? 'Titular' : 'Suplente', minutes: String(i < 2 ? 90 : i < 11 ? 80 : 10),
-  yellow_count: i === 0 ? 2 : 0, red: false, injured: i === 4,
+  yellow_count: i === 0 ? 2 : i === 11 ? 1 : 0, red: false, injured: i === 4,
   incident_minutes: i === 0 ? { yellow1: '45+2', yellow2: '90+4' }
+    : i === 11 ? { yellow1: '72' }
     : i === 2 ? { red: null } : i === 4 ? { injury: '67' } : {} }));
 const source = { players, stats,
   slots: players.slice(0, 11).map((player, slot) => ({ id: id(600 + slot), partido_id: alSalam.id,
@@ -56,6 +57,8 @@ assert.equal(card.formation, '4-4-2');
 assert.equal(card.lineupCoverage, 11);
 assert.equal(card.lineup.length, 11);
 assert.equal(card.bench.length, 9);
+assert.ok(card.bench.every((player) => player.minutes === 10), 'el banquillo conserva los minutos efectivos de cada suplente');
+assert.ok(card.bench[0].events.some((event) => event.kind === 'card' && event.minuteText === '72'), 'el banquillo conserva y marca las incidencias de sus jugadores');
 assert.equal(model.individual.totals.minutes, 0, 'los amistosos quedan fuera de las fichas individuales oficiales');
 assert.equal(card.captainPlayerId, players[0].id);
 assert.equal(card.timeline[0].team, 'rival');
@@ -88,6 +91,10 @@ assert.equal(pdf.getNumberOfPages(), 1, 'una ficha A4 vertical por partido dispu
 assert.equal(sections.length, 1);
 const bytes = Buffer.from(pdf.output('arraybuffer'));
 assert.ok(bytes.toString('latin1').includes('https://video.example/goal.mp4'), 'los enlaces del PDF son clicables');
+const pdfPageCommands = pdf.internal.pages.slice(1).map((page) => page.join('')).join('\n');
+assert.ok(pdfPageCommands.includes('45+2') && pdfPageCommands.includes("90+4'"), 'la cronología imprime los minutos de descuento sin símbolos incompatibles');
+assert.doesNotMatch(pdfPageCommands, /\u00c3|\u00c2|\u00e2\u0080/, 'la ficha no contiene secuencias de texto corruptas');
+assert.match(pdfPageCommands, /roundedRect|re|l/, 'la ficha conserva los iconos vectoriales compatibles con impresión');
 const qaDirectory = new URL('../../local-exports/season-memory-qa/', import.meta.url);
 mkdirSync(qaDirectory, { recursive: true });
 writeFileSync(new URL('competitions-match-card-synthetic.pdf', qaDirectory), bytes);

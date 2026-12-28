@@ -63,7 +63,7 @@ const consecutivePdf = composeSeasonMemoryPdf({
 const starts = consecutiveRows.map((row) => consecutivePdf.seasonMemoryTrainingPageMap.get(row.id));
 assert.deepEqual(starts, [12, 13, 15, 16, 18, 19], 'seis sesiones consecutivas conservan su correspondencia y páginas físicas');
 starts.forEach((page) => { consecutivePdf.setPage(page); assert.ok(Math.abs(consecutivePdf.internal.pageSize.getWidth() - 297) < 0.01); });
-for (const count of [25, 30, 35, 45]) {
+for (const count of [25, 26, 30, 35, 45]) {
   const active = Array.from({ length: count }, (_, index) => ({
     globalPlayerId: `qa-${count}-${index}`,
     name: `QA_PLAYER_${String(index + 1).padStart(2, '0')}`,
@@ -91,6 +91,7 @@ for (const count of [25, 30, 35, 45]) {
     const indexLinks = rosterPdf.internal.getPageInfo(2).pageContext.annotations.filter((annotation) => annotation.type === 'link');
     assert.equal(indexLinks[2].options.pageNumber, 6, 'el ?ndice dirige al cap?tulo Jugadores tras la plantilla de una p?gina');
   }
+  if (count === 26) assert.equal(activeRosterPages.length, 1, '26 jugadores caben en una p?gina con cinco columnas y tarjetas compactas');
   const lastRosterPage = pageSources.findLastIndex((sourceRow) => /Plantilla activa/.test(sourceRow));
   const nextChapterPage = pageSources.findIndex((sourceRow) => /JUGADORES/.test(sourceRow));
   assert.ok(nextChapterPage > lastRosterPage, `${count} jugadores: el capítulo siguiente empieza tras la plantilla paginada`);
