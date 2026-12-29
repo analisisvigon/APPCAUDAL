@@ -225,9 +225,18 @@ function TeamPlannedSessionsSection({ client, membership, userId, onDirtyChange,
   const [activityImages, setActivityImages] = useState({});
   const [activityImagesError, setActivityImagesError] = useState('');
   const activityImageOperationRef = useRef(false);
+  const pendingActivityFilesRef = useRef({});
+  const [pendingActivityCount, setPendingActivityCount] = useState(0);
+  const updatePendingActivityCount = () => setPendingActivityCount(Object.values(pendingActivityFilesRef.current)
+    .reduce((count, entry) => count + entry.files.length, 0));
+  const clearPendingActivityFiles = () => {
+    pendingActivityFilesRef.current = {};
+    setPendingActivityCount(0);
+  };
   const [unsupportedItems, setUnsupportedItems] = useState(false);
   const [busy, setBusy] = useState(false);
   const operationRef = useRef(false);
+  const pendingSessionVerificationRef = useRef(null);
   const openedCalendarRequestRef = useRef('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -335,7 +344,7 @@ function TeamPlannedSessionsSection({ client, membership, userId, onDirtyChange,
   const mcDirty = mcV4Supported && mcNumber !== mcBaseline;
   const materialDirty = materialSupported && JSON.stringify(materialState) !== JSON.stringify(materialBaseline);
   const dirty = editorDirty || availabilityDirty || guestsDirty || selectionDirty || distributionDirty ||
-    fieldDirty || exerciseDimensionsDirty || valueDirty || mcDirty || materialDirty;
+    fieldDirty || exerciseDimensionsDirty || valueDirty || mcDirty || materialDirty || pendingActivityCount > 0;
   const boardDefaultSource = {
     sessionId: editor?.id, canEdit, busy: busy || operationRef.current,
     conflict, creationUncertain, boardsError, rosterCount: roster.length,
@@ -384,6 +393,7 @@ function TeamPlannedSessionsSection({ client, membership, userId, onDirtyChange,
     });
   }, [sessionGroups]);
   useEffect(() => {
+    clearPendingActivityFiles();
     setEditor(null); setBaseline(null); setSessions([]); setSessionsLoadError(false);
     setDeleteTarget(null);
     setRoster([]); setCandidates([]); setSelectedMembershipIds([]); setInitialSelectedMembershipIds([]);
@@ -814,6 +824,8 @@ function TeamPlannedSessionsSection({ client, membership, userId, onDirtyChange,
   const requestDiscard = () => !dirty || window.confirm('Hay cambios sin guardar. ¿Descartarlos?');
   const changeContext = (nextId) => {
     if (busy || !requestDiscard()) return;
+    clearPendingActivityFiles();
+    pendingSessionVerificationRef.current = null;
     setDeleteTarget(null);
     setEditor(null); setBaseline(null); setUnsupportedItems(false); setValidationIssues([]); setExpandedSlotId(null);
     setRoster([]); setCandidates([]); setSelectedMembershipIds([]); setInitialSelectedMembershipIds([]);
@@ -898,6 +910,8 @@ function TeamPlannedSessionsSection({ client, membership, userId, onDirtyChange,
         nextBoardsError = `${errorKind(cause)}: no se pudieron cargar las pizarras o posiciones. ${readError(cause)}`;
         setDistributionBaseline(null);
       }
+      if (editor?.id !== next.id) clearPendingActivityFiles();
+      pendingSessionVerificationRef.current = null;
       setUnsupportedItems(unsupportedSession(data, next));
       setEditor(next); setBaseline(next); setConflict(false); setCreationUncertain(false); setValidationIssues([]); setExpandedSlotId(null);
       setRoster(players.roster); setCandidates(nextCandidates);
@@ -1197,11 +1211,13 @@ function TeamPlannedSessionsSection({ client, membership, userId, onDirtyChange,
           completed.push('enlaces de actividades libres');
         }
         stage = 'verificar datos generales y ejercicios';
-        const data = await loadPlannedSession(client, working.id, selected.id);
-        const fresh = hydratePlannedEditor(data.session, data.slots, data.items);
         const orderChanged = !wasNew && working.planning_state === 'confirmed' &&
           (working.session_date !== original.session_date ||
             working.header.starts_at !== original.header.starts_at);
+        pendingSessionVerificationRef.current = { ctsId: selected.id, expected: working,
+          revision, orderChanged, objectiveChanges, wasNew };
+        const data = await loadPlannedSession(client, working.id, selected.id);
+        const fresh = hydratePlannedEditor(data.session, data.slots, data.items);
         if (orderChanged ? fresh.revision < revision : fresh.revision !== revision) {
           throw new Error('La revisión devuelta no coincide con la sesión recargada.');
         }
@@ -1210,6 +1226,7 @@ function TeamPlannedSessionsSection({ client, membership, userId, onDirtyChange,
           stage = 'verificar objetivos de los ejercicios';
           verifyPlannedObjectiveChanges(objectiveChanges, fresh);
         }
+        pendingSessionVerificationRef.current = null;
         revision = fresh.revision;
         setEditor(fresh); setBaseline(fresh);
         working = fresh; original = fresh;
@@ -1380,7 +1397,11 @@ function TeamPlannedSessionsSection({ client, membership, userId, onDirtyChange,
       window.dispatchEvent(new Event('planned-session-data-changed'));
       await refreshList(selected.id);
       const pending = [pendingEmptyFormation && 'sistema vacío', selectionDirty && 'selección de plantilla sin confirmar'].filter(Boolean);
-      setNotice(pending.length
+      const pendingImageCount = Object.values(pendingActivityFilesRef.current)
+        .reduce((count, entry) => count + entry.files.length, 0);
+      setNotice(pendingImageCount
+        ? `${completed.length ? `Guardado y verificado: ${completed.join(', ')}. ` : ''}${pendingImageCount} imagen(es) aún pendiente(s) de adjuntar.`
+        : pending.length
         ? `${completed.length ? `Guardado: ${completed.join(', ')}. ` : ''}Pendiente: ${pending.join(' y ')}. Confirma la plantilla para continuar.`
         : completed.length ? `Guardado y verificado: ${completed.join(', ')}.` : 'No hay cambios que guardar.');
       return {
@@ -1423,8 +1444,44 @@ function TeamPlannedSessionsSection({ client, membership, userId, onDirtyChange,
         setError(`Validación de MC: ${readError(cause)}. ${completed.length ? 'Ya se guardó: ' + completed.join(', ') + '. ' : ''}Revisa el número antes de reintentar.`);
       } else {
         if (!['42501', '23514', '22023', '0A000', '22001'].includes(cause?.code)) setCreationUncertain(true);
-        setError(`${errorKind(cause)} al ${stage}. ${completed.length ? `Ya se guardó: ${completed.join(', ')}. ` : ''}No se garantiza que todo esté guardado; recarga la sesión antes de reintentar. ${readError(cause)}`);
+        setError(`${errorKind(cause)} al ${stage}. ${completed.length ? `Ya se guardó: ${completed.join(', ')}. ` : ''}No se garantiza que todo esté guardado. ${pendingSessionVerificationRef.current ? 'Usa «Verificar y continuar sin recargar» para conservar los cambios pendientes. ' : 'Comprueba la sesión antes de reintentar. '}${readError(cause)}`);
       }
+    } finally { operationRef.current = false; setBusy(false); }
+  };
+
+  const recheckPendingSession = async () => {
+    const pending = pendingSessionVerificationRef.current;
+    if (!pending || !selected || pending.ctsId !== selected.id || busy || operationRef.current) return;
+    operationRef.current = true; setBusy(true);
+    try {
+      const data = await loadPlannedSession(client, pending.expected.id, pending.ctsId);
+      const fresh = hydratePlannedEditor(data.session, data.slots, data.items);
+      assertPlanned03cReload(pending.expected, fresh, pending.revision, pending.orderChanged);
+      if (pending.objectiveChanges.length) verifyPlannedObjectiveChanges(pending.objectiveChanges, fresh);
+      if (pending.wasNew && BOARD_V11_ENABLED) {
+        const seed = await loadPlannedBoardSeedV11(client, fresh.id);
+        setFieldBaseline({ length_m: seed?.field_length_m ?? '', width_m: seed?.field_width_m ?? '' });
+        setSessionSeedFormation(seed?.formation_key || null);
+      }
+      if (pending.wasNew) {
+        const nextCandidates = await loadPlannedRosterCandidates(client, selected.id);
+        setCandidates(nextCandidates);
+        const initialIds = eligibleRosterCandidates(nextCandidates, fresh.session_date)
+          .filter((row) => !row.membership_type || row.membership_type === 'regular').map((row) => row.id);
+        setSelectedMembershipIds(initialIds); setInitialSelectedMembershipIds(initialIds);
+        const initialValue = readPlannedSessionValue(data.session).value;
+        setBaselineSessionValue(initialValue);
+      }
+      setValueSupported(readPlannedSessionValue(data.session).supported);
+      setUnsupportedItems(unsupportedSession(data, fresh));
+      setDistribution((current) => current ? { ...current,
+        space_zones: reconcileSpaceZones(current.space_zones, fresh.slots) } : current);
+      setEditor(fresh); setBaseline(fresh); setConflict(false); setCreationUncertain(false);
+      pendingSessionVerificationRef.current = null;
+      setError(''); setNotice('Datos generales y ejercicios verificados. Los cambios restantes siguen pendientes; pulsa Guardar cambios.');
+      await refreshList(selected.id);
+    } catch (cause) {
+      setError(`No se puede reanudar el guardado: ${readError(cause)} Los cambios siguen en esta ficha; revisa el conflicto antes de reintentar.`);
     } finally { operationRef.current = false; setBusy(false); }
   };
 
@@ -1993,41 +2050,53 @@ function TeamPlannedSessionsSection({ client, membership, userId, onDirtyChange,
     clubId: selected?.club_id, clubTeamSeasonId: selected?.id, sessionId,
     itemId, userId,
   });
-  const addActivityImages = async (itemId, files, persisted = false) => {
+  const addActivityImages = async (itemId, files, persisted = false, verifiedSessionId = null) => {
+    if (activityImageOperationRef.current) return;
+    const incoming = Array.from(files);
+    const queued = pendingActivityFilesRef.current[itemId]?.files || [];
     const current = activityImages[itemId] || [];
-    if (current.length + files.length > SESSION_ACTIVITY_IMAGE_MAX_COUNT) {
+    if (current.length + queued.length + incoming.length > SESSION_ACTIVITY_IMAGE_MAX_COUNT) {
       setActivityImagesError(`Cada actividad admite hasta ${SESSION_ACTIVITY_IMAGE_MAX_COUNT} imágenes.`); return;
     }
-    try { files.forEach(validateSessionActivityImage); } catch (cause) { setActivityImagesError(readError(cause)); return; }
+    try { incoming.forEach(validateSessionActivityImage); }
+    catch (cause) { setActivityImagesError(readError(cause)); return; }
+    pendingActivityFilesRef.current[itemId] = { ctsId: selected.id, sessionId: editor?.id,
+      files: [...queued, ...incoming.map((file) => ({ file, id: crypto.randomUUID() }))] };
+    updatePendingActivityCount();
     activityImageOperationRef.current = true;
-    let sessionId = editor?.id;
-    if (!persisted) {
-      setActivityImagesError('');
-      const saved = await save();
-      if (!saved?.id || !saved.persistedItemIds?.has(itemId)) {
-        activityImageOperationRef.current = false;
-        setActivityImagesError('No se inició la subida porque no se pudo guardar y verificar primero la sesión y la actividad. Revisa los campos señalados.');
-        return;
-      }
-      sessionId = saved.id;
-    }
-    const pending = files.map((file, index) => ({ id: `pending-${crypto.randomUUID()}`, itemId,
-      originalName: file.name, signedUrl: URL.createObjectURL(file), sortOrder: current.length + index, pending: true }));
-    setActivityImages((rows) => ({ ...rows, [itemId]: [...(rows[itemId] || []), ...pending] }));
-    setBusy(true); setActivityImagesError('');
+    let sessionId = verifiedSessionId || editor?.id;
     try {
-      for (const [index, file] of files.entries()) {
-        const uploaded = await uploadSessionActivityImage(client, activityImageContext(itemId, sessionId), file, current.length + index);
-        URL.revokeObjectURL(pending[index].signedUrl);
-        setActivityImages((rows) => ({ ...rows, [itemId]: (rows[itemId] || []).map((entry) => entry.id === pending[index].id ? uploaded : entry) }));
+      if (!persisted) {
+        const saved = await save();
+        if (!saved?.id || !saved.persistedItemIds?.has(itemId)) {
+          setActivityImagesError('La sesión o actividad aún no está verificada. Las imágenes seleccionadas siguen pendientes; corrige el guardado y pulsa Reintentar imágenes.');
+          return;
+        }
+        sessionId = saved.id;
       }
-      setNotice(`${files.length} ${files.length === 1 ? 'imagen adjuntada' : 'imágenes adjuntadas'} a la actividad.`);
+      setBusy(true); setActivityImagesError('');
+      let uploadedCount = 0;
+      while (pendingActivityFilesRef.current[itemId]?.files.length) {
+        const { file, id } = pendingActivityFilesRef.current[itemId].files[0];
+        const uploaded = await uploadSessionActivityImage(client, activityImageContext(itemId, sessionId),
+          file, current.length + uploadedCount, id);
+        pendingActivityFilesRef.current[itemId].files.shift();
+        uploadedCount += 1;
+        updatePendingActivityCount();
+        setActivityImages((rows) => ({ ...rows, [itemId]: [...(rows[itemId] || []), uploaded] }));
+      }
+      delete pendingActivityFilesRef.current[itemId];
+      setNotice(`${uploadedCount} ${uploadedCount === 1 ? 'imagen adjuntada' : 'imágenes adjuntadas'} a la actividad.`);
     } catch (cause) {
-      pending.forEach((entry) => URL.revokeObjectURL(entry.signedUrl));
-      setActivityImages((rows) => ({ ...rows, [itemId]: (rows[itemId] || []).filter((entry) => !pending.some((candidate) => candidate.id === entry.id)) }));
-      setActivityImagesError(`No se pudieron adjuntar todas las imágenes: ${readError(cause)}`);
+      setActivityImagesError(`No se pudieron adjuntar todas las imágenes: ${readError(cause)}. Las restantes siguen pendientes; pulsa Reintentar imágenes.`);
+    } finally { activityImageOperationRef.current = false; setBusy(false); }
+  };
+  const saveAll = async () => {
+    const saved = await save();
+    if (!saved?.id) return;
+    for (const itemId of Object.keys(pendingActivityFilesRef.current)) {
+      if (saved.persistedItemIds.has(itemId)) await addActivityImages(itemId, [], true, saved.id);
     }
-    finally { activityImageOperationRef.current = false; setBusy(false); }
   };
   const removeActivityImage = async (itemId, image) => {
     if (!window.confirm(`¿Quitar «${image.originalName}» de esta actividad?`)) return;
@@ -2271,7 +2340,7 @@ function TeamPlannedSessionsSection({ client, membership, userId, onDirtyChange,
           </div>
           <div className="flex flex-wrap gap-2">
             {canEdit ? <button type="button" className={`${button} bg-caudal-electric text-slate-950`}
-              onClick={save} disabled={busy || !dirty || conflict || creationUncertain || dateNeedsReconciliation}>
+              onClick={saveAll} disabled={busy || !dirty || conflict || creationUncertain || dateNeedsReconciliation}>
               {busy ? 'Procesando…' : 'Guardar cambios'}</button> : null}
             {canEdit && editor.id && editor.planning_state === 'draft' ?
               <button type="button" className={`${button} border border-caudal-electric/50 text-caudal-electric`}
@@ -2286,7 +2355,7 @@ function TeamPlannedSessionsSection({ client, membership, userId, onDirtyChange,
             {editor.id ? <button type="button" className={`${button} border border-white/15 text-slate-200`}
               onClick={() => { if (requestDiscard()) openSession(editor.id, true); }} disabled={busy}>Recargar</button> : null}
             <button type="button" className={`${button} border border-white/15 text-slate-200`}
-              onClick={() => { if (requestDiscard()) { setEditor(null); setBaseline(null); setGuests([]); setGuestsBaseline([]); setDistribution(null); setDistributionBaseline(null); setSpecificPositions([]); setBoardsError(''); setSessionValue(''); setBaselineSessionValue(''); setValueSupported(false); materialStateRef.current = null; setMaterialState(null); setMaterialBaseline(null); setConflict(false); setCreationUncertain(false); setValidationIssues([]); setExpandedSlotId(null); } }}
+              onClick={() => { if (requestDiscard()) { clearPendingActivityFiles(); setEditor(null); setBaseline(null); setGuests([]); setGuestsBaseline([]); setDistribution(null); setDistributionBaseline(null); setSpecificPositions([]); setBoardsError(''); setSessionValue(''); setBaselineSessionValue(''); setValueSupported(false); materialStateRef.current = null; setMaterialState(null); setMaterialBaseline(null); setConflict(false); setCreationUncertain(false); setValidationIssues([]); setExpandedSlotId(null); } }}
               disabled={busy}>Cerrar plantilla</button>
           </div>
           {dirty ? <p className="w-full text-xs text-amber-200">Cambios sin guardar. Guarda antes de confirmar.</p> : null}
@@ -2298,7 +2367,11 @@ function TeamPlannedSessionsSection({ client, membership, userId, onDirtyChange,
           {v12ProbeError ? <p className="w-full text-xs text-red-200" role="alert">{v12ProbeError}. Recarga la página antes de guardar pizarras.</p> : null}
           {dateNeedsReconciliation && canEdit ? <button type="button" className={`${button} border border-amber-400/50 text-amber-200`}
             onClick={reconcileDate} disabled={busy || conflict || creationUncertain}>Confirmar cambio de fecha y conciliar plantilla</button> : null}
-          {creationUncertain ? <p className="w-full text-xs text-amber-200">Guardado bloqueado: comprueba la sesión en la lista y recárgala antes de continuar.</p> : null}
+          {creationUncertain ? <div className="w-full flex flex-wrap items-center gap-2 text-xs text-amber-200">
+            <span>Guardado sin verificar. Los cambios pendientes siguen en esta ficha.</span>
+            {pendingSessionVerificationRef.current ? <button type="button" className={`${button} border border-amber-400/40`}
+              onClick={recheckPendingSession} disabled={busy}>Verificar y continuar sin recargar</button> : null}
+          </div> : null}
           {unsupportedItems ? <p className="w-full text-xs text-amber-200">Esta sesión contiene un tipo de tarea o snapshot incompatible, o más de dos tareas en un ejercicio. Se muestra sin edición para preservar sus datos.</p> : null}
         </div>
         {editor.id && frozen && editor.planning_state === 'confirmed' ? (
@@ -2422,6 +2495,17 @@ function TeamPlannedSessionsSection({ client, membership, userId, onDirtyChange,
           libraryError={libraryError} selectLibraryTask={selectLibraryTask}
           switchToFreeTask={switchToFreeTask} />
         {activityImagesError ? <p role="alert" className="mt-2 rounded-lg border border-amber-400/30 bg-amber-950/30 p-2 text-xs text-amber-100">{activityImagesError}</p> : null}
+        {pendingActivityCount > 0 ? <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-amber-100">
+          <span>{pendingActivityCount} imagen(es) pendiente(s) en este editor.</span>
+          {Object.keys(pendingActivityFilesRef.current).map((itemId) =>
+            <button key={itemId} type="button" className={`${button} border border-amber-400/40`}
+              disabled={busy || creationUncertain || conflict}
+              onClick={() => addActivityImages(itemId, [], (baseline?.slots || []).some((slot) =>
+                slot.items.some((item) => item.id === itemId && item.kind === 'free')))}>
+              Reintentar imágenes de la actividad</button>)}
+          <button type="button" className={`${button} border border-white/15`} disabled={busy}
+            onClick={clearPendingActivityFiles}>Descartar imágenes pendientes</button>
+        </div> : null}
       </section> : null}
       {batchPrint ? <PlannedSessionBatchPrint sessions={batchPrint.sessions}
         selected={batchPrint.selected} pitchAppearance={batchPrint.pitchAppearance} leagueLogoUrl={safeLeagueLogoUrl} printRef={batchPrintRef} /> : null}

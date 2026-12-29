@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   SESSION_ACTIVITY_IMAGE_MAX_COUNT, cleanupDeletedSessionActivityImages, normalizeSessionActivityImage,
-  reorderSessionActivityImages, sessionActivityImagePath, sortSessionActivityImages, validateSessionActivityImage,
+  reorderSessionActivityImages, sessionActivityImagePath, sortSessionActivityImages, uploadSessionActivityImage,
+  validateSessionActivityImage,
 } from './plannedSessionActivityImages.js';
 
 const jpeg = { name: 'Mi Foto 1.JPG', type: 'image/jpeg', size: 1024 };
@@ -47,6 +48,40 @@ assert.ok(cleanupCalls.some(([name, args]) => name === 'confirm_planned_session_
 assert.ok(!cleanupCalls.some(([name, args]) => name === 'confirm_planned_session_activity_cleanup_v1'
   && args.p_storage_path === 'retry.webp'), 'la cola solo se confirma después de borrar Storage');
 
+const imageContext = { clubId: 'club', clubTeamSeasonId: 'cts', sessionId: 'session', itemId: 'item', userId: 'user' };
+const existingImage = { id: 'stable-id', session_id: 'session', item_id: 'item',
+  storage_path: sessionActivityImagePath({ ...imageContext, imageId: 'stable-id', file: jpeg }),
+  size_bytes: jpeg.size, mime_type: jpeg.type, sort_order: 0 };
+let retriedUpload = false;
+const recoveredImage = await uploadSessionActivityImage({
+  from() { return {
+    insert() { return { select() { return { async single() { return { data: null, error: { code: '23505' } }; } }; } }; },
+    select() { return { eq() { return { async single() { return { data: existingImage, error: null }; } }; } }; },
+  }; },
+  storage: { from() { return {
+    async download() { return { data: jpeg, error: null }; },
+    async upload() { retriedUpload = true; return { error: null }; },
+    async createSignedUrl() { return { data: { signedUrl: 'signed-url' }, error: null }; },
+  }; } },
+}, imageContext, jpeg, 0, 'stable-id');
+assert.equal(recoveredImage.id, 'stable-id');
+assert.equal(recoveredImage.signedUrl, 'signed-url');
+assert.equal(retriedUpload, false, 'un reintento ambiguo no duplica una imagen ya subida');
+let missingUploadCount = 0;
+const repairedImage = await uploadSessionActivityImage({
+  from() { return {
+    insert() { return { select() { return { async single() { return { data: null, error: { code: '23505' } }; } }; } }; },
+    select() { return { eq() { return { async single() { return { data: existingImage, error: null }; } }; } }; },
+  }; },
+  storage: { from() { return {
+    async download() { return { data: null, error: { statusCode: '404' } }; },
+    async upload() { missingUploadCount += 1; return { error: null }; },
+    async createSignedUrl() { return { data: { signedUrl: 'repaired-url' }, error: null }; },
+  }; } },
+}, imageContext, jpeg, 0, 'stable-id');
+assert.equal(repairedImage.signedUrl, 'repaired-url');
+assert.equal(missingUploadCount, 1, 'el registro sin archivo se completa con la misma identidad');
+
 const documentSource = readFileSync(new URL('../components/training/PlannedSessionDocument.jsx', import.meta.url), 'utf8');
 const sectionSource = readFileSync(new URL('../components/training/PlannedSessionsSection.jsx', import.meta.url), 'utf8');
 const documentCss = readFileSync(new URL('../components/training/plannedSessionDocument.css', import.meta.url), 'utf8');
@@ -57,8 +92,10 @@ assert.match(documentSource, /onAdd\(task\.id, files, persisted\)/,
   'el controlador conoce si debe guardar automáticamente');
 assert.match(sectionSource, /const saved = await save\(\);[\s\S]*?saved\.persistedItemIds\?\.has\(itemId\)[\s\S]*?uploadSessionActivityImage/,
   'la subida solo comienza después de guardar y verificar el item exacto');
-assert.match(sectionSource, /No se inició la subida porque no se pudo guardar y verificar primero/,
-  'un fallo de guardado informa claramente y aborta la subida');
+assert.match(sectionSource, /Las imágenes seleccionadas siguen pendientes; corrige el guardado y pulsa Reintentar imágenes/,
+  'un fallo de guardado conserva los archivos elegidos para reintentar');
+assert.match(sectionSource, /const saveAll = async \(\) => \{[\s\S]*?await save\(\)[\s\S]*?await addActivityImages\(itemId, \[\], true, saved\.id\)/,
+  'Guardar cambios también procesa las imágenes pendientes tras verificar la sesión');
 assert.match(documentCss, /\.planned-sheet-library-image img \{[^}]*object-fit: contain;[^}]*object-position: center;/,
   'la fotografía se centra y conserva completa en la ficha');
 assert.match(printCss, /\.planned-print-library-image img \{[^}]*object-fit: contain;[^}]*object-position: center;/,

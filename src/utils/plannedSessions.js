@@ -217,6 +217,22 @@ const stableJson = (value) => Array.isArray(value) ? value.map(stableJson)
     ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, stableJson(value[key])]))
     : value;
 
+const comparablePlannedWorking = (item) => {
+  const working = { ...(item.working || {}) };
+  const doseKeys = ['series_count', 'minutes_per_series', 'duration_minutes'];
+  if (doseKeys.some((key) => Object.prototype.hasOwnProperty.call(working, key))) {
+    const duration = plannedSeriesDuration(getPlannedLibraryValue(item, 'series_count'),
+      getPlannedLibraryValue(item, 'minutes_per_series'));
+    if (duration) {
+      working.series_count = Number(getPlannedLibraryValue(item, 'series_count'));
+      working.minutes_per_series = Number(getPlannedLibraryValue(item, 'minutes_per_series'));
+      working.duration_minutes = duration;
+    }
+  }
+  return stableJson(Object.fromEntries(Object.entries(working).map(([key, value]) => [key,
+    doseKeys.includes(key) && positiveInteger(value) !== null ? Number(value) : value])));
+};
+
 export const reconcilePlannedDoseSave = (pending, saved, revision) => {
   const serverSlots = new Map(saved.slots.map((slot) => [slot.id, slot]));
   if (saved.id !== pending.id || saved.revision !== revision ||
@@ -264,10 +280,17 @@ export const assertPlanned03cReload = (expected, actual, revision, allowOperatio
       expectedItems.some((item) => {
         const received = actualById.get(item.id);
         return !received || received.kind !== item.kind ||
+          (item.kind === 'free' && (received.title !== item.title ||
+            received.description !== item.description || received.comments !== item.comments ||
+            received.minutes !== text(item.minutes === '' ? null : Number(item.minutes)) ||
+            JSON.stringify(stableJson(received.statisticalClassification)) !==
+              JSON.stringify(stableJson(item.statisticalClassification)))) ||
           (item.kind === 'library_task' && (!received.snapshot ||
             received.sourceTaskId !== item.sourceTaskId ||
-            JSON.stringify(stableJson(received.working)) !== JSON.stringify(stableJson(item.working))));
-      })) throw new Error('La lectura posterior no coincide con el guardado de sesión; recarga antes de continuar.');
+            received.minutes !== text(plannedLibraryActivityMinutes(item)) ||
+            JSON.stringify(comparablePlannedWorking(received)) !==
+              JSON.stringify(comparablePlannedWorking(item))));
+      })) throw new Error('La lectura posterior no coincide con el guardado de sesión; verifica la revisión antes de continuar.');
 };
 
 export const createPlannedLibraryItem = (id, task) => ({

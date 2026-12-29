@@ -29,17 +29,21 @@ assert.match(source, /reconcilePlannedDate\(client, editor\.id, editor\.revision
 const handler = source.slice(source.indexOf('const save = async () =>'), source.indexOf('const confirm = async', source.indexOf('const save = async () =>')));
 for (const scenario of ['validation', 'conflict', 'lost-read', 'parallel-video-probe']) {
   const calls = [], errors = [], revisions = [], uncertain = [], conflicts = [];
+  let allowRead = false;
   const fail = code => { throw Object.assign(new Error('fallo de prueba'), { code }); };
   const noop = () => {};
   const ctx = {
     editor: { session_date: '2026-11-30', header: {}, slots: [] }, selected: { id: 'cts' }, baseline: null,
     canEdit: true, busy: false, conflict: false, operationRef: { current: false }, creationUncertain: false,
+    pendingSessionVerificationRef: { current: null },
     dateNeedsReconciliation: false, getPlannedEditorIssues: () => [], roster: [], guestsDirty: false,
     fieldDimensions: { length_m: '', width_m: '' }, fieldDirty: false, distribution: null,
     savableDistributionDirty: false, exerciseDimensionsDirty: false, v12Supported: false, valueDirty: false,
     mcDirty: false, mcV4Supported: false, materialSupported: false, rosterSyncReady: false,
+    objectiveCatalog: {},
     rosterSyncProbeComplete: true, editorDirty: true, client: {}, hasPlannedLibraryItems: () => false,
     plannedLibraryVideoLinkChanges: () => [],
+    plannedObjectiveChanges: () => [],
     plannedFreeVideoLinkChanges: () => scenario === 'parallel-video-probe' ? [{ urls: [], expected_urls: [] }] : [],
     checkPlannedFreeVideoLinksReady: async () => { calls.push('video-probe'); return true; },
     savePlannedLibraryVideoLinks: async () => {}, savePlannedFreeVideoLinks: async () => {},
@@ -51,7 +55,8 @@ for (const scenario of ['validation', 'conflict', 'lost-read', 'parallel-video-p
       if (scenario !== 'lost-read') fail(scenario === 'conflict' ? '40001' : '23514');
       return 2;
     },
-    loadPlannedSession: () => { calls.push('read'); fail('08006'); },
+    loadPlannedSession: () => { calls.push('read'); if (!allowRead) fail('08006');
+      return { session: { id: 'draft', revision: 2, header: {}, slots: [] }, slots: [], items: [] }; },
     readError: e => e.message, errorKind: e => e.code,
     isRevisionConflictError,
   };
@@ -65,5 +70,20 @@ for (const scenario of ['validation', 'conflict', 'lost-read', 'parallel-video-p
   assert.equal(conflicts.includes(true), scenario === 'conflict');
   assert.equal(uncertain.includes(true), scenario === 'lost-read');
   if (scenario === 'lost-read') assert.match(errors.at(-1), /datos generales y ejercicios/);
+  if (scenario === 'lost-read') {
+    allowRead = true;
+    Object.assign(ctx, {
+      hydratePlannedEditor: (session) => session, assertPlanned03cReload: () => {},
+      BOARD_V11_ENABLED: false, loadPlannedRosterCandidates: async () => [],
+      eligibleRosterCandidates: () => [], readPlannedSessionValue: () => ({ value: '', supported: false }),
+      setCandidates: noop, setSelectedMembershipIds: noop, setInitialSelectedMembershipIds: noop,
+      setBaselineSessionValue: noop, setValueSupported: noop, setUnsupportedItems: noop,
+      setDistribution: noop,
+      unsupportedSession: () => false, refreshList: async () => {},
+    });
+    await runInNewContext('recheckPendingSession()', ctx);
+    assert.equal(ctx.pendingSessionVerificationRef.current, null);
+    assert.ok(uncertain.includes(false), 'la relectura segura permite reanudar sin descartar dimensiones');
+  }
 }
 console.log('planned sessions first-save safety audit passed');

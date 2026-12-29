@@ -40,6 +40,25 @@ const seriesSaved = hydratePlannedEditor({ ...session, revision: 7 }, [slot], [{
 const seriesEdited = { ...seriesSaved, slots: [{ ...seriesSaved.slots[0], duration: '18',
   items: [{ ...seriesSaved.slots[0].items[0], minutes: '18',
     working: { series_count: 3, duration_minutes: 18 } }] }] };
+const typedSeries = { ...seriesSaved, revision: 8, slots: [{ ...seriesSaved.slots[0], duration: '18',
+  items: [{ ...seriesSaved.slots[0].items[0], minutes: '18',
+    working: { series_count: '3', minutes_per_series: '6', duration_minutes: '18' } }] }] };
+const persistedSeries = { ...typedSeries, slots: [{ ...typedSeries.slots[0], items: [{
+  ...typedSeries.slots[0].items[0], working: { series_count: 3, minutes_per_series: 6, duration_minutes: 18 },
+}] }] };
+assert.doesNotThrow(() => assertPlanned03cReload(typedSeries, persistedSeries, 8),
+  'los enteros del formulario y del JSONB son el mismo dato guardado');
+const partialDose = { ...typedSeries, slots: [{ ...typedSeries.slots[0], items: [{
+  ...typedSeries.slots[0].items[0], snapshot: { ...seriesSnapshot,
+    source: { ...seriesSnapshot.source, minutes_per_series: 6 } },
+  working: { series_count: '3' },
+}] }] };
+assert.doesNotThrow(() => assertPlanned03cReload(partialDose, persistedSeries, 8),
+  'el servidor completa los tres valores de la dosis aunque solo se edite uno');
+assert.throws(() => assertPlanned03cReload(typedSeries, { ...persistedSeries,
+  slots: [{ ...persistedSeries.slots[0], items: [{ ...persistedSeries.slots[0].items[0],
+    working: { series_count: 4, minutes_per_series: 6, duration_minutes: 24 } }] }],
+}, 8), /lectura posterior no coincide/, 'una diferencia real sigue bloqueando el guardado');
 assert.deepEqual(getPlannedEditorIssues(seriesEdited, season), []);
 assert.deepEqual(buildPlannedSavePayload(seriesEdited, seriesSaved).p_slots[0].items[0].working,
   { series_count: 3, duration_minutes: 18, minutes_per_series: 6 },
@@ -90,6 +109,9 @@ const hydrated = hydratePlannedEditor({ ...session, revision: 5 }, [slot], [
 assert.equal(hydrated.slots[0].items[1].snapshot.source.description, 'Biblioteca original');
 assert.equal(getPlannedLibraryValue(hydrated.slots[0].items[1], 'exercise_rules'), 'Dos toques');
 assert.doesNotThrow(() => assertPlanned03cReload(mixed, hydrated, 5));
+assert.throws(() => assertPlanned03cReload(mixed, { ...hydrated, slots: [{ ...hydrated.slots[0],
+  items: [{ ...hydrated.slots[0].items[0], title: 'Otro texto' }, hydrated.slots[0].items[1]],
+}] }, 5), /lectura posterior no coincide/, 'la verificación detecta contenido libre realmente distinto');
 const pendingDose = { ...mixed, slots: [{ ...mixed.slots[0], duration: '25', items: [
   mixed.slots[0].items[0], { ...selected, minutes: '24',
     working: { series_count: 2, minutes_per_series: 12, duration_minutes: 24 } },
@@ -185,7 +207,7 @@ const savedCopySnapshot = { ...serverSnapshot,
 const reloadedCopy = hydratePlannedEditor({ ...session, revision: 6 }, [slot], [
   { id: 'free-1', slot_id: slot.id, sort_order: 0, kind: 'free', free_title: 'Actividad libre' },
   { id: 'library-1', slot_id: slot.id, sort_order: 1, kind: 'library_task',
-    source_task_uuid_snapshot: 'source-1', task_snapshot: savedCopySnapshot },
+    source_task_uuid_snapshot: 'source-1', task_snapshot: savedCopySnapshot, activity_minutes: 12 },
 ]);
 assert.doesNotThrow(() => assertPlanned03cReload(assignedCopy, reloadedCopy, 6));
 assert.deepEqual(getPlannedLibraryValue(reloadedCopy.slots[0].items[1], 'editor_payload').assignments,

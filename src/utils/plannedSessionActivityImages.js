@@ -73,20 +73,46 @@ export const uploadSessionActivityImage = async (client, context, file, sortOrde
     original_name: clean(file.name), mime_type: file.type, size_bytes: file.size,
     sort_order: sortOrder,
   };
+  const bucket = client.storage.from(SESSION_ACTIVITY_IMAGE_BUCKET);
+  const sign = async (row) => {
+    const { data: signed, error: signedError } = await bucket.createSignedUrl(row.storagePath, 3600);
+    if (signedError) throw signedError;
+    return { ...row, signedUrl: signed.signedUrl };
+  };
+  const missingObject = (error) => ['404', 'NoSuchKey', 'not_found'].includes(String(error?.statusCode || error?.code || error?.status));
   const { data, error } = await client.from('planned_session_activity_images').insert(payload).select('*').single();
-  if (error) throw error;
-  const row = normalizeSessionActivityImage(data);
-  const { error: uploadError } = await client.storage.from(SESSION_ACTIVITY_IMAGE_BUCKET)
-    .upload(row.storagePath, file, { upsert: false, contentType: file.type });
+  let row;
+  let wasExisting = false;
+  if (error?.code === '23505') {
+    wasExisting = true;
+    const { data: existing, error: lookupError } = await client.from('planned_session_activity_images')
+      .select('*').eq('id', imageId).single();
+    if (lookupError) throw lookupError;
+    row = normalizeSessionActivityImage(existing);
+    if (row.storagePath !== storagePath || row.sessionId !== context.sessionId ||
+        row.itemId !== context.itemId || row.sizeBytes !== file.size || row.mimeType !== file.type)
+      throw new Error('La imagen pendiente ya tiene un registro diferente; no se repetirá la subida.');
+    const { error: downloadError } = await bucket.download(row.storagePath);
+    if (!downloadError) return sign(row);
+    if (!missingObject(downloadError)) throw downloadError;
+  } else {
+    if (error) throw error;
+    row = normalizeSessionActivityImage(data);
+  }
+  const { error: uploadError } = await bucket.upload(row.storagePath, file,
+    { upsert: false, contentType: file.type });
   if (uploadError) {
+    if (String(uploadError.statusCode || uploadError.code || uploadError.status) === '409') {
+      const { error: downloadError } = await bucket.download(row.storagePath);
+      if (!downloadError) return sign(row);
+      throw uploadError;
+    }
+    if (wasExisting) throw uploadError;
     const { error: cleanupError } = await client.from('planned_session_activity_images').delete().eq('id', row.id);
     if (cleanupError) throw new Error(`${uploadError.message} No se pudo limpiar el registro pendiente: ${cleanupError.message}.`);
     throw uploadError;
   }
-  const { data: signed, error: signedError } = await client.storage.from(SESSION_ACTIVITY_IMAGE_BUCKET)
-    .createSignedUrl(row.storagePath, 3600);
-  if (signedError) throw signedError;
-  return { ...row, signedUrl: signed.signedUrl };
+  return sign(row);
 };
 
 export const deleteSessionActivityImage = async (client, image) => {
