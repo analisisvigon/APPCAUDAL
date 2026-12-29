@@ -50,7 +50,8 @@ export function buildRealMatchCards({ context, matches = [], individual, source 
       const outgoing = valid(row.outgoing_jugador_id), incoming = valid(row.incoming_jugador_id);
       return outgoing && incoming ? [{ id: row.id, minute: minuteValue(row.minute),
         minuteText: minuteText(row.minute),
-        outgoing: outgoing.name, incoming: incoming.name }] : [];
+        outgoing: outgoing.name, incoming: incoming.name,
+        outgoingId: outgoing.id, incomingId: incoming.id }] : [];
     });
     const goals = forMatch(source.goals, match.id).filter((row) =>
       ['Gol a favor', 'Gol en contra'].includes(row.type)).map((row) => {
@@ -110,7 +111,17 @@ export function buildRealMatchCards({ context, matches = [], individual, source 
     const dispositions = forMatch(source.tacticalSnapshots, match.id).map((row) => ({
       id: `disposition-${row.id}`, kind: 'disposition',
       minute: minuteValue(row.minute), minuteText: minuteText(row.minute),
-      label: `Disposición táctica${clean(row.system || row.formation) ? ` · ${clean(row.system || row.formation)}` : ''}` }));
+      label: `Disposición táctica${clean(row.system || row.formation) ? ` · ${clean(row.system || row.formation)}` : ''}`,
+      signature: row.slots?.length && row.slots.every((slot) => (slot.slot != null || slot.position != null || slot.slot_index != null)
+        && (slot.jugador_id || slot.player_id))
+        ? row.slots.map((slot) => `${slot.slot ?? slot.position ?? slot.slot_index}:${slot.jugador_id ?? slot.player_id}`).sort().join('|') : '' }));
+    const seenDispositions = new Set();
+    const distinctDispositions = dispositions.filter((event) => {
+      if (!event.signature) return true;
+      const key = `${event.minuteText}|${event.label}|${event.signature}`;
+      if (seenDispositions.has(key)) return false;
+      seenDispositions.add(key); return true;
+    });
     const calls = [
       ...(source.callups || []).filter((row) => row.partido_id === match.id),
       ...forMatch(source.stats, match.id).filter((row) => row.role === 'Suplente')
@@ -126,11 +137,13 @@ export function buildRealMatchCards({ context, matches = [], individual, source 
     }).filter(Boolean)).values()] : [];
     const playerEvents = new Map();
     const attachPlayerEvent = (id, event) => { if (!id) return; playerEvents.set(id, [...(playerEvents.get(id) || []), event]); };
-    goals.forEach((event) => attachPlayerEvent(event.scorerId, { kind: 'goal', minuteText: event.minuteText }));
+    goals.forEach((event) => {
+      attachPlayerEvent(event.scorerId, { kind: 'goal', minuteText: event.minuteText });
+      attachPlayerEvent(event.assistantId, { kind: 'assist', minuteText: event.minuteText });
+    });
     substitutions.forEach((event) => {
-      const out = forMatch(source.substitutions, match.id).find((row) => row.id === event.id);
-      attachPlayerEvent(out?.outgoing_jugador_id, { kind: 'out', minuteText: event.minuteText });
-      attachPlayerEvent(out?.incoming_jugador_id, { kind: 'in', minuteText: event.minuteText });
+      attachPlayerEvent(event.outgoingId, { kind: 'out', minuteText: event.minuteText });
+      attachPlayerEvent(event.incomingId, { kind: 'in', minuteText: event.minuteText });
     });
     incidents.forEach((event) => attachPlayerEvent(event.playerId, { kind: event.kind, minuteText: event.minuteText }));
     const finalLineup = lineup.map((row) => ({ ...row,
@@ -139,7 +152,7 @@ export function buildRealMatchCards({ context, matches = [], individual, source 
     const timeline = [
       ...goals.map((row) => ({ ...row, kind: 'goal' })),
       ...substitutions.map((row) => ({ ...row, kind: 'substitution' })),
-      ...incidents, ...systemChanges, ...dispositions,
+      ...incidents, ...systemChanges, ...distinctDispositions,
     ].sort((a, b) => (a.minute ?? Infinity) - (b.minute ?? Infinity)
       || (a.minuteText || '').localeCompare(b.minuteText || '') || a.id.localeCompare(b.id));
     const metrics = SEASON_MEMORY_METRICS.flatMap(([key, label, unit, max]) => {

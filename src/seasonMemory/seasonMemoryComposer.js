@@ -280,19 +280,35 @@ function addTrainingChapter(pdf, context, training, trainingCards = null) {
       ['Media por sesión', formatTrainingDuration(Math.round(minutes / group.rows.length))], ['Tareas', tasks]];
     values.forEach(([label, value], i) => { const x = M + i * 68; rect(pdf, x, 61, 63, 24, C.soft, 2);
       text(pdf, label, x + 4, 69, { size: 7, color: C.muted }); text(pdf, value, x + 4, 80, { size: 14, bold: true }); });
-    text(pdf, 'Tiempo de entrenamiento por sesión', M, 101, { size: 10, bold: true });
+    rect(pdf, M, 91, 133, 91, C.soft, 2);
+    text(pdf, 'DURACIÓN DE CADA ENTRENAMIENTO', M + 5, 101, { size: 8, bold: true });
     const max = Math.max(1, ...group.rows.map((row) => Number(row.minutes) || 0));
-    const step = Math.min(20, 253 / Math.max(1, group.rows.length));
-    group.rows.forEach((session, i) => { const x = M + i * step; const height = 34 * (Number(session.minutes) || 0) / max;
-      rect(pdf, x, 143 - height, Math.max(2, step - 3), height, themeAccent(context), 1);
-      text(pdf, session.session_number || i + 1, x + (step - 3) / 2, 151, { size: 6, align: 'center' }); });
+    const step = 123 / Math.max(1, group.rows.length);
+    group.rows.forEach((session, i) => { const x = M + 5 + i * step; const width = Math.max(1.4, step - 1.4);
+      const height = 31 * (Number(session.minutes) || 0) / max;
+      rect(pdf, x, 147 - height, width, height, themeAccent(context), .5);
+      text(pdf, Number(session.minutes) || 0, x + width / 2, 144 - height, { size: group.rows.length > 16 ? 4.2 : 5.3, align: 'center' });
+      text(pdf, session.session_number || i + 1, x + width / 2, 154, { size: group.rows.length > 16 ? 4.2 : 5.3, align: 'center' }); });
+    text(pdf, 'Sesión · minutos acreditados', M + 5, 162, { size: 6, color: C.muted });
     const breakdown = training?.analysis?.microcycleBreakdown?.find((row) => row.key === group.key);
-    const types = (breakdown?.types || []).filter((row) => row.count > 0);
-    if (types.length) text(pdf, `Tipologías: ${types.map((row) => `${row.label} ${row.count}`).join(' · ')}`, M, 164, { size: 6.5, maxWidth: 269 });
+    let detailY = 99;
+    for (const [heading, rows] of [['TIPOLOGÍAS', breakdown?.types], ['FASES DEL JUEGO', breakdown?.phases], ['MOMENTOS DEL JUEGO', breakdown?.moments]]) {
+      const available = (rows || []).filter((row) => row.count > 0);
+      if (!available.length) continue;
+      text(pdf, heading, 157, detailY, { size: 7, bold: true }); detailY += 5;
+      for (const row of available.slice(0, 5)) {
+        text(pdf, row.label, 157, detailY, { size: 6.3, maxWidth: 95 });
+        text(pdf, row.count, 279, detailY, { size: 6.3, bold: true, align: 'right' }); detailY += 5;
+      }
+      detailY += 3;
+    }
     const objectives = (training?.objectives?.rows || []).filter((row) => row.microcycles?.some((item) => String(item.key) === String(group.mcNumber)))
       .map((row) => row.name);
-    if (objectives.length) text(pdf, `Objetivos: ${objectives.join(' · ')}`, M, 175, { size: 6.5, maxWidth: 269 });
-    text(pdf, 'Duraciones acreditadas; las actividades simultáneas no duplican el tiempo.', M, 184, { size: 7, color: C.muted });
+    if (objectives.length) {
+      text(pdf, 'OBJETIVOS TRABAJADOS', M + 5, 169, { size: 6.5, bold: true });
+      wrap(pdf, objectives.join(' · '), M + 5, 175, 124, { size: 6, leading: 4 });
+    }
+    text(pdf, 'Las actividades simultáneas no duplican el tiempo.', 157, 184, { size: 6, color: C.muted });
     addFooter(pdf, context, 'landscape');
     for (const session of group.rows) {
       const count = Math.max(1, Number(cardsById.get(session.id)?.pageCount) || 1);
@@ -462,13 +478,22 @@ function addMicrocycleVolumeCharts(pdf, context, state, sessions) {
       text(pdf, title, M, top, { size: 7, bold: true });
       const maximum = Math.max(1, ...chunk.map(value)); const step = 182 / chunk.length;
       pdf.setDrawColor(...C.line); pdf.line(M, baseline, 196, baseline);
+      const points = [];
       chunk.forEach((row, i) => {
         const x = M + i * step + step * .2; const w = step * .6;
         const h = Math.max(.3, 18 * value(row) / maximum);
-        rect(pdf, x, baseline - h, w, h, themeAccent(context), .5);
+        if (chartIndex === 1) points.push([x + w / 2, baseline - h]);
+        else rect(pdf, x, baseline - h, w, h, chartIndex === 0 ? themeAccent(context) : [22, 163, 74], .5);
         text(pdf, display(row), x + w / 2, baseline - h - 1.5, { size: 5.1, align: 'center' });
         text(pdf, row.label, x + w / 2, baseline + 4.5, { size: 5.1, align: 'center', color: C.muted });
       });
+      if (chartIndex === 1) {
+        pdf.setDrawColor(31, 91, 165); pdf.setLineWidth(.65);
+        points.forEach(([px, py], index) => {
+          if (index) pdf.line(points[index - 1][0], points[index - 1][1], px, py);
+          pdf.setFillColor(31, 91, 165); pdf.circle(px, py, 1.1, 'F');
+        });
+      }
     });
     text(pdf, 'Tiempo de entrenamiento acreditado; no representa carga física ni intensidad.', M, state.cursor + 149, { size: 6, color: C.muted });
     state.cursor += 157;
@@ -661,18 +686,19 @@ function addCoverV2(pdf, context, crestDataUrl) {
   const accent = themeAccent(context);
   rect(pdf, 0, 0, 210, 297, C.dark);
   rect(pdf, 0, 0, 5, 297, accent);
-  rect(pdf, 19, 34, 172, 115, [26, 34, 49], 5);
+  rect(pdf, 0, 0, 210, 4, accent);
   if (crestDataUrl) {
     try {
       const image = pdf.getImageProperties(crestDataUrl);
-      const size = Math.min(48, image.width * 25.4 / 90, image.height * 25.4 / 90);
-      const scale = Math.min(size / image.width, size / image.height);
+      const maxWidth = Math.min(56, image.width * 25.4 / 72);
+      const maxHeight = Math.min(64, image.height * 25.4 / 72);
+      const scale = Math.min(maxWidth / image.width, maxHeight / image.height);
       const format = crestDataUrl.startsWith('data:image/png') ? 'PNG' : 'JPEG';
       pdf.addImage(crestDataUrl, format, 105 - image.width * scale / 2,
-        55 + (48 - image.height * scale) / 2, image.width * scale, image.height * scale, undefined, 'SLOW');
+        51 + (64 - image.height * scale) / 2, image.width * scale, image.height * scale, undefined, 'SLOW');
     } catch { text(pdf, context?.teamName || 'CLUB', 105, 91, { size: 12, bold: true, color: C.paper, align: 'center' }); }
   } else text(pdf, context?.teamName || 'CLUB', 105, 91, { size: 12, bold: true, color: C.paper, align: 'center' });
-  text(pdf, context?.displayName || context?.teamName || 'Equipo', 105, 126,
+  text(pdf, context?.displayName || context?.teamName || 'Equipo', 105, 139,
     { size: 15, bold: true, color: C.paper, align: 'center', maxWidth: 155 });
   text(pdf, 'Memoria deportiva de temporada', M, 188, { size: 22, bold: true, color: C.paper, maxWidth: 180 });
   rect(pdf, M, 199, 31, 1.5, accent);
@@ -703,8 +729,8 @@ function addPlayerV2Compact(pdf, context, player, index, total, trainingRows = [
   const trainingRowsPdf = [['Sesiones computables', hasTraining ? training.total : '—'], ['Participadas', hasTraining ? training.participated : '—'], ['Participación', formatSeasonMemoryPercentage(hasTraining ? training.participationPercentage : null)], ['Adaptadas', hasTraining ? training.counts.adapted : '—'], ['Ausencias', hasTraining ? training.counts.absent : '—'], ['Lesiones', hasTraining ? training.counts.injured : '—']];
   trainingRowsPdf.forEach(([label, value], rowIndex) => { const x = M + (rowIndex % 2) * 91; const y = 110 + Math.floor(rowIndex / 2) * 16; rect(pdf, x, y, 85, 12, C.soft, 2); text(pdf, label, x + 4, y + 5, { size: 5.7, color: C.muted }); text(pdf, value, x + 81, y + 9, { size: 8, bold: true, align: 'right' }); });
   const competition = player.competition;
-  if (!competition?.played) { text(pdf, 'COMPETICIÓN', M, 168, { size: 7, bold: true, color: C.muted }); text(pdf, 'Sin partidos disputados acreditados en este equipo y temporada.', M, 177, { size: 7, color: C.muted }); }
-  else { text(pdf, 'COMPETICIÓN ACREDITADA', M, 168, { size: 7, bold: true, color: C.muted }); [['Partidos', competition.played], ['Minutos', competition.minutes?.value ?? '—'], ['Titularidades', competition.starts?.value ?? '—'], ['Suplente', competition.bench?.value ?? '—'], ['Goles', competition.goals?.value ?? '—'], ['Asistencias', competition.assists?.value ?? '—'], ['Amarillas', competition.yellow?.value ?? '—'], ['Rojas', competition.red?.value ?? '—']].forEach(([label, value], rowIndex) => { const x = M + (rowIndex % 4) * 45.5; const y = 174 + Math.floor(rowIndex / 4) * 16; rect(pdf, x, y, 42.5, 12, C.soft, 2); text(pdf, label, x + 3, y + 5, { size: 5, color: C.muted }); text(pdf, value, x + 39, y + 9, { size: 7.5, bold: true, align: 'right' }); }); }
+  if (!competition?.played) { text(pdf, 'LIGA Y COPA', M, 168, { size: 7, bold: true, color: C.muted }); text(pdf, 'Sin partidos de competición oficial disputados.', M, 177, { size: 7, color: C.muted }); }
+  else { text(pdf, 'COMPETICIÓN OFICIAL · LIGA Y COPA', M, 168, { size: 7, bold: true, color: C.muted }); [['Partidos', competition.played], ['Minutos', competition.minutes?.value ?? '—'], ['Titularidades', competition.starts?.value ?? '—'], ['Suplente', competition.bench?.value ?? '—'], ['Goles', competition.goals?.value ?? '—'], ['Asistencias', competition.assists?.value ?? '—'], ['Amarillas', competition.yellow?.value ?? '—'], ['Rojas', competition.red?.value ?? '—']].forEach(([label, value], rowIndex) => { const x = M + (rowIndex % 4) * 45.5; const y = 174 + Math.floor(rowIndex / 4) * 16; rect(pdf, x, y, 42.5, 12, C.soft, 2); text(pdf, label, x + 3, y + 5, { size: 5, color: C.muted }); text(pdf, value, x + 39, y + 9, { size: 7.5, bold: true, align: 'right' }); }); }
   addFooter(pdf, context);
 }
 
@@ -884,8 +910,59 @@ function addTrainingObjectives(pdf, context, state, objectives, cycles, includeH
   return includeHeatmaps ? addObjectiveHeatmaps(pdf, context, state, rows, cycles) : state;
 }
 
+function addLandscapeMethodologyTable(pdf, context, title, columns, rows, minutes, percentages, view, maximum) {
+  const contentWidth = 75, aggregateWidth = 23, cycleWidth = 269 - contentWidth - 2 * aggregateWidth;
+  const perPage = Math.max(6, Math.min(9, Math.floor(cycleWidth / 17)));
+  for (let offset = 0; offset < Math.max(1, columns.length); offset += perPage) {
+    const part = columns.slice(offset, offset + perPage);
+    const cellWidth = cycleWidth / Math.max(1, part.length);
+    let first = 0;
+    while (first < rows.length) {
+      newPage(pdf, `05 · Comparativa · ${title}`, 'landscape');
+      text(pdf, `Comparativa · ${title}`, M, 37, { size: 12, bold: true });
+      text(pdf, `Microciclos ${offset + 1}-${offset + part.length} · m: minutos · a: actividades · %: proporción`, M, 44, { size: 6.5, color: C.muted });
+      const headings = [{ label: 'Contenido', width: contentWidth }, ...part.map((column) => ({ label: column.label, width: cellWidth })),
+        { label: 'Total', width: aggregateWidth }, { label: 'Media', width: aggregateWidth }];
+      let x = M;
+      headings.forEach((column) => { rect(pdf, x, 49, column.width, 9, C.dark); text(pdf, column.label, x + 2, 55, { size: 6, bold: true, color: C.paper, maxWidth: column.width - 3 }); x += column.width; });
+      let y = 58, shown = 0;
+      while (first + shown < rows.length) {
+        const row = rows[first + shown];
+        pdf.setFont('helvetica', 'bold'); pdf.setFontSize(6);
+        const labelLines = pdf.splitTextToSize(normalizePdfText(row.label), contentWidth - 4);
+        const height = Math.max(9.4, 3 + labelLines.length * 3.1);
+        if (y + height > 181 && shown) break;
+        rect(pdf, M, y, 269, height, shown % 2 ? C.paper : C.soft);
+        labelLines.forEach((line, index) => text(pdf, line, M + 2, y + 4 + index * 3.1, { size: 6, bold: true }));
+        const time = minutes.get(row.key), pct = percentages.get(row.key);
+        const cells = part.map((column, index) => {
+          const value = row.values[offset + index], strength = Math.min(1, (value || 0) / maximum);
+          return { count: value, minutes: time?.values[offset + index], percentage: pct?.values[offset + index], strength,
+            partial: column.views[view].rows.find((item) => item.key === row.key)?.unknownMinutes > 0 };
+        });
+        cells.push({ count: row.total, minutes: time?.total, percentage: pct?.total, strength: 0, partial: row.unknownMinutes > 0 },
+          { count: row.average, minutes: time?.average, percentage: pct?.average, strength: 0 });
+        let at = M + contentWidth;
+        cells.forEach((cell, index) => {
+          const width = index < part.length ? cellWidth : aggregateWidth;
+          if (cell.strength > .08) rect(pdf, at + .5, y + .5, width - 1, height - 1,
+            [239, 249, 253].map((base, channel) => Math.round(base * (1 - cell.strength) + [20, 90, 139][channel] * cell.strength)));
+          const color = cell.strength > .58 ? C.paper : C.ink;
+          text(pdf, `${cell.minutes == null ? '—' : graphValue(cell.minutes) + (cell.partial ? '*' : '')}m / ${cell.count == null ? '—' : graphValue(cell.count)}a`, at + 1, y + 3.8, { size: 5.4, color, maxWidth: width - 2 });
+          text(pdf, cell.percentage == null ? '—' : `${graphValue(cell.percentage)} %`, at + 1, y + 7.7, { size: 5.2, color, maxWidth: width - 2 });
+          at += width;
+        });
+        y += height; shown++;
+      }
+      first += shown;
+      text(pdf, '* Tiempo parcial cuando falta duración registrada. Frecuencia de actividades; no mide intensidad.', M, 189, { size: 6, color: C.muted });
+      addFooter(pdf, context, 'landscape');
+    }
+  }
+}
+
 function addMethodologyComparisons(pdf, context, state, methodology) {
-  if (!methodology.profiles.length) return state;
+  if (!methodology.profiles.length) { addFooter(pdf, context); return state; }
   state = addTrainingTable(pdf, context, state, 'Perfil metodológico por microciclo', [
     { label: 'MC / periodo', width: 36 }, { label: 'Volumen / sesiones', width: 28 },
     { label: 'Tipología', width: 28 }, { label: 'Fase / momento', width: 40 }, { label: 'Objetivos principales', width: 50 },
@@ -896,35 +973,14 @@ function addMethodologyComparisons(pdf, context, state, methodology) {
     [profile.views.phases.rows[0]?.label, profile.views.moments.rows[0]?.label].filter(Boolean).join(' / ') || '—',
     [profile.views.objectives.rows.slice(0, 3).map(row => row.label).join(', ') || '—', profile.status && `${profile.status.classified} clas. / ${profile.status.pending} pend. / ${profile.status.omitted} omit.`].filter(Boolean).join('\n'),
   ] })), { note: 'Predominio por frecuencia de actividades. Volumen de franjas contado una sola vez.' });
+  addFooter(pdf, context);
   for (const [view, title] of METHODOLOGY_VIEWS) {
     const { columns, rows } = methodologyMatrix(methodology, view, 'count');
     const minutes = new Map(methodologyMatrix(methodology, view, 'minutes').rows.map(row => [row.key, row]));
     const percentages = new Map(methodologyMatrix(methodology, view, 'percentage').rows.map(row => [row.key, row]));
-    if (!rows.length) {
-      state = addTrainingTable(pdf, context, state, title, [{ label: 'Contenido', width: 182 }], [{ cells: ['Sin registros válidos'] }]);
-      continue;
-    }
+    if (!rows.length) continue;
     const maximum = Math.max(1, ...rows.flatMap(row => row.values.map(value => value || 0)));
-    const format = (min, count, pct, partial = false) => [
-      `${min == null ? '—' : graphValue(min) + (partial ? '*' : '')} m / ${count == null ? '—' : graphValue(count)} a`,
-      pct == null ? '— %' : `${graphValue(pct)} %`,
-    ].join('\n');
-    for (let offset = 0; offset < columns.length; offset += 4) {
-      const part = columns.slice(offset, offset + 4);
-      state = addTrainingTable(pdf, context, state, `Comparativa · ${title}`, [
-        { label: 'Contenido', width: 62 }, ...part.map(column => ({ label: column.label, width: 80 / part.length })),
-        { label: 'Total', width: 20 }, { label: 'Media', width: 20 },
-      ], rows.map(row => {
-        const time = minutes.get(row.key), pct = percentages.get(row.key);
-        return { cells: [row.label, ...row.values.slice(offset, offset + part.length).map((value, index) => {
-          const strength = (value || 0) / maximum;
-          const incomplete = part[index].views[view].rows.find(item => item.key === row.key)?.unknownMinutes > 0;
-          return { text: format(time.values[offset+index], value, pct.values[offset+index], incomplete),
-            fill: value == null ? C.soft : [239,249,253].map((color,i) => Math.round(color * (1-strength) + [20,90,139][i]*strength)),
-            ink: strength > .58 ? C.paper : C.ink };
-        }), format(time.total, row.total, pct.total, row.unknownMinutes > 0), format(time.average, row.average, pct.average)] };
-      }), { note: 'm: minutos / a: actividades / 0: sin ocurrencias / —: sin datos / *: minutos parciales. Intensidad por actividades.' });
-    }
+    addLandscapeMethodologyTable(pdf, context, title, columns, rows, minutes, percentages, view, maximum);
   }
   return state;
 }
@@ -942,7 +998,7 @@ function addGroupChapterV2(pdf, context, training, model) {
   if (microRows.length) {
     state = addTrainingTable(pdf, context, state, 'Resumen por microciclo', [
       { label: 'Microciclo', width: 32 }, { label: 'Periodo', width: 56 }, { label: 'Sesiones', width: 20 },
-      { label: 'Tareas', width: 16 }, { label: 'Volumen', width: 26 }, { label: 'Media por sesión', width: 32 },
+      { label: 'Tareas', width: 16 }, { label: 'Tiempo', width: 26 }, { label: 'Media por sesión', width: 32 },
     ], microRows.map(row => ({ cells: [
       row.label, row.from === row.to ? memoryDate(row.from) : `${memoryDate(row.from) || '—'} – ${memoryDate(row.to) || '—'}`,
       graphValue(row.sessions), graphValue(row.count), formatTrainingDuration(row.minutes),
@@ -966,9 +1022,20 @@ function addGroupChapterV2(pdf, context, training, model) {
   if (!training?.methodology) state = addMicrocycleComparisonCards(pdf, context, state, analysis);
   const quality = analysis.quality || {}; state = groupNeed(pdf, context, state, 28, '05.1 · Entrenamientos');
   rect(pdf, M, state.cursor, 182, 20, C.soft, 2); text(pdf, 'Calidad del registro', M + 5, state.cursor + 7, { size: 6.5, bold: true, color: C.muted }); text(pdf, `Sin tipologia ${quality.missingType || 0} · Sin fase ${quality.missingPhase || 0} · Sin momento ${quality.missingMoment || 0} · Minutos indeterminados ${quality.indeterminate || 0}`, M + 5, state.cursor + 15, { size: 5.1, color: C.muted, maxWidth: 172 }); state.cursor += 26;
-  const totals = model?.totals; state = groupNeed(pdf, context, state, 24, '05.2 · Competicion'); rect(pdf, M, state.cursor, 182, 20, totals?.played ? C.soft : [249, 250, 251], 2); text(pdf, '05.2 · Competicion', M + 5, state.cursor + 7, { size: 6.5, bold: true, color: C.muted }); const competitionLabel = totals?.played ? `${totals.played} partidos · ${totals.wins} V · ${totals.draws} E · ${totals.losses} D` : 'Sin partidos acreditados'; text(pdf, competitionLabel, M + 5, state.cursor + 15, { size: 5.5, color: C.muted });
-  if (training?.methodology) { state.cursor += 25; state = addMethodologyComparisons(pdf, context, state, training.methodology); }
-  addFooter(pdf, context);
+  const competitionTotals = (kinds) => (model?.competitions || []).filter((item) => kinds.includes(item.kind))
+    .reduce((acc, item) => { for (const key of ['played', 'wins', 'draws', 'losses', 'goalsFor', 'goalsAgainst']) acc[key] += Number(item.totals?.[key] || 0); return acc; },
+      { played: 0, wins: 0, draws: 0, losses: 0, goalsFor: 0, goalsAgainst: 0 });
+  state = groupNeed(pdf, context, state, 48, '05.2 · Competición');
+  [['Competición oficial · Liga y Copa', competitionTotals(['league', 'cup']), [37, 99, 235]],
+    ['Amistosos', competitionTotals(['friendly']), [22, 163, 74]]].forEach(([title, totals, color], index) => {
+    const y = state.cursor + index * 23;
+    rect(pdf, M, y, 182, 20, C.soft, 2); rect(pdf, M, y, 2.5, 20, totals.played ? color : C.line);
+    text(pdf, title, M + 6, y + 7, { size: 7, bold: true });
+    text(pdf, `${totals.played} PJ · ${totals.wins} V · ${totals.draws} E · ${totals.losses} D · ${totals.goalsFor} GF · ${totals.goalsAgainst} GC`, M + 6, y + 15, { size: 6, color: C.muted });
+  });
+  state.cursor += 49;
+  if (training?.methodology) addMethodologyComparisons(pdf, context, state, training.methodology);
+  else addFooter(pdf, context);
 }
 
 export function composeSeasonMemoryPdf({ context, rosterData, training, model, crestDataUrl, playerImages = {}, rivalCrests = {}, trainingCards = null }) {

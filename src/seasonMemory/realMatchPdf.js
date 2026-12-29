@@ -26,10 +26,10 @@ const ink = (pdf, value, x, y, size = 8, color = C.ink, bold = false, align = 'l
   pdf.setFont('helvetica', bold ? 'bold' : 'normal'); pdf.setFontSize(size); pdf.setTextColor(...color);
   pdf.text(normalizePdfText(value), x, y, { align });
 };
-function fit(pdf, value, x, y, width, size = 7, color = C.ink, bold = false, align = 'left') {
+function fit(pdf, value, x, y, width, size = 7, color = C.ink, bold = false, align = 'left', minSize = 5.2) {
   const text = clean(value); pdf.setFont('helvetica', bold ? 'bold' : 'normal'); pdf.setFontSize(size);
   let nextSize = size;
-  while (pdf.getTextWidth(text) > width && nextSize > 5.2) { nextSize -= .3; pdf.setFontSize(nextSize); }
+  while (pdf.getTextWidth(text) > width && nextSize > minSize) { nextSize -= .3; pdf.setFontSize(nextSize); }
   ink(pdf, text, x, y, nextSize, color, bold, align);
 }
 function wrapped(pdf, value, x, y, width, { size = 7, color = C.ink, bold = false, leading = 3.8, maxRows = 10 } = {}) {
@@ -91,16 +91,16 @@ function playerNode(pdf, row, x, y, size, playerImages, captainId) {
   fill(pdf, x - 3.1, y + size / 2 - 1.6, 6.2, 3.4, C.navy, 1);
   ink(pdf, player.number > 0 ? player.number : '-', x, y + size / 2 + .9, 5.2, C.paper, true, 'center');
   if (player.id === captainId) { fill(pdf, x + size / 2 - 1, y - size / 2 - .3, 4.5, 4, C.amber, 1); ink(pdf, 'C', x + size / 2 + 1.2, y - size / 2 + 2.5, 5, C.navy, true, 'center'); }
-  const eventKinds = [...new Set((player.events || []).map((event) => event.kind))];
-  eventKinds.forEach((kind, index) => {
-    const markX = x + size / 2 + 1 + index * 3;
-    pdf.setDrawColor(...(kind === 'in' || kind === 'goal' ? C.green : kind === 'out' || kind === 'dismissal' ? C.red : kind === 'injury' ? C.violet : C.amber));
-    if (kind === 'in') { pdf.line(markX, y, markX + 2, y + 1.5); pdf.line(markX + 2, y + 1.5, markX, y + 3); }
-    else if (kind === 'out') { pdf.line(markX, y + 1.5, markX + 2, y + 1.5); pdf.line(markX + 1, y + .5, markX + 1, y + 2.5); }
-    else pdf.circle(markX + 1, y + 1.5, 1, 'S');
+  (player.events || []).slice(0, 3).forEach((event, index) => {
+    const markX = row.x > 60 ? x - size / 2 - 14 : x + size / 2 + 1;
+    const markY = y - size / 2 + index * 3.6;
+    timelineMark(pdf, event, markX, markY);
+    ink(pdf, event.minuteText ? `${event.minuteText}'` : 'Sin minuto', markX + 3.8, markY + 2.5, 4.1, C.paper, true);
   });
+  if ((player.events || []).length > 3) ink(pdf, `+${player.events.length - 3}`, x + size / 2 + 1, y + size / 2 + 8, 4.2, C.paper, true);
+  if (row.id) ink(pdf, row.id, x, y + size / 2 + 3.5, 4.5, C.paper, true, 'center');
   const name = clean(player.shirtName || player.name).split(/\s+/).slice(-2).join(' ');
-  fit(pdf, name, x, y + size / 2 + 6.2, 21, 5.3, C.paper, true, 'center');
+  fit(pdf, name, x, y + size / 2 + 7.5, 21, 5.3, C.paper, true, 'center');
 }
 function pitch(pdf, card, playerImages, x, y, w, h) {
   fill(pdf, x, y, w, h, C.pitch, 2);
@@ -137,47 +137,72 @@ function lineupList(pdf, card, playerImages, x, y, w) {
   }
   let by = y + 121;
   if (card.bench?.length) {
+    const denseBench = card.bench.length > 12;
     by = Math.max(by, y + 121);
     section(pdf, `Banquillo · ${card.bench.length}`, x, by, w, C.green); by += 5;
     for (let index = 0; index < card.bench.length; index += 3) {
       const group = card.bench.slice(index, index + 3);
       const colW = (w - 2) / 3;
       const cells = group.map((player, col) => {
-        const label = `${player.number > 0 ? player.number : '-'}  ${player.name}${player.minutes !== null ? ` · ${player.minutes}'` : ''}${player.id === card.captainPlayerId ? ' (C)' : ''}`;
         const events = player.events || [];
-        pdf.setFont('helvetica', 'normal'); pdf.setFontSize(5.1);
-        const lines = pdf.splitTextToSize(label, colW - (events.length ? 12 : 4));
-        if (lines.length > 3) throw new Error(`Un nombre del banquillo del partido ${card.match.id} no cabe completo en la ficha A4.`);
-        return { x: x + 1 + col * colW, lines, events };
+        const entries = events.filter((event) => event.kind === 'in');
+        const entry = entries.length ? `Entrada ${entries.map((event) => event.minuteText ? `${event.minuteText}'` : 'Sin minuto').join(', ')}` : 'Sin participación';
+        const duration = entries.length && player.minutes !== null ? ` · ${player.minutes}' jugados` : '';
+        const displayName = denseBench ? clean(player.shirtName || player.name).split(/\s+/).slice(-2).join(' ') : player.name;
+        const label = `${player.number > 0 ? player.number : '-'}  ${displayName}${player.id === card.captainPlayerId ? ' (C)' : ''}`;
+        pdf.setFont('helvetica', 'bold'); pdf.setFontSize(5.2);
+        const nameLines = denseBench ? [label] : pdf.splitTextToSize(label, colW - 4);
+        return { x: x + 1 + col * colW, nameLines, detail: entry + duration, events };
       });
-      const rows = Math.max(...cells.map((cell) => cell.lines.length));
-      const height = Math.max(6, rows * 3.2 + 1.4);
+      const nameRows = Math.max(...cells.map((cell) => cell.nameLines.length));
+      const extra = (nameRows - 1) * 3.2;
+      const height = (cells.some((cell) => cell.events.some((event) => event.kind !== 'in')) ? 10.6 : 8) + extra;
       fill(pdf, x, by - 3.5, w, height, C.mist, .7);
-      cells.forEach((cell) => cell.lines.forEach((line, rowIndex) =>
-        ink(pdf, line, cell.x + 2, by + rowIndex * 3.2, 5.1, C.ink)));
-      cells.forEach((cell, col) => [...new Map(cell.events.map((event) => [event.kind, event])).values()].slice(0, 3)
-        .forEach((event, index) => timelineMark(pdf, event, x + (col + 1) * colW - 4 - index * 3.5, by - .8)));
+      cells.forEach((cell) => {
+        cell.nameLines.forEach((line, index) => denseBench
+          ? fit(pdf, line, cell.x + 2, by + index * 3.2, colW - 4, 5.2, C.ink, true, 'left', 4.2)
+          : ink(pdf, line, cell.x + 2, by + index * 3.2, 5.2, C.ink, true));
+        fit(pdf, cell.detail, cell.x + 2, by + 3.1 + extra, colW - 4, 4.5, C.slate, false, 'left', 4.2);
+        cell.events.filter((event) => event.kind !== 'in').slice(0, 3).forEach((event, index) => {
+          timelineMark(pdf, event, cell.x + 2 + index * 9, by + 4.2 + extra);
+          ink(pdf, event.minuteText ? `${event.minuteText}'` : 'Sin minuto', cell.x + 5.5 + index * 9, by + 6.9 + extra, 3.4, C.slate);
+        });
+      });
       by += height + .7;
     }
   }
   return by;
 }
-function timelineLabel(event) {
+function timelineLabel(event, score = null) {
   if (event.kind === 'substitution') return `Sale ${event.outgoing} / Entra ${event.incoming}`;
-  if (event.kind === 'goal') return `${event.team === 'own' ? 'Gol propio' : 'Gol rival'}${event.ownGoal ? ' (p.p.)' : ''}${event.scorer ? ` · ${event.scorer}` : ''}${event.assistant ? ` · asist. ${event.assistant}` : ''}`;
+  if (event.kind === 'goal') return `${event.team === 'own' ? 'Gol a favor' : 'Gol en contra'}${event.ownGoal ? ' (autogol)' : ''}${event.scorer ? ` · ${event.scorer}` : ''}${event.assistant ? ` · asist. ${event.assistant}` : ''}${score ? ` · ${score}` : ''}`;
   if (['card', 'dismissal', 'injury'].includes(event.kind)) return `${event.label} · ${event.player}`;
   return `${event.label || event.kind}${event.detail ? ` · ${event.detail}` : ''}`;
 }
 function timelineMark(pdf, event, x, y) {
   const kind = event.kind;
   const color = kind === 'goal' ? (event.team === 'own' ? C.green : C.red)
-    : kind === 'substitution' ? C.blue : kind === 'card' ? C.amber : kind === 'dismissal' ? C.red
+    : kind === 'in' ? C.green : kind === 'out' ? C.red : kind === 'assist' ? C.blue
+      : kind === 'substitution' ? C.blue : kind === 'card' ? C.amber : kind === 'dismissal' ? C.red
       : kind === 'injury' ? C.violet : kind === 'system' ? C.blue : C.slate;
   pdf.setDrawColor(...color); pdf.setFillColor(...color); pdf.setLineWidth(.55);
   if (kind === 'goal') {
     pdf.circle(x + 1.7, y + 1.6, 1.35, 'S');
-    pdf.line(x + .8, y + .7, x + 2.6, y + 2.5);
-    pdf.line(x + 2.6, y + .7, x + .8, y + 2.5);
+    pdf.circle(x + 1.7, y + 1.6, .35, 'F');
+    for (let i = 0; i < 5; i++) {
+      const angle = i * Math.PI * 2 / 5;
+      pdf.line(x + 1.7 + Math.cos(angle) * .5, y + 1.6 + Math.sin(angle) * .5,
+        x + 1.7 + Math.cos(angle) * 1.1, y + 1.6 + Math.sin(angle) * 1.1);
+    }
+  } else if (kind === 'in' || kind === 'out') {
+    const tip = kind === 'in' ? y : y + 3.2;
+    const tail = kind === 'in' ? y + 3.2 : y;
+    pdf.line(x + 1.6, tail, x + 1.6, tip);
+    pdf.line(x + 1.6, tip, x + .5, kind === 'in' ? y + 1.1 : y + 2.1);
+    pdf.line(x + 1.6, tip, x + 2.7, kind === 'in' ? y + 1.1 : y + 2.1);
+  } else if (kind === 'assist') {
+    pdf.circle(x + 1.6, y + 1.6, 1.5, 'S');
+    ink(pdf, 'A', x + 1.6, y + 2.4, 5, color, true, 'center');
   } else if (kind === 'substitution') {
     pdf.setDrawColor(...C.green);
     pdf.line(x, y + .8, x + 2.8, y + .8); pdf.line(x + 2.8, y + .8, x + 1.9, y);
@@ -187,6 +212,7 @@ function timelineMark(pdf, event, x, y) {
     pdf.line(x, y + 2.4, x + .9, y + 3.2);
   } else if (kind === 'card' || kind === 'dismissal') {
     pdf.roundedRect(x + .5, y, 2.1, 3.2, .25, .25, 'F');
+    if (event.incident === 'yellow2') { pdf.setFillColor(...C.amber); pdf.roundedRect(x - .5, y - .3, 1.2, 2.6, .2, .2, 'F'); }
   } else if (kind === 'injury') {
     pdf.line(x + 1.6, y, x + 1.6, y + 3.2); pdf.line(x, y + 1.6, x + 3.2, y + 1.6);
   } else if (kind === 'disposition') {
@@ -199,18 +225,32 @@ function timelineMark(pdf, event, x, y) {
 function timeline(pdf, card, x, y, w, maxY) {
   section(pdf, 'Cronología completa', x, y, w, C.blue); y += 6;
   if (!card.timeline.length) { ink(pdf, 'Sin acontecimientos registrados.', x, y + 2, 7, C.slate); return y + 6; }
+  const scoredGoals = card.timeline.filter((event) => event.kind === 'goal' && event.team);
+  const finalFor = card.match.result?.goalsFor, finalAgainst = card.match.result?.goalsAgainst;
+  const certainScore = scoredGoals.filter((event) => event.team === 'own').length === finalFor
+    && scoredGoals.filter((event) => event.team === 'rival').length === finalAgainst;
+  let goalsFor = 0, goalsAgainst = 0;
   for (const event of card.timeline) {
-    const label = timelineLabel(event);
+    if (event.kind === 'goal') event.team === 'own' ? goalsFor++ : goalsAgainst++;
+    const score = certainScore && event.kind === 'goal' ? `${card.match.isHome ? goalsFor : goalsAgainst}-${card.match.isHome ? goalsAgainst : goalsFor}` : null;
+    const label = timelineLabel(event, score);
     pdf.setFont('helvetica', 'normal'); pdf.setFontSize(6.5);
     const lines = pdf.splitTextToSize(label, w - 26);
     if (lines.length > 3) throw new Error(`Un acontecimiento del partido ${card.match.id} no cabe completo en la ficha A4.`);
-    const h = Math.max(5.2, lines.length * 3.7 + 1.8);
+    const h = Math.max(event.kind === 'substitution' ? 8.6 : 5.2, lines.length * 3.7 + 1.8);
     if (y + h > maxY) throw new Error(`La cronología del partido ${card.match.id} no cabe completa en una página A4.`);
     fill(pdf, x, y - .5, w, h, C.mist, .6);
     const when = event.minuteText ? normalizePdfText(event.minuteText) + "'" : 'Sin minuto';
     ink(pdf, when, x + 2, y + 3.1, 5.6, event.minuteText ? C.blue : C.slate, true);
-    timelineMark(pdf, event, x + 18, y + .4);
-    lines.forEach((line, index) => ink(pdf, line, x + 23, y + 3.1 + index * 3.7, 6.2, C.ink));
+    if (event.kind === 'substitution') {
+      timelineMark(pdf, { kind: 'out' }, x + 18, y + .4);
+      timelineMark(pdf, { kind: 'in' }, x + 18, y + 4);
+      fit(pdf, event.outgoing || '', x + 23, y + 3.1, w - 26, 6.2, C.red);
+      fit(pdf, event.incoming || '', x + 23, y + 6.7, w - 26, 6.2, C.green);
+    } else {
+      timelineMark(pdf, event, x + 18, y + .4);
+      lines.forEach((line, index) => ink(pdf, line, x + 23, y + 3.1 + index * 3.7, 6.2, C.ink));
+    }
     y += h + .7;
   }
   return y;
@@ -241,6 +281,15 @@ function notesAndVideos(pdf, card, y) {
     }
   }
 }
+function matchSymbolLegend(pdf) {
+  const entries = [['goal', 'Gol'], ['assist', 'Asistencia'], ['out', 'Sale'], ['in', 'Entra'],
+    ['card', 'Amarilla'], ['dismissal', 'Roja'], ['injury', 'Lesión']];
+  entries.forEach(([kind, label], index) => {
+    const x = M + index * 26;
+    timelineMark(pdf, { kind, team: 'own' }, x, 288);
+    ink(pdf, label, x + 4, 290.7, 5.2, C.slate);
+  });
+}
 
 export function renderRealMatchCards(pdf, competition, cards, sections, crestDataUrl, rivalCrests = {}, options = {}) {
   const selected = cards.filter((card) => card.match.competition.id === competition.id && card.match.result);
@@ -257,6 +306,7 @@ export function renderRealMatchCards(pdf, competition, cards, sections, crestDat
     timeline(pdf, card, rightX, 56, rightW, 210);
     const bottomY = Math.max(benchY + 2, 218);
     notesAndVideos(pdf, card, bottomY);
+    matchSymbolLegend(pdf);
     if (pdf.getNumberOfPages() !== before + 1) throw new Error(`La ficha del partido ${card.match.id} excedió una página A4.`);
   });
 }

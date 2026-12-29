@@ -59,6 +59,9 @@ assert.equal(card.lineup.length, 11);
 assert.equal(card.bench.length, 9);
 assert.ok(card.bench.every((player) => player.minutes === 10), 'el banquillo conserva los minutos efectivos de cada suplente');
 assert.ok(card.bench[0].events.some((event) => event.kind === 'card' && event.minuteText === '72'), 'el banquillo conserva y marca las incidencias de sus jugadores');
+assert.ok(card.bench[0].events.some((event) => event.kind === 'in' && event.minuteText === '80'), 'la entrada se toma de la sustitución acreditada');
+assert.ok(card.lineup.some((row) => row.player.events.some((event) => event.kind === 'assist' && event.minuteText === '75')),
+  'la asistencia acreditada aparece junto al jugador');
 assert.equal(model.individual.totals.minutes, 0, 'los amistosos quedan fuera de las fichas individuales oficiales');
 assert.equal(card.captainPlayerId, players[0].id);
 assert.equal(card.timeline[0].team, 'rival');
@@ -69,6 +72,19 @@ assert.ok(card.timeline.some((event) => event.kind === 'dismissal' && event.minu
 assert.ok(card.timeline.some((event) => event.kind === 'injury'));
 assert.ok(card.timeline.some((event) => event.kind === 'system' && event.label.includes('4-3-3')));
 assert.ok(card.timeline.some((event) => event.kind === 'disposition'));
+const duplicateSnapshots = [
+  { id: id(910), partido_id: alSalam.id, minute: '30', system: '4-4-2', slots: [{ slot: 1, jugador_id: players[1].id }] },
+  { id: id(911), partido_id: alSalam.id, minute: '30', system: '4-4-2', slots: [{ slot: 1, jugador_id: players[1].id }] },
+  { id: id(912), partido_id: alSalam.id, minute: '30', system: '4-4-2', slots: [{ slot: 1, jugador_id: players[2].id }] },
+];
+const withRepeatedSnapshots = buildRealSeasonMemory({ context, matches, individual: {
+  ...source, tacticalSnapshots: [...source.tacticalSnapshots, ...duplicateSnapshots] }, catalog: [
+  { id: friendly, club_id: club, key: 'friendly', name: 'Amistosos' },
+  { id: league, club_id: club, key: 'league', name: 'Liga Sub-23' },
+], now: new Date('2026-12-27T12:00:00') });
+assert.equal(withRepeatedSnapshots.matchCards.find((row) => row.id === alSalam.id).timeline
+  .filter((event) => event.kind === 'disposition' && event.minuteText === '30').length, 2,
+  'solo se condensa la disposición con minuto, sistema y posiciones idénticas');
 assert.ok(card.timeline.findIndex((event) => event.minuteText === '90+4') < card.timeline.findIndex((event) => event.minuteText === null),
   'minutos de descuento preceden a incidencias sin minuto');
 assert.equal(card.notes.length, 1);
@@ -93,6 +109,8 @@ const bytes = Buffer.from(pdf.output('arraybuffer'));
 assert.ok(bytes.toString('latin1').includes('https://video.example/goal.mp4'), 'los enlaces del PDF son clicables');
 const pdfPageCommands = pdf.internal.pages.slice(1).map((page) => page.join('')).join('\n');
 assert.ok(pdfPageCommands.includes('45+2') && pdfPageCommands.includes("90+4'"), 'la cronología imprime los minutos de descuento sin símbolos incompatibles');
+assert.ok(pdfPageCommands.includes('Gol a favor') && !pdfPageCommands.includes('Gol propio'), 'el gol normal tiene una etiqueta inequívoca');
+assert.ok(pdfPageCommands.includes('Entrada'), 'el banquillo distingue minuto de entrada y tiempo disputado');
 assert.doesNotMatch(pdfPageCommands, /\u00c3|\u00c2|\u00e2\u0080/, 'la ficha no contiene secuencias de texto corruptas');
 assert.match(pdfPageCommands, /roundedRect|re|l/, 'la ficha conserva los iconos vectoriales compatibles con impresión');
 const qaDirectory = new URL('../../local-exports/season-memory-qa/', import.meta.url);

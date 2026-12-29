@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { composeSeasonMemoryPdf } from './seasonMemoryComposer.js';
+import { buildMicrocycleMethodology } from '../utils/microcycleMethodology.js';
 
 const context = { id: 'cts-1', teamId: 'team-1', clubId: 'club-1', seasonId: 'season-1', displayName: 'Al-Madina SC Sub-23', teamName: 'Al-Madina SC Sub-23', seasonLabel: '2026/2027' };
 const player = { globalPlayerId: 'p-1', name: 'Jugador Uno', shirtName: 'Uno', number: 3, ageYears: 20, specificPositionLabel: 'Mediocentro', foot: 'Derecho', training: { total: 4, participated: 3, participationPercentage: 75, counts: { adapted: 1, first_team: 0 } }, competition: { played: 1, minutes: { value: 90 }, starts: { value: 1 }, goals: { value: 0 }, assists: { value: 0 } } };
@@ -33,6 +34,18 @@ assert.ok(Math.abs(pdf.internal.pageSize.getHeight() - 210) < 0.01);
 
 const analysisPdf = composeSeasonMemoryPdf({ context, rosterData: { active: [player], historical: [player] }, training: { ...training, analysis, realizedCount: 2, minutes: 95 }, model });
 assert.ok(analysisPdf.getNumberOfPages() > pdf.getNumberOfPages(), 'la comparativa detallada genera contenido adicional sin perder datos');
+const methodologyAnalysis = { ...analysis, microcycles: [{ ...analysis.microcycles[0], key: '1' }],
+  activities: [{ id: 'activity-1', mc: 1, sessionId: 's-1', minutes: 45, typeKey: 'technical',
+    effectiveClassification: { game_phase: 'offensive', game_moment: 'creation' } }],
+  types: [{ key: 'technical', label: 'Técnica', count: 1 }],
+  phases: [{ key: 'offensive', label: 'Ofensiva', count: 1 }],
+  moments: [{ key: 'offensive:creation', label: 'Creación', count: 1 }] };
+const methodologyPdf = composeSeasonMemoryPdf({ context, rosterData: { active: [player], historical: [player] },
+  training: { ...training, analysis: methodologyAnalysis, methodology: buildMicrocycleMethodology(methodologyAnalysis) }, model });
+const comparisonPage = methodologyPdf.internal.pages.findIndex((page) => page?.some((line) => line.includes('Comparativa') && line.includes('Tipolog')));
+assert.ok(comparisonPage > 0, 'las tablas comparativas se generan con metodología acreditada');
+methodologyPdf.setPage(comparisonPage);
+assert.equal(Math.round(methodologyPdf.internal.pageSize.getWidth()), 297, 'las comparativas usan A4 horizontal');
 const emptyHistoryBaseline = composeSeasonMemoryPdf({ context, rosterData: { active: [], historical: [] }, training, model });
 
 const cardsPdf = composeSeasonMemoryPdf({
