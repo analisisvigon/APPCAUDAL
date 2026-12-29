@@ -67,7 +67,7 @@ function addCover(pdf, context, crestDataUrl) { const { width, height } = PAGE.p
 function addIndex(pdf, sections, context) { addHeader(pdf, 'Índice general'); text(pdf, 'ÍNDICE', M, 43, { size: 22, bold: true, color: C.dark }); text(pdf, `${context?.displayName || 'Equipo'} · ${context?.seasonLabel || ''}`, M, 52, { size: 8, color: C.muted }); let y = 70; sections.forEach((section) => { text(pdf, section.number || '', M, y, { size: 11, bold: true, color: C.muted }); text(pdf, section.title, M + 20, y, { size: 9, bold: true }); text(pdf, String(section.page), 196, y, { size: 9, bold: true, color: [37, 99, 235], align: 'right' }); pdf.setDrawColor(...C.line); pdf.line(M + 20, y + 4, 196, y + 4); pdf.link(M, y - 6, 182, 11, { pageNumber: section.page }); y += 14; }); addFooter(pdf, context); }
 function addSummaryLegacy(pdf, context, roster, training, model) { newPage(pdf, 'Resumen de temporada'); const accent = themeAccent(context); text(pdf, 'Resumen de temporada', M, 42, { size: 21, bold: true }); text(pdf, visibleScope(context), M, 51, { size: 8, color: C.muted }); const blocks = [
   { title: 'PLANTILLA', rows: [['Jugadores activos', roster?.active?.length ?? '—'], ['Jugadores de la temporada', roster?.historical?.length ?? '—']] },
-  { title: 'ENTRENAMIENTOS', rows: [['Sesiones realizadas', training?.realizedCount ?? '—'], ['Volumen total', training?.minutes == null ? '—' : formatTrainingDuration(training.minutes)]] },
+  { title: 'ENTRENAMIENTOS', rows: [['Sesiones realizadas', training?.realizedCount ?? '—'], ['Tiempo total de entrenamiento', training?.minutes == null ? '—' : formatTrainingDuration(training.minutes)]] },
   { title: 'COMPETICIÓN', rows: model?.totals?.played ? [['Partidos', model.totals.played], ['Victorias · Empates · Derrotas', `${model.totals.wins} · ${model.totals.draws} · ${model.totals.losses}`], ['Goles a favor · contra', `${model.totals.goalsFor} · ${model.totals.goalsAgainst}`]] : [['Estado', 'Sin partidos acreditados']] },
 ];
   blocks.forEach((block, index) => { const x = M + index * 61; const width = index === 2 ? 60 : 59; rect(pdf, x, 67, width, 65, C.soft, 3); rect(pdf, x, 67, width, 5, index === 0 ? accent : C.accent, 2); text(pdf, block.title, x + 5, 82, { size: 6.5, bold: true, color: C.muted }); block.rows.forEach(([label, value], rowIndex) => { const yy = 94 + rowIndex * 12; wrap(pdf, label, x + 5, yy, width - 10, { size: 5.2, color: C.muted, leading: 4.5 }); text(pdf, value, x + 5, yy + 7, { size: rowIndex === 0 ? 10 : 6.5, bold: true, maxWidth: width - 10 }); }); });
@@ -289,24 +289,55 @@ function addTrainingChapter(pdf, context, training, trainingCards = null) {
       rect(pdf, x, 147 - height, width, height, themeAccent(context), .5);
       text(pdf, Number(session.minutes) || 0, x + width / 2, 144 - height, { size: group.rows.length > 16 ? 4.2 : 5.3, align: 'center' });
       text(pdf, session.session_number || i + 1, x + width / 2, 154, { size: group.rows.length > 16 ? 4.2 : 5.3, align: 'center' }); });
-    text(pdf, 'Sesión · minutos acreditados', M + 5, 162, { size: 6, color: C.muted });
-    const breakdown = training?.analysis?.microcycleBreakdown?.find((row) => row.key === group.key);
-    let detailY = 99;
-    for (const [heading, rows] of [['TIPOLOGÍAS', breakdown?.types], ['FASES DEL JUEGO', breakdown?.phases], ['MOMENTOS DEL JUEGO', breakdown?.moments]]) {
-      const available = (rows || []).filter((row) => row.count > 0);
-      if (!available.length) continue;
-      text(pdf, heading, 157, detailY, { size: 7, bold: true }); detailY += 5;
-      for (const row of available.slice(0, 5)) {
-        text(pdf, row.label, 157, detailY, { size: 6.3, maxWidth: 95 });
-        text(pdf, row.count, 279, detailY, { size: 6.3, bold: true, align: 'right' }); detailY += 5;
+    text(pdf, 'Sesión · minutos acreditados', M + 5, 158, { size: 6, color: C.muted });
+    const cycleKey = group.mcNumber == null ? 'none' : String(group.mcNumber);
+    const breakdown = training?.analysis?.microcycleBreakdown?.find((row) => String(row.key) === cycleKey);
+    const profile = training?.methodology?.profiles?.find((row) => String(row.key) === cycleKey);
+    const panels = [['TIPOLOGÍAS', 'types', 'type'], ['FASES DEL JUEGO', 'phases', 'phase'], ['MOMENTOS DEL JUEGO', 'moments', 'moment']]
+      .map(([heading, key, colorKey]) => {
+        const view = profile?.views?.[key];
+        const rows = (view?.rows || breakdown?.[key] || []).filter((row) => row.count > 0);
+        const denominator = view?.denominator ?? (key === 'types' ? profile?.count ?? group.rows.reduce((sum, row) => sum + (Number(row.taskCount) || 0), 0)
+          : rows.reduce((sum, row) => sum + row.count, 0));
+        return { heading, rows, denominator, colorKey };
+      }).filter((panel) => panel.rows.length);
+    if (panels.length) {
+      const totalRows = panels.reduce((sum, panel) => sum + panel.rows.length, 0);
+      const rowStep = Math.min(5.5, 83 / (totalRows + panels.length));
+      let detailY = 98;
+      for (const panel of panels) {
+        text(pdf, `${panel.heading} · base ${panel.denominator} act.`, 157, detailY, { size: 6.6, bold: true });
+        detailY += rowStep;
+        for (const row of panel.rows) {
+          text(pdf, row.label, 157, detailY, { size: 5.8, maxWidth: 83 });
+          const percentage = panel.denominator ? row.count / panel.denominator * 100 : null;
+          text(pdf, `${row.count}${percentage == null ? '' : ` · ${formatSeasonMemoryPercentage(percentage)}`}`, 279, detailY,
+            { size: 5.8, bold: true, align: 'right' });
+          rect(pdf, 157, detailY + .8, 118, .8, C.line);
+          rect(pdf, 157, detailY + .8, 118 * (percentage || 0) / 100, .8, pdfColor(trainingChartColor(row, panel.colorKey)));
+          detailY += rowStep;
+        }
       }
-      detailY += 3;
+    } else {
+      rect(pdf, 154, 91, 128, 91, C.soft, 2);
+      text(pdf, 'CLASIFICACIÓN METODOLÓGICA', 159, 102, { size: 7, bold: true });
+      wrap(pdf, 'Sin tipologías, fases ni momentos acreditados para este microciclo.', 159, 112, 116,
+        { size: 7, color: C.muted, leading: 5 });
     }
-    const objectives = (training?.objectives?.rows || []).filter((row) => row.microcycles?.some((item) => String(item.key) === String(group.mcNumber)))
-      .map((row) => row.name);
+    const objectives = (training?.objectives?.rows || []).filter((row) => row.microcycles?.some((item) => String(item.key) === cycleKey));
     if (objectives.length) {
-      text(pdf, 'OBJETIVOS TRABAJADOS', M + 5, 169, { size: 6.5, bold: true });
-      wrap(pdf, objectives.join(' · '), M + 5, 175, 124, { size: 6, leading: 4 });
+      text(pdf, 'OBJETIVOS TRABAJADOS', M + 5, 165, { size: 6.5, bold: true });
+      const labels = objectives.map((row) => row.name).join(' · ');
+      pdf.setFont('helvetica', 'normal'); pdf.setFontSize(6);
+      if (pdf.splitTextToSize(normalizePdfText(labels), 124).length <= 5) {
+        wrap(pdf, labels, M + 5, 171, 124, { size: 6, leading: 4 });
+      } else {
+        const families = [...objectives.reduce((map, row) => {
+          const family = row.familyName || 'Sin familia'; map.set(family, (map.get(family) || 0) + 1); return map;
+        }, new Map())].map(([label, count]) => `${label} (${count})`).join(' · ');
+        wrap(pdf, `${objectives.length} objetivos: ${families}. Detalle individual en Análisis grupal.`, M + 5, 171, 124,
+          { size: 5.7, leading: 3.8 });
+      }
     }
     text(pdf, 'Las actividades simultáneas no duplican el tiempo.', 157, 184, { size: 6, color: C.muted });
     addFooter(pdf, context, 'landscape');
@@ -358,7 +389,7 @@ function addTrainingEvolutionPage(pdf, context, sessions) {
       .map(([period, rows]) => ({ label: period, minutes: rows.reduce((sum, row) => sum + (Number(row.minutes) || 0), 0), sessions: rows.length }))
     : sessions.map((row) => ({ label: String(row.session_date || '').slice(5), minutes: Number(row.minutes) || 0, sessions: 1 }));
   newPage(pdf, grouped.length > 12 ? 'Evolución mensual' : 'Evolución del entrenamiento');
-  text(pdf, grouped.length > 12 ? 'Evolución mensual del volumen' : 'Evolución del volumen por sesión', M, 42, { size: 18, bold: true });
+  text(pdf, grouped.length > 12 ? 'Evolución mensual del tiempo de entrenamiento' : 'Evolución del tiempo de entrenamiento por sesión', M, 42, { size: 18, bold: true });
   text(pdf, 'Minutos acreditados por franjas; no se suman actividades simultáneas.', M, 51, { size: 7, color: C.muted });
   const max = Math.max(1, ...grouped.map((row) => row.minutes)); const chartX = M + 12; const chartY = 70; const chartW = 165; const chartH = 145; const step = chartW / grouped.length; const barW = Math.min(20, step * .6);
   pdf.setDrawColor(...C.line); pdf.line(chartX, chartY + chartH, chartX + chartW, chartY + chartH); pdf.line(chartX, chartY, chartX, chartY + chartH);
@@ -370,14 +401,14 @@ function addGroupChapterLegacy(pdf, context, training, model) {
   addChapterCover(pdf, context, '05', 'Análisis grupal', 'Informe metodológico y competitivo de los registros acreditados.');
   const analysis = training?.analysis;
   if (!analysis) {
-    addGroupMetricPage(pdf, context, '05.1 · Entrenamientos', [['Sesiones realizadas', training?.realizedCount ?? '—'], ['Volumen', training?.minutes == null ? '—' : formatTrainingDuration(training.minutes)], ['Microciclos', training?.microcycles ?? '—']], 'No se pudo cargar el detalle de clasificaciones del análisis grupal.');
+    addGroupMetricPage(pdf, context, '05.1 · Entrenamientos', [['Sesiones realizadas', training?.realizedCount ?? '—'], ['Tiempo', training?.minutes == null ? '—' : formatTrainingDuration(training.minutes)], ['Microciclos', training?.microcycles ?? '—']], 'No se pudo cargar el detalle de clasificaciones del análisis grupal.');
   } else {
     const avg = analysis.sessionCount ? analysis.minutes / analysis.sessionCount : null;
     addGroupMetricPage(pdf, context, '05.1 · Entrenamientos', [
       ['Sesiones realizadas', analysis.sessionCount], ['Microciclos', analysis.microcycles.length],
-      ['Volumen de entrenamiento', formatTrainingDuration(analysis.minutes)], ['Duración media', avg == null ? '—' : formatTrainingDuration(Math.round(avg))],
+      ['Tiempo de entrenamiento', formatTrainingDuration(analysis.minutes)], ['Duración media', avg == null ? '—' : formatTrainingDuration(Math.round(avg))],
       ['Actividades / tareas', analysis.activityCount], ['Media de tareas por sesión', analysis.sessionCount ? (analysis.activityCount / analysis.sessionCount).toFixed(1).replace('.', ',') : '—'],
-    ], `${training?.sessions?.[0]?.session_date || ''} – ${training?.sessions?.at(-1)?.session_date || ''} · franjas sumadas una vez; actividades simultáneas no duplican volumen.`);
+    ], `${training?.sessions?.[0]?.session_date || ''} – ${training?.sessions?.at(-1)?.session_date || ''} · franjas sumadas una vez; actividades simultáneas no duplican tiempo de entrenamiento.`);
     addTrainingEvolutionPage(pdf, context, training?.sessions);
     const typeDenominator = analysis.types.reduce((sum, row) => sum + row.count, 0);
     addGroupDistributionPage(pdf, context, 'Tipologías de tareas', analysis.types, typeDenominator, `Denominador: ${typeDenominator} actividades con tipología válida de ${analysis.activityCount} totales.`);
@@ -417,7 +448,7 @@ function groupNeed(pdf, context, state, height, title) {
 }
 function addGroupMetricsCompact(pdf, context, state, analysis, training) {
   const avg = analysis?.sessionCount ? analysis.minutes / analysis.sessionCount : null;
-  const rows = [['Sesiones realizadas', analysis?.sessionCount ?? training?.realizedCount ?? '—'], ['Microciclos', analysis?.microcycles?.length ?? training?.microcycles ?? '—'], ['Volumen total', analysis?.minutes == null ? '—' : formatTrainingDuration(analysis.minutes)], ['Duración media', avg == null ? '—' : formatTrainingDuration(Math.round(avg))], ['Actividades / tareas', analysis?.activityCount ?? '—'], ['Media de tareas por sesión', analysis?.sessionCount ? (analysis.activityCount / analysis.sessionCount).toFixed(1).replace('.', ',') : '—']];
+  const rows = [['Sesiones realizadas', analysis?.sessionCount ?? training?.realizedCount ?? '—'], ['Microciclos', analysis?.microcycles?.length ?? training?.microcycles ?? '—'], ['Tiempo total de entrenamiento', analysis?.minutes == null ? '—' : formatTrainingDuration(analysis.minutes)], ['Duración media', avg == null ? '—' : formatTrainingDuration(Math.round(avg))], ['Actividades / tareas', analysis?.activityCount ?? '—'], ['Media de tareas por sesión', analysis?.sessionCount ? (analysis.activityCount / analysis.sessionCount).toFixed(1).replace('.', ',') : '—']];
   rows.forEach(([label, value], index) => { const x = M + (index % 2) * 91; const y = state.cursor + Math.floor(index / 2) * 19; rect(pdf, x, y, 85, 14, C.soft, 2); text(pdf, label, x + 4, y + 6, { size: 5.7, color: C.muted }); text(pdf, value, x + 81, y + 10.5, { size: 8, bold: true, align: 'right' }); });
   state.cursor += 62; return state;
 }
@@ -425,7 +456,7 @@ function addEvolutionCompactLegacy(pdf, state, sessions) {
   if (!sessions?.length) return state;
   const grouped = sessions.length > 12 ? [...sessions.reduce((map, row) => map.set(String(row.session_date || '').slice(0, 7), [...(map.get(String(row.session_date || '').slice(0, 7)) || []), row]), new Map())].map(([label, rows]) => ({ label, minutes: rows.reduce((sum, row) => sum + (Number(row.minutes) || 0), 0) })) : sessions.map((row) => ({ label: trainingDate(row.session_date), minutes: Number(row.minutes) || 0 }));
   const top = state.cursor + 10; const chartH = 43; const chartW = 170; const chartX = M + 7; const max = Math.max(1, ...grouped.map((row) => row.minutes)); const step = chartW / grouped.length; const barW = Math.min(12, step * .62);
-  text(pdf, grouped.length > 12 ? 'Evolución mensual del volumen' : 'Evolución del volumen', M, state.cursor + 5, { size: 7, bold: true }); text(pdf, 'Minutos acreditados · actividades simultáneas no duplican volumen', M + 60, state.cursor + 5, { size: 5.5, color: C.muted });
+  text(pdf, grouped.length > 12 ? 'Evolución mensual del tiempo de entrenamiento' : 'Evolución del tiempo de entrenamiento', M, state.cursor + 5, { size: 7, bold: true }); text(pdf, 'Minutos acreditados · actividades simultáneas no duplican tiempo de entrenamiento', M + 60, state.cursor + 5, { size: 5.5, color: C.muted });
   pdf.setDrawColor(...C.line); pdf.line(chartX, top + chartH, chartX + chartW, top + chartH); grouped.forEach((row, index) => { const height = row.minutes / max * chartH; const x = chartX + index * step + (step - barW) / 2; rect(pdf, x, top + chartH - height, barW, height, C.accent, 1); if (grouped.length <= 12) text(pdf, row.label.slice(0, 10), x + barW / 2, top + chartH + 7, { size: 4.2, align: 'center', color: C.muted }); });
   state.cursor += 65; return state;
 }
@@ -441,7 +472,7 @@ function addEvolutionCompact(pdf, state, sessions) {
   const top = state.cursor + 13; const chartH = 40; const chartW = 168; const chartX = M + 13;
   const tick = Math.ceil(Math.max(1, ...grouped.map(row => row.minutes)) / 4);
   const max = tick * 4; const step = chartW / grouped.length; const barW = Math.min(13, step * .62);
-  text(pdf, grouped.length > 12 ? 'Evolución mensual del volumen' : 'Evolución del volumen', M, state.cursor + 5, { size: 7, bold: true }); text(pdf, 'Minutos acreditados · actividades simultáneas no duplican volumen', M + 60, state.cursor + 5, { size: 5.5, color: C.muted });
+  text(pdf, grouped.length > 12 ? 'Evolución mensual del tiempo de entrenamiento' : 'Evolución del tiempo de entrenamiento', M, state.cursor + 5, { size: 7, bold: true }); text(pdf, 'Minutos acreditados · actividades simultáneas no duplican tiempo de entrenamiento', M + 60, state.cursor + 5, { size: 5.5, color: C.muted });
   pdf.setDrawColor(...C.line);
   for (let index = 0; index <= 4; index++) {
     const y = top + chartH - chartH * index / 4;
@@ -520,7 +551,7 @@ function addGroupChapter(pdf, context, training, model) {
   const typeDenominator = analysis.types.reduce((sum, row) => sum + row.count, 0); state = addDistributionCompact(pdf, context, state, 'Tipologías de tareas', analysis.types, typeDenominator, 1); state = addDistributionCompact(pdf, context, state, 'Fases del juego', analysis.phases, analysis.phaseActivityCount, 2); state = addDistributionCompact(pdf, context, state, 'Momentos del juego', analysis.moments, analysis.momentActivityCount, 2);
   const quality = analysis.quality || {}; state = groupNeed(pdf, context, state, 35, '05.2 · Competición'); text(pdf, 'Calidad del registro', M, state.cursor + 6, { size: 7, bold: true }); [['Sin tipología válida', quality.missingType || 0], ['Sin fase válida', quality.missingPhase || 0], ['Sin momento válido', quality.missingMoment || 0], ['Minutos indeterminados', quality.indeterminate || 0]].forEach(([label, value], index) => { const x = M + (index % 2) * 91; const y = state.cursor + 11 + Math.floor(index / 2) * 13; rect(pdf, x, y, 85, 10, C.soft, 1); text(pdf, label, x + 3, y + 6, { size: 5, color: C.muted }); text(pdf, value, x + 81, y + 6, { size: 6.5, bold: true, align: 'right' }); }); state.cursor += 38;
   const microMeta = new Map((analysis.microcycles || []).map((item) => [item.key, item])); const breakdown = (analysis.microcycleBreakdown || []).map((row) => ({ ...row, ...(microMeta.get(row.key) || {}) })); let comparisonPage = false;
-  for (const row of breakdown) { if (!comparisonPage || state.cursor > state.bottom - 42) { addFooter(pdf, context); state = beginGroupPage(pdf, context, 'Comparativa por microciclo'); comparisonPage = true; } text(pdf, row.key === 'none' ? 'Sin microciclo' : `Microciclo ${row.key}`, M, state.cursor + 6, { size: 7, bold: true }); text(pdf, `Sesiones: ${row.sessions ?? '—'} · Volumen: ${formatTrainingDuration(row.minutes || 0)} · Tareas: ${row.count ?? '—'}`, M, state.cursor + 13, { size: 5.4, color: C.muted }); let y = state.cursor + 22; [['Tipologías', row.types], ['Fases', row.phases], ['Momentos', row.moments]].forEach(([label, values]) => { const summary = (values || []).filter((item) => item.count > 0).map((item) => `${item.label}: ${item.count}`).join(' · ') || 'Sin datos clasificables'; text(pdf, `${label}:`, M, y, { size: 5.2, bold: true, color: C.muted }); y = wrap(pdf, summary, M + 24, y, 158, { size: 5.1, color: C.muted, leading: 5 }) + 2; }); state.cursor = y + 6; }
+  for (const row of breakdown) { if (!comparisonPage || state.cursor > state.bottom - 42) { addFooter(pdf, context); state = beginGroupPage(pdf, context, 'Comparativa por microciclo'); comparisonPage = true; } text(pdf, row.key === 'none' ? 'Sin microciclo' : `Microciclo ${row.key}`, M, state.cursor + 6, { size: 7, bold: true }); text(pdf, `Sesiones: ${row.sessions ?? '—'} · Tiempo: ${formatTrainingDuration(row.minutes || 0)} · Tareas: ${row.count ?? '—'}`, M, state.cursor + 13, { size: 5.4, color: C.muted }); let y = state.cursor + 22; [['Tipologías', row.types], ['Fases', row.phases], ['Momentos', row.moments]].forEach(([label, values]) => { const summary = (values || []).filter((item) => item.count > 0).map((item) => `${item.label}: ${item.count}`).join(' · ') || 'Sin datos clasificables'; text(pdf, `${label}:`, M, y, { size: 5.2, bold: true, color: C.muted }); y = wrap(pdf, summary, M + 24, y, 158, { size: 5.1, color: C.muted, leading: 5 }) + 2; }); state.cursor = y + 6; }
   const totals = model?.totals; state = groupNeed(pdf, context, state, 25, '05.2 · Competición'); text(pdf, '05.2 · Competición', M, state.cursor + 6, { size: 7, bold: true }); if (!totals?.played) text(pdf, 'No hay partidos disputados acreditados en este equipo y temporada.', M, state.cursor + 15, { size: 6.2, color: C.muted }); else { text(pdf, `${totals.played} partidos · ${totals.wins} victorias · ${totals.draws} empates · ${totals.losses} derrotas`, M, state.cursor + 15, { size: 6.2, color: C.muted }); if (model?.groupAnalysis) renderRealGroup(pdf, model.groupAnalysis, []); }
   addFooter(pdf, context);
 }
@@ -544,8 +575,8 @@ function addRosterV2(pdf, context, roster, images = {}, crestDataUrl = null) {
     .map(([key, label]) => ({ key, label, rows: orderSeasonMemoryPlayers(rows.filter((player) => (player.primaryNaturalPosition || '') === key)) }))
     .filter((group) => group.rows.length);
   const headingHeight = 4.5;
-  const cardHeight = 22;
-  const rowStep = 23;
+  const cardHeight = 26;
+  const rowStep = 27;
   const groupGap = 1.5;
   const startY = 47;
   const maxCardBottom = PAGE.portrait.height - 21;
@@ -555,9 +586,9 @@ function addRosterV2(pdf, context, roster, images = {}, crestDataUrl = null) {
   const columns = [preferredColumns, ...[4, 5, 6].filter((count) => count > preferredColumns)].find(fits) || 6;
   const cardGap = 2;
   const cardWidth = (PAGE.portrait.width - 2 * M - (columns - 1) * cardGap) / columns;
-  const photoSize = columns === 4 ? 11 : columns === 5 ? 10 : 9;
-  const textOffset = photoSize + 3;
-  const textWidth = cardWidth - textOffset - 1.5;
+  const photoSize = columns === 4 ? 13 : columns === 5 ? 12 : 11;
+  const textOffset = photoSize + 4;
+  const textWidth = cardWidth - textOffset - 2;
   const drawPageHeader = (continued) => {
     newPage(pdf, continued ? '01 · Plantilla · continuación' : '01 · Plantilla');
     text(pdf, `Plantilla activa · ${rows.length}${continued ? ' · continuación' : ''}`, M, 34, { size: 15, bold: true });
@@ -603,14 +634,35 @@ function addRosterV2(pdf, context, roster, images = {}, crestDataUrl = null) {
         pdf.setLineWidth(.25);
         pdf.roundedRect(x, y, cardWidth, cardHeight, 1.5, 1.5, 'FD');
         const image = images[player.globalPlayerId];
-        addContainedImage(pdf, image, x + 1.5, y + 1.5, photoSize, photoSize);
-        text(pdf, player.shirtName || player.name, x + 1.5, y + 13.5, { size: 6.5, bold: true, maxWidth: cardWidth - 3, color: membershipStyle?.label || C.ink });
-        text(pdf, `${player.number ? `#${player.number}` : 'Sin dorsal'} · ${player.ageYears == null ? 'Edad —' : `${player.ageYears} años`}`, x + textOffset, y + 5, { size: 6, color: C.muted, maxWidth: textWidth });
-        text(pdf, player.specificPositionLabel || 'Sin posición', x + textOffset, y + 10, { size: 5.5, color: C.muted, maxWidth: textWidth });
+        if (image) addContainedImage(pdf, image, x + 2, y + 2, photoSize, photoSize);
+        else { rect(pdf, x + 2, y + 2, photoSize, photoSize, [226, 232, 240], 1);
+          text(pdf, player.number || '—', x + 2 + photoSize / 2, y + 2 + photoSize / 2 + 1, { size: 7, bold: true, align: 'center', color: C.muted }); }
+        const sportingName = String(player.shirtName || player.name || 'Nombre no registrado');
+        pdf.setFont('helvetica', 'bold');
+        let nameSize = 6.2; let nameLines;
+        do { pdf.setFontSize(nameSize); nameLines = pdf.splitTextToSize(normalizePdfText(sportingName), textWidth); if (nameLines.length <= 4) break; nameSize -= .3; }
+        while (nameSize >= 4.3);
+        if (!/\s/.test(sportingName) && nameLines.length > 1) {
+          while (pdf.getTextWidth(normalizePdfText(sportingName)) > textWidth && nameSize > 4.0) { nameSize -= .2; pdf.setFontSize(nameSize); }
+          nameLines = [normalizePdfText(sportingName)];
+        }
+        if (nameLines.length > 4 || (!/\s/.test(sportingName) && pdf.getTextWidth(normalizePdfText(sportingName)) > textWidth))
+          throw new Error(`El nombre deportivo de ${player.name || player.globalPlayerId} no cabe completo en la tarjeta de plantilla.`);
+        nameLines.forEach((line, lineIndex) => text(pdf, line, x + textOffset, y + 5 + lineIndex * 2.5,
+          { size: nameSize, bold: true, color: membershipStyle?.label || C.ink }));
+        text(pdf, `${player.number ? `#${player.number}` : 'Sin dorsal'} · ${player.ageYears == null ? 'Edad —' : `${player.ageYears} años`}`, x + textOffset, y + 16, { size: 5.4, color: C.muted, maxWidth: textWidth });
+        const positionLabel = normalizePdfText(player.specificPositionLabel || 'Sin posición');
+        pdf.setFont('helvetica', 'normal'); pdf.setFontSize(5.3);
+        const positionX = pdf.getTextWidth(positionLabel) <= textWidth ? x + textOffset : x + 2;
+        const positionWidth = positionX === x + 2 ? cardWidth - 4 : textWidth;
+        let positionSize = 5.3;
+        while (pdf.getTextWidth(positionLabel) > positionWidth && positionSize > 4.2) { positionSize -= .2; pdf.setFontSize(positionSize); }
+        if (pdf.getTextWidth(positionLabel) > positionWidth) throw new Error(`La posición de ${player.name || player.globalPlayerId} no cabe completa en la tarjeta de plantilla.`);
+        text(pdf, positionLabel, positionX, y + 19.5, { size: positionSize, color: C.muted });
         const reinforcement = player.membershipType === 'first_team' ? 'Refuerzo · primer equipo' : player.membershipType === 'academy' ? 'Refuerzo · cantera' : '';
         if (reinforcement) {
-          rect(pdf, x + 1.5, y + 17.5, cardWidth - 3, 3.5, player.membershipType === 'academy' ? [220, 252, 231] : [224, 242, 254], 1);
-          text(pdf, reinforcement, x + 3, y + 20, { size: 5.5, bold: true, color: membershipStyle.label, maxWidth: cardWidth - 6 });
+          rect(pdf, x + 1.5, y + 22, cardWidth - 3, 3, player.membershipType === 'academy' ? [220, 252, 231] : [224, 242, 254], 1);
+          text(pdf, reinforcement, x + 3, y + 24.3, { size: 5.2, bold: true, color: membershipStyle.label, maxWidth: cardWidth - 6 });
         }
       }
       const renderedRows = Math.ceil(take / columns);
@@ -964,7 +1016,7 @@ function addLandscapeMethodologyTable(pdf, context, title, columns, rows, minute
 function addMethodologyComparisons(pdf, context, state, methodology) {
   if (!methodology.profiles.length) { addFooter(pdf, context); return state; }
   state = addTrainingTable(pdf, context, state, 'Perfil metodológico por microciclo', [
-    { label: 'MC / periodo', width: 36 }, { label: 'Volumen / sesiones', width: 28 },
+    { label: 'MC / periodo', width: 36 }, { label: 'Tiempo / sesiones', width: 28 },
     { label: 'Tipología', width: 28 }, { label: 'Fase / momento', width: 40 }, { label: 'Objetivos principales', width: 50 },
   ], methodology.profiles.map(profile => ({ cells: [
     `${profile.label}\n${memoryDate(profile.from)} – ${memoryDate(profile.to)}`,
@@ -972,7 +1024,7 @@ function addMethodologyComparisons(pdf, context, state, methodology) {
     profile.views.types.rows[0]?.label || '—',
     [profile.views.phases.rows[0]?.label, profile.views.moments.rows[0]?.label].filter(Boolean).join(' / ') || '—',
     [profile.views.objectives.rows.slice(0, 3).map(row => row.label).join(', ') || '—', profile.status && `${profile.status.classified} clas. / ${profile.status.pending} pend. / ${profile.status.omitted} omit.`].filter(Boolean).join('\n'),
-  ] })), { note: 'Predominio por frecuencia de actividades. Volumen de franjas contado una sola vez.' });
+  ] })), { note: 'Predominio por frecuencia de actividades. Tiempo de franjas contado una sola vez.' });
   addFooter(pdf, context);
   for (const [view, title] of METHODOLOGY_VIEWS) {
     const { columns, rows } = methodologyMatrix(methodology, view, 'count');

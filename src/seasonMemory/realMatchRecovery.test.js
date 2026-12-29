@@ -12,6 +12,7 @@ const context = { id: cts, clubId: club, teamId: team, seasonId: season, teamNam
 const players = Array.from({ length: 20 }, (_, i) => ({ id: id(100 + i), global_player_id: id(200 + i),
   membership_id: id(300 + i), name: `Jugador ${i + 1}`, number: i + 1, position: i === 0 ? 'Portero' : 'Jugador',
   photo_url: '', active_in_squad: true, stage: { id: id(300 + i), player_id: id(200 + i), team_id: team } }));
+['WAEL', 'AYOUB', 'HAMMAM', 'TITI'].forEach((shirt, index) => { players[index].shirt_name = shirt; });
 const baseMatch = (n, date, extra = {}) => ({ id: id(n), club_team_season_id: cts, date, time: '18:30', type: 'Amistoso',
   round: '', opponent: n === 10 ? 'Al-Salam' : 'Rival', opponent_crest: '', is_home: true,
   home_team: 'Al-Madina SC Sub-23', away_team: n === 10 ? 'Al-Salam' : 'Rival', home_score: '1', away_score: '1',
@@ -37,8 +38,8 @@ const source = { players, stats,
     scope: 'stats', slot, jugador_id: player.id })),
   callups: players.map((player) => ({ partido_id: alSalam.id, jugador_id: player.id, player_name: player.name })),
   substitutions: players.slice(0, 9).map((player, i) => ({ id: id(700 + i), partido_id: alSalam.id,
-    minute: 80, outgoing_jugador_id: players[i + 2].id, incoming_jugador_id: players[i + 11].id })),
-  goals: [{ id: id(800), partido_id: alSalam.id, type: 'Gol a favor', minute: '75', scorer_id: players[1].id,
+    minute: i === 0 ? 65 : i === 1 ? 45 : 80, outgoing_jugador_id: players[i + 2].id, incoming_jugador_id: players[i + 11].id })),
+  goals: [{ id: id(800), partido_id: alSalam.id, type: 'Gol a favor', minute: '68', scorer_id: players[1].id,
     assistant_id: players[2].id, video_url: 'https://video.example/goal.mp4' },
   { id: id(801), partido_id: alSalam.id, type: 'Gol en contra', minute: '30', scorer_id: null, assistant_id: null }],
   systemEvents: [{ id: id(900), partido_id: alSalam.id, minute: '62', from_system: '4-4-2', to_system: '4-3-3', note: 'Presión alta' }],
@@ -59,9 +60,12 @@ assert.equal(card.lineup.length, 11);
 assert.equal(card.bench.length, 9);
 assert.ok(card.bench.every((player) => player.minutes === 10), 'el banquillo conserva los minutos efectivos de cada suplente');
 assert.ok(card.bench[0].events.some((event) => event.kind === 'card' && event.minuteText === '72'), 'el banquillo conserva y marca las incidencias de sus jugadores');
-assert.ok(card.bench[0].events.some((event) => event.kind === 'in' && event.minuteText === '80'), 'la entrada se toma de la sustitución acreditada');
-assert.ok(card.lineup.some((row) => row.player.events.some((event) => event.kind === 'assist' && event.minuteText === '75')),
+assert.ok(card.bench[0].events.some((event) => event.kind === 'in' && event.minuteText === '65'), 'la entrada se toma de la sustitución acreditada');
+assert.ok(card.lineup.some((row) => row.player.events.some((event) => event.kind === 'assist' && event.minuteText === '68')),
   'la asistencia acreditada aparece junto al jugador');
+assert.ok(card.lineup.some((row) => row.player.shirtName === 'HAMMAM' && row.player.events.some((event) => event.kind === 'out' && event.minuteText === '65')));
+assert.ok(card.lineup.some((row) => row.player.shirtName === 'TITI' && row.player.events.some((event) => event.kind === 'out' && event.minuteText === '45')));
+assert.ok(card.lineup.some((row) => row.player.shirtName === 'AYOUB' && row.player.events.some((event) => event.kind === 'goal' && event.minuteText === '68')));
 assert.equal(model.individual.totals.minutes, 0, 'los amistosos quedan fuera de las fichas individuales oficiales');
 assert.equal(card.captainPlayerId, players[0].id);
 assert.equal(card.timeline[0].team, 'rival');
@@ -109,6 +113,8 @@ const bytes = Buffer.from(pdf.output('arraybuffer'));
 assert.ok(bytes.toString('latin1').includes('https://video.example/goal.mp4'), 'los enlaces del PDF son clicables');
 const pdfPageCommands = pdf.internal.pages.slice(1).map((page) => page.join('')).join('\n');
 assert.ok(pdfPageCommands.includes('45+2') && pdfPageCommands.includes("90+4'"), 'la cronología imprime los minutos de descuento sin símbolos incompatibles');
+assert.doesNotMatch(pdfPageCommands, /\((?:DFC_[DI]|MC_[DI]|DC_[DI]|POR)\)/, 'el campo no muestra identificadores técnicos de posiciones');
+assert.ok(pdfPageCommands.includes('WAEL') && pdfPageCommands.includes('AYOUB'), 'los nombres deportivos aparecen en el campo');
 assert.ok(pdfPageCommands.includes('Gol a favor') && !pdfPageCommands.includes('Gol propio'), 'el gol normal tiene una etiqueta inequívoca');
 assert.ok(pdfPageCommands.includes('Entrada'), 'el banquillo distingue minuto de entrada y tiempo disputado');
 assert.doesNotMatch(pdfPageCommands, /\u00c3|\u00c2|\u00e2\u0080/, 'la ficha no contiene secuencias de texto corruptas');

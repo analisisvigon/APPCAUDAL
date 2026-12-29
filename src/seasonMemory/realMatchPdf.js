@@ -92,15 +92,15 @@ function playerNode(pdf, row, x, y, size, playerImages, captainId) {
   ink(pdf, player.number > 0 ? player.number : '-', x, y + size / 2 + .9, 5.2, C.paper, true, 'center');
   if (player.id === captainId) { fill(pdf, x + size / 2 - 1, y - size / 2 - .3, 4.5, 4, C.amber, 1); ink(pdf, 'C', x + size / 2 + 1.2, y - size / 2 + 2.5, 5, C.navy, true, 'center'); }
   (player.events || []).slice(0, 3).forEach((event, index) => {
-    const markX = row.x > 60 ? x - size / 2 - 14 : x + size / 2 + 1;
-    const markY = y - size / 2 + index * 3.6;
+    const goalkeeper = row.y >= 85;
+    const markX = goalkeeper ? x + size / 2 + 2 : x - 9;
+    const markY = goalkeeper ? y - 4 + index * 3.6 : y - size / 2 - 11 + index * 3.6;
     timelineMark(pdf, event, markX, markY);
     ink(pdf, event.minuteText ? `${event.minuteText}'` : 'Sin minuto', markX + 3.8, markY + 2.5, 4.1, C.paper, true);
   });
-  if ((player.events || []).length > 3) ink(pdf, `+${player.events.length - 3}`, x + size / 2 + 1, y + size / 2 + 8, 4.2, C.paper, true);
-  if (row.id) ink(pdf, row.id, x, y + size / 2 + 3.5, 4.5, C.paper, true, 'center');
+  if ((player.events || []).length > 3) ink(pdf, `+${player.events.length - 3}`, x + size / 2 + 1, y + size / 2 + 6, 4.2, C.paper, true);
   const name = clean(player.shirtName || player.name).split(/\s+/).slice(-2).join(' ');
-  fit(pdf, name, x, y + size / 2 + 7.5, 21, 5.3, C.paper, true, 'center');
+  fit(pdf, name, x, y + size / 2 + 5.8, 19, 5.3, C.paper, true, 'center');
 }
 function pitch(pdf, card, playerImages, x, y, w, h) {
   fill(pdf, x, y, w, h, C.pitch, 2);
@@ -115,11 +115,12 @@ function pitch(pdf, card, playerImages, x, y, w, h) {
     const px = x + 4 + row.x / 100 * (w - 8); const py = y + 4 + row.y / 100 * (h - 8);
     playerNode(pdf, row, px, py, nodeSize, playerImages, card.captainPlayerId);
   });
-  fill(pdf, x + 2, y + h - 8, w - 4, 6, C.navy, 1);
-  ink(pdf, `XI INICIAL  ·  ${card.formation || 'Sistema no registrado'}  ·  ${card.lineupCoverage}/11`, x + w / 2, y + h - 3.7, 5.8, C.paper, true, 'center');
+  fill(pdf, x + 2, y - 4.5, w - 4, 4.2, C.navy, 1);
+  ink(pdf, `XI INICIAL  ·  ${card.formation || 'Sistema no registrado'}  ·  ${card.lineupCoverage}/11`, x + w / 2, y - 1.5, 5.8, C.paper, true, 'center');
 }
 function lineupList(pdf, card, playerImages, x, y, w) {
-  if (card.positions.length === 11) pitch(pdf, card, playerImages, x, y, w, 114);
+  const fieldHeight = card.bench?.length > 12 ? 114 : 120;
+  if (card.positions.length === 11) pitch(pdf, card, playerImages, x, y, w, fieldHeight);
   else {
     section(pdf, 'XI inicial', x, y + 2, w);
     let at = y + 8;
@@ -135,10 +136,10 @@ function lineupList(pdf, card, playerImages, x, y, w) {
     });
     if (at > y + 119) throw new Error(`El XI del partido ${card.match.id} no cabe completo en la ficha A4.`);
   }
-  let by = y + 121;
+  let by = y + (card.positions.length === 11 ? fieldHeight + 7 : 121);
   if (card.bench?.length) {
     const denseBench = card.bench.length > 12;
-    by = Math.max(by, y + 121);
+    by = Math.max(by, y + (card.positions.length === 11 ? fieldHeight + 7 : 121));
     section(pdf, `Banquillo · ${card.bench.length}`, x, by, w, C.green); by += 5;
     for (let index = 0; index < card.bench.length; index += 3) {
       const group = card.bench.slice(index, index + 3);
@@ -187,12 +188,12 @@ function timelineMark(pdf, event, x, y) {
       : kind === 'injury' ? C.violet : kind === 'system' ? C.blue : C.slate;
   pdf.setDrawColor(...color); pdf.setFillColor(...color); pdf.setLineWidth(.55);
   if (kind === 'goal') {
-    pdf.circle(x + 1.7, y + 1.6, 1.35, 'S');
-    pdf.circle(x + 1.7, y + 1.6, .35, 'F');
+    pdf.circle(x + 1.7, y + 1.6, 1.7, 'S');
+    pdf.circle(x + 1.7, y + 1.6, .45, 'F');
     for (let i = 0; i < 5; i++) {
       const angle = i * Math.PI * 2 / 5;
-      pdf.line(x + 1.7 + Math.cos(angle) * .5, y + 1.6 + Math.sin(angle) * .5,
-        x + 1.7 + Math.cos(angle) * 1.1, y + 1.6 + Math.sin(angle) * 1.1);
+      pdf.line(x + 1.7 + Math.cos(angle) * .6, y + 1.6 + Math.sin(angle) * .6,
+        x + 1.7 + Math.cos(angle) * 1.4, y + 1.6 + Math.sin(angle) * 1.4);
     }
   } else if (kind === 'in' || kind === 'out') {
     const tip = kind === 'in' ? y : y + 3.2;

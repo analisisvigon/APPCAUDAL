@@ -46,7 +46,24 @@ const comparisonPage = methodologyPdf.internal.pages.findIndex((page) => page?.s
 assert.ok(comparisonPage > 0, 'las tablas comparativas se generan con metodología acreditada');
 methodologyPdf.setPage(comparisonPage);
 assert.equal(Math.round(methodologyPdf.internal.pageSize.getWidth()), 297, 'las comparativas usan A4 horizontal');
+const separatorPage = methodologyPdf.seasonMemoryMicrocyclePageMap.get('mc:1');
+const separatorSource = methodologyPdf.internal.pages[separatorPage].join('');
+for (const label of ['TIPOLOGÍAS', 'FASES DEL JUEGO', 'MOMENTOS DEL JUEGO', 'Técnica', 'Ofensiva', 'Creación'])
+  assert.ok(separatorSource.includes(label), `el separador recupera ${label} del análisis metodológico`);
+assert.ok(separatorSource.includes('100 %'), 'el separador conserva el porcentaje del denominador metodológico');
 const emptyHistoryBaseline = composeSeasonMemoryPdf({ context, rosterData: { active: [], historical: [] }, training, model });
+const longNameRoster = Array.from({ length: 26 }, (_, index) => ({
+  globalPlayerId: `long-name-${index}`, name: `Jugador ${index + 1} con apellido largo`,
+  shirtName: index === 4 ? 'ALI AL GHARABI' : `Jugador ${index + 1}`,
+  number: index + 1, ageYears: 20, specificPositionLabel: 'Mediocentro',
+  primaryNaturalPosition: index < 2 ? 'goalkeeper' : index < 10 ? 'defender' : index < 16 ? 'midfielder' : 'forward',
+  membershipType: index === 4 ? 'first_team' : index === 12 ? 'academy' : 'regular',
+}));
+const longNamePdf = composeSeasonMemoryPdf({ context, rosterData: { active: longNameRoster, historical: [] }, training, model });
+const longNamePages = longNamePdf.internal.pages.filter((page) => page?.some((line) => line.includes('Plantilla activa')));
+assert.equal(longNamePages.length, 1, '26 jugadores con nombres largos y dos refuerzos caben en una página');
+assert.ok(longNamePages[0].join('').includes('ALI') && longNamePages[0].join('').includes('GHARABI'),
+  'se prioriza el nombre deportivo registrado, incluso al distribuirlo en varias líneas');
 
 const cardsPdf = composeSeasonMemoryPdf({
   context,
