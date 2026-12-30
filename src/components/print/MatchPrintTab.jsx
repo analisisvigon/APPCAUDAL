@@ -483,6 +483,7 @@ export default function MatchPrintTab({
   const [barrierStatus, setBarrierStatus] = useState('');
   const [barrierError, setBarrierError] = useState('');
   const [barrierScenario, setBarrierScenario] = useState('general');
+  const [barrierDorsalMode, setBarrierDorsalMode] = useState('numbers');
   const [dossierPages, setDossierPages] = useState(() => buildDossierPagesFromPreset('matchday'));
   const [draggedDossierPageId, setDraggedDossierPageId] = useState('');
   const [matchPlanSituations, setMatchPlanSituations] = useState([]);
@@ -1967,7 +1968,7 @@ export default function MatchPrintTab({
     }
     if (page.id === 'barrier') {
       return dossierContent.hasBarrier ? [(
-        <BarrierPrintSheet key="barrier-dossier" match={match} players={barrierPlayers} configuration={dossierContent.barrierConfiguration} dorsalMode={dorsalMode} />
+        <BarrierPrintSheet key="barrier-dossier" match={match} players={barrierPlayers} configuration={dossierContent.barrierConfiguration} dorsalMode={barrierDorsalMode} />
       )] : [];
     }
     if (page.id === 'offensive') {
@@ -2182,7 +2183,7 @@ export default function MatchPrintTab({
 
       {printView === 'barrier' ? (
         <div data-print-workspace="true" className="print-hidden rounded-3xl border border-white/5 bg-[#091428]/80 p-4 shadow-glow sm:p-6">
-          <BarrierEditor players={barrierPlayers} match={match} value={barrierConfiguration} onChange={(next) => setBarrierConfiguration(next)} onSave={saveBarrierConfiguration} saving={barrierSaving} status={barrierStatus} error={barrierError} onLoadPrevious={loadPreviousBarrier} onScenarioChange={setBarrierScenario} onPrintScenario={(scenario) => { setBarrierScenario(scenario); setPrintMode('current'); window.setTimeout(() => window.print(), 80); }} />
+          <BarrierEditor players={barrierPlayers} match={match} value={barrierConfiguration} onChange={(next) => setBarrierConfiguration(next)} onSave={saveBarrierConfiguration} saving={barrierSaving} status={barrierStatus} error={barrierError} onLoadPrevious={loadPreviousBarrier} onScenarioChange={setBarrierScenario} onPrintScenario={(scenario) => { setBarrierScenario(scenario); setPrintMode('current'); window.setTimeout(() => window.print(), 80); }} dorsalMode={barrierDorsalMode} onDorsalModeChange={setBarrierDorsalMode} />
         </div>
       ) : null}
 
@@ -2398,7 +2399,7 @@ export default function MatchPrintTab({
             manual={takersPrintMode === 'manual'}
           />
         ) : printView === 'barrier' ? (
-          <BarrierPrintSheet match={match} players={barrierPlayers} configuration={barrierConfiguration} scenario={barrierScenario} dorsalMode={dorsalMode} />
+          <BarrierPrintSheet match={match} players={barrierPlayers} configuration={barrierConfiguration} scenario={barrierScenario} dorsalMode={barrierDorsalMode} />
         ) : printView === 'abp_ofensiva' ? (
           getCurrentPrintChunks('offensive').map((diagrams, index) => (
             <SetPieceDiagramPrintSheet

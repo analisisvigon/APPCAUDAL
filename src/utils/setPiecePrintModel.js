@@ -103,7 +103,7 @@ export const buildSetPiecePrintPlayModel = (diagram, players = [], fallbackOrder
   const order = Number(fallbackOrder) || 1;
   const typeLabel = getSetPiecePrintTypeLabel(diagram?.tipo);
   const defensive = isDefensiveSetPieceType(diagram?.tipo);
-  const dorsalMode = ['numbers', 'structure', 'manual'].includes(options.dorsalMode) ? options.dorsalMode : null;
+  const dorsalMode = ['numbers', 'structure', 'manual', 'manual-names'].includes(options.dorsalMode) ? options.dorsalMode : null;
   const displayLayers = dorsalMode ? getAbpDorsalLayers(meta.displayLayers, dorsalMode, true) : meta.displayLayers;
   const ownPlayerIds = new Set(elements.filter((element) => element.type === 'player').map((element) => element.id));
   const destination = defensive ? '' : getMeaningfulSetPiecePrintText(meta.libraryZone);
@@ -116,7 +116,7 @@ export const buildSetPiecePrintPlayModel = (diagram, players = [], fallbackOrder
   const chronology = (displayLayers.chronology ? getSetPieceChronology(diagram?.elements, players) : []).map((step) => ({
     ...step,
     identity: formatIdentity(elementsById.get(step.id), displayLayers),
-    manualOwnIdentity: dorsalMode === 'manual' && ownPlayerIds.has(step.id),
+    manualOwnIdentity: ['manual', 'manual-names'].includes(dorsalMode) && ownPlayerIds.has(step.id),
     role: displayLayers.roles ? getMeaningfulSetPiecePrintText(step.role) : '',
     instruction: getMeaningfulSetPiecePrintText(step.instruction),
   }));
@@ -128,7 +128,7 @@ export const buildSetPiecePrintPlayModel = (diagram, players = [], fallbackOrder
       roles,
       primaryFinisher,
       identity: formatIdentity(elementsById.get(item.id), displayLayers),
-      manualOwnIdentity: dorsalMode === 'manual' && ownPlayerIds.has(item.id),
+      manualOwnIdentity: ['manual', 'manual-names'].includes(dorsalMode) && ownPlayerIds.has(item.id),
       role: displayLayers.roles ? getMeaningfulSetPiecePrintText(item.role) : '',
       roleLabel: displayLayers.roles
         ? roles.map((role) => (primaryFinisher && role === 'Rematador' ? 'Rematador principal' : role)).join(' · ')

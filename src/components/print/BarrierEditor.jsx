@@ -5,7 +5,7 @@ import SetPieceDiagramEditor from './SetPieceDiagramEditor';
 
 const playerLabel = (player) => `${player?.shirt_number ?? player?.dorsal ?? player?.number ?? '—'} · ${getPlayerDisplayName(player) || 'Jugador'}`;
 
-export default function BarrierEditor({ players = [], match, value, onChange, onSave, saving = false, status = '', error = '', onLoadPrevious, onScenarioChange, onPrintScenario }) {
+export default function BarrierEditor({ players = [], match, value, onChange, onSave, saving = false, status = '', error = '', onLoadPrevious, onScenarioChange, onPrintScenario, dorsalMode = 'numbers', onDorsalModeChange }) {
   const [scenario, setScenario] = useState('general');
   const configuration = normalizeBarrierConfiguration(value);
   const data = scenario === 'general' ? configuration.general : configuration.custom[scenario];
@@ -37,6 +37,11 @@ export default function BarrierEditor({ players = [], match, value, onChange, on
   };
   const updateText = (field, next) => updateScenario({ [field]: next });
   const addAlternative = (event) => { const id = event.target.value; if (id) updateScenario({ alternatives: [...new Set([...data.alternatives, id])] }); event.target.value = ''; };
+  const addResponsibilityLabel = (label) => {
+    const existing = (data.diagram?.elements || []).filter((element) => element.type === 'text_box').length;
+    const element = { id: `barrier-label-${Date.now()}-${existing}`, type: 'text_box', x: 8 + (existing % 3) * 28, y: 8 + Math.floor(existing / 3) * 8, width: 24, height: 7, label };
+    updateScenario({ diagram: { ...data.diagram, elements: [...(data.diagram?.elements || []), element] } });
+  };
   return <section className="space-y-4 rounded-3xl border border-white/10 bg-[#091428]/90 p-4" aria-label="Editor de barrera defensiva">
     <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-[10px] font-black uppercase tracking-[.2em] text-caudal-electric">Barrera defensiva</p><p className="mt-1 text-xs text-slate-400">La prioridad indica quién acude; el orden físico se puede ajustar después en cada composición.</p></div><div className="flex gap-2"><button type="button" onClick={onLoadPrevious} className="min-h-10 rounded-xl bg-white/10 px-3 text-xs font-black text-white">Cargar barrera del partido anterior</button><button type="button" onClick={onSave} disabled={saving} className="min-h-10 rounded-xl bg-caudal-electric px-3 text-xs font-black text-slate-950">{saving ? 'Guardando…' : 'Guardar barrera'}</button></div></div>
     <div className="flex flex-wrap gap-2" role="tablist" aria-label="Escenario de falta"><button type="button" onClick={() => { setScenario('general'); onScenarioChange?.('general'); }} aria-pressed={scenario === 'general'} className="rounded-full bg-white/10 px-3 py-2 text-xs font-bold text-white">General</button>{[['left','Falta desde la izquierda'],['center','Falta central'],['right','Falta desde la derecha']].map(([id,label]) => <button key={id} type="button" onClick={() => { setScenario(id); onScenarioChange?.(id); }} aria-pressed={scenario === id} className="rounded-full bg-white/10 px-3 py-2 text-xs font-bold text-white">{label}</button>)}{onPrintScenario ? <button type="button" onClick={() => onPrintScenario(scenario)} className="ml-auto rounded-full bg-caudal-electric px-3 py-2 text-xs font-black text-slate-950">Imprimir escenario</button> : null}</div>
@@ -49,6 +54,8 @@ export default function BarrierEditor({ players = [], match, value, onChange, on
         suggestions={[]}
         printDiagrams={[data.diagram]}
         totalPrintPlayCount={1}
+        dorsalMode={dorsalMode}
+        onDorsalModeChange={onDorsalModeChange}
         onChange={(diagram) => updateScenario({ diagram })}
       />
     </div>

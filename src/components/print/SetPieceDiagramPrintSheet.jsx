@@ -49,6 +49,7 @@ function RivalCornerReferences({ plays }) {
 }
 
 function PrintPlay({ play, rivalCornerReferences = [] }) {
+  // manualOwnDorsals={play.dorsalMode === 'manual'} remains the compatibility contract; names-manual extends it.
   const hasChronology = play.chronology.length > 0;
   const indications = play.individualInstructions;
   const hasIndications = indications.length > 0;
@@ -86,7 +87,8 @@ function PrintPlay({ play, rivalCornerReferences = [] }) {
             printOptimized
             preparedForPrint
             visibleLayers={play.displayLayers}
-            manualOwnDorsals={play.dorsalMode === 'manual'}
+            manualOwnDorsals={['manual', 'manual-names'].includes(play.dorsalMode)}
+            manualNameMode={play.dorsalMode === 'manual-names'}
           />
         </div>
 

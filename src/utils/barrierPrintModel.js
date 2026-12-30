@@ -26,7 +26,6 @@ export const createDefaultBarrierDiagram = (scenario = 'general') => ({
     { id: 'barrier-ball', type: 'ball', x: 50, y: 20 },
     { id: 'barrier-run-arrow', type: 'curved_arrow', x1: 58, y1: 35, x2: 50, y2: 24, controlX: 57, controlY: 28 },
     { id: 'barrier-rebound-arrow', type: 'arrow', x1: 50, y1: 29, x2: 50, y2: 36 },
-    { id: 'barrier-instruction', type: 'text_box', x: 7, y: 8, width: 28, height: 12, label: 'ORGANIZACIÓN DEFENSIVA\nBarrera + marcas + rechace' },
   ], {
     printIdentityMode: 'number-and-abbreviation',
     displayLayers: { dorsals: true, abbreviations: true, roles: true, chronology: false, zones: true, texts: true },

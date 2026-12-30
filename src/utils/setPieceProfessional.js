@@ -95,7 +95,10 @@ export const isSetPiecePrimaryFinisher = (value = {}) => (
   && (Array.isArray(value.roles) ? value.roles : []).includes('Rematador')
 );
 
-export const isDefensiveSetPieceType = (type) => String(type || '').toLocaleLowerCase('es').includes('defensiv');
+export const isDefensiveSetPieceType = (type) => {
+  const normalized = String(type || '').toLocaleLowerCase('es');
+  return normalized.includes('defensiv') || normalized.includes('falta_directa');
+};
 
 export const getSetPieceRoleOptions = (type) => {
   if (!isDefensiveSetPieceType(type)) {
@@ -466,15 +469,23 @@ export const getSetPieceDefensiveStructure = (elements = []) => {
   const defensiveParticipants = getDrawableSetPieceElements(elements)
     .filter((element) => element.type === 'player');
   const countFamily = (roles) => defensiveParticipants.filter((element) => (
-    (Array.isArray(element.roles) ? element.roles : []).some((role) => roles.includes(role))
+    (Array.isArray(element.roles) ? element.roles : []).some((role) => roles.some((candidate) => String(role).toLocaleLowerCase('es') === String(candidate).toLocaleLowerCase('es') || String(role).toLocaleLowerCase('es').includes(String(candidate).toLocaleLowerCase('es'))))
   )).length;
   const zones = countFamily(['Zona 1', 'Zona 2', 'Zona 3']);
   const rebounds = countFamily(['Rechace', 'Primer rechace', 'Segundo rechace']);
   const marks = countFamily(['Marca individual']);
+  const barrier = countFamily(['Barrera', 'Primer jugador de barrera', 'Segundo jugador de barrera', 'Tercer jugador de barrera']);
+  const coverage = countFamily(['Cobertura', 'Vigilancia']);
+  const shortExit = countFamily(['Salida al lanzamiento en corto', 'Salida transición']);
+  const prone = countFamily(['Jugador tumbado']);
   return [
     zones ? `${zones} ZONA` : '',
+    barrier ? `${barrier} BARRERA` : '',
     rebounds ? `${rebounds} RECHACE` : '',
     marks ? `${marks} MARCAS` : '',
+    coverage ? `${coverage} COBERTURA` : '',
+    shortExit ? `${shortExit} SALIDA` : '',
+    prone ? `${prone} TUMBADO` : '',
   ].filter(Boolean).join(' · ');
 };
 
