@@ -65,6 +65,7 @@ import {
 } from '../../utils/setPieceDiagramOrder';
 import { buildRivalCornerReferencesPrintModel } from '../../utils/setPieceRivalCornerReferences';
 import { normalizeBarrierConfiguration } from '../../utils/barrierPrintModel';
+import { selectAbpDossierDiagrams } from '../../utils/matchAbpDossier';
 
 const setPieceSections = [
   { id: 'penaltis', label: 'Penaltis' },
@@ -432,8 +433,9 @@ export default function MatchPrintTab({
   const [printView, setPrintView] = useState('alineacion');
   const [dorsalMode, setDorsalMode] = useState('numbers');
   const [abpPrintLayout, setAbpPrintLayout] = useState('compact');
-  const [selectedAbpPrintIds, setSelectedAbpPrintIds] = useState({ offensive: [], defensive: [] });
+  const [selectedAbpPrintIds, setSelectedAbpPrintIds] = useState({ offensive: null, defensive: null });
   const [takersPrintMode, setTakersPrintMode] = useState('assigned');
+  useEffect(() => setSelectedAbpPrintIds({ offensive: null, defensive: null }), [match?.id]);
   const kit = getOwnPrintKitForMatch(match);
   const [setPieceTakers, setSetPieceTakers] = useState([]);
   const [setPieceLoading, setSetPieceLoading] = useState(false);
@@ -456,6 +458,7 @@ export default function MatchPrintTab({
   const [defensiveDiagramId, setDefensiveDiagramId] = useState('');
   const [setPieceDiagrams, setSetPieceDiagrams] = useState([]);
   const [diagramLoading, setDiagramLoading] = useState(false);
+  const [diagramsLoadedForMatchId, setDiagramsLoadedForMatchId] = useState('');
   const [diagramSaving, setDiagramSaving] = useState(false);
   const [diagramError, setDiagramError] = useState('');
   const [diagramStatus, setDiagramStatus] = useState('');
@@ -621,6 +624,7 @@ export default function MatchPrintTab({
     const loadDiagrams = async () => {
       if (!match?.id) return;
       setDiagramLoading(true);
+      setDiagramsLoadedForMatchId('');
       setDiagramError('');
       try {
         const allTypes = [...new Set([
@@ -648,6 +652,7 @@ export default function MatchPrintTab({
           tipo: canonicalizeLateralSetPieceType(diagram),
           elements: Array.isArray(diagram.elements) ? diagram.elements.filter((element) => element.type !== 'player_note') : [],
         }))));
+        setDiagramsLoadedForMatchId(String(match.id));
         setOffensiveDiagramId('');
         setDefensiveDiagramId('');
       } catch (loadError) {
@@ -1042,8 +1047,8 @@ export default function MatchPrintTab({
     const hasTakers = takersPrintMode === 'manual' || setPieceTakers.some((entry) => entry.jugador_id || String(entry.nombre_manual || '').trim());
     const hasBarrier = barrierConfiguration.general.priorities.length > 0
       || barrierConfiguration.general.diagram?.elements?.some((element) => ['player', 'opponent', 'ball', 'arrow', 'curved_arrow', 'text_box'].includes(element.type));
-    const offensiveDiagrams = getConfiguredPrintDiagrams('offensive');
-    const defensiveDiagrams = getConfiguredPrintDiagrams('defensive');
+    const offensiveDiagrams = getConfiguredPrintDiagrams('offensive', true);
+    const defensiveDiagrams = getConfiguredPrintDiagrams('defensive', true);
     const kickoffDiagrams = getKickoffDiagrams();
     const warnings = [];
     if (isDossierPageActive('lineup') && !hasLineup) warnings.push('Alineacion esta vacia.');
@@ -1069,6 +1074,11 @@ export default function MatchPrintTab({
   };
 
   const handlePrintDossier = () => {
+    if (activeDossierPages.some((page) => ['offensive', 'defensive'].includes(page.id))
+      && (diagramLoading || (match?.id && diagramsLoadedForMatchId !== String(match.id)))) {
+      setPrintValidationStatus('Las jugadas ABP siguen cargando o no se han podido leer. Espera a que termine la carga antes de imprimir.');
+      return;
+    }
     const dossierContent = getDossierContent();
     const printablePages = getDossierTotalPages(activeDossierPages, dossierContent);
     if (dossierContent.warnings.length) {
@@ -1081,10 +1091,21 @@ export default function MatchPrintTab({
       return;
     }
     setPrintMode('dossier');
-    window.setTimeout(() => {
+    window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
+      const portal = document.querySelector('body > .print-dossier-portal');
+      const rendered = portal?.querySelectorAll('.lineup-print-sheet').length || 0;
+      const included = [...(portal?.querySelectorAll('[data-play-id]') || [])].map((node) => ({ id: node.dataset.playId, type: node.dataset.setPieceType }));
+      if (window.sessionStorage?.getItem('nexo:dossier-debug') === '1') {
+        console.info('NEXO dossier ABP', { activeBlocks: activeDossierPages.map((page) => page.id), loaded: setPieceDiagrams.map((diagram) => ({ id: getSetPieceDiagramIdentity(diagram), originalType: diagram._storedTipo || diagram.tipo, type: diagram.tipo })), selected: selectedAbpPrintIds, included, expectedPages: printablePages, renderedPages: rendered });
+      }
+      if (rendered !== printablePages) {
+        setPrintValidationStatus(`El dossier esperaba ${printablePages} hojas, pero se renderizaron ${rendered}. No se ha iniciado la impresión.`);
+        setPrintMode('current');
+        return;
+      }
+      window.addEventListener('afterprint', () => setPrintMode('current'), { once: true });
       window.print();
-      window.setTimeout(() => setPrintMode('current'), 300);
-    }, 80);
+    }));
   };
 
   const mirrorDiagramElements = (elements, axis = 'horizontal') =>
@@ -1303,10 +1324,13 @@ export default function MatchPrintTab({
     return getTypeDiagrams(mode);
   };
 
-  const getConfiguredPrintDiagrams = (mode) => {
+  const getConfiguredPrintDiagrams = (mode, allTypes = false) => {
+    if (allTypes) return selectAbpDossierDiagrams(setPieceDiagrams, mode, abpPrintLayout, selectedAbpPrintIds[mode]);
     const diagrams = getPrintDiagrams(mode);
     if (abpPrintLayout !== 'selected') return diagrams;
-    const selected = new Set(selectedAbpPrintIds[mode] || []);
+    // null means this category has never been filtered: include every play.
+    if (selectedAbpPrintIds[mode] === null) return diagrams;
+    const selected = new Set(selectedAbpPrintIds[mode]);
     return diagrams.filter((diagram) => selected.has(getSetPieceDiagramIdentity(diagram)));
   };
 
@@ -1317,7 +1341,7 @@ export default function MatchPrintTab({
   };
 
   const printConfiguredSetPieces = (mode) => {
-    if (!getConfiguredPrintDiagrams(mode).length) return;
+    if (!getConfiguredPrintDiagrams(mode, abpPrintLayout !== 'compact').length) return;
     setPrintView(mode === 'offensive' ? 'abp_ofensiva' : 'abp_defensiva');
     setPrintMode('current');
     window.setTimeout(() => window.print(), 80);
@@ -1362,7 +1386,7 @@ export default function MatchPrintTab({
   };
 
   const getCurrentPrintChunks = (mode) => {
-    const diagrams = getConfiguredPrintDiagrams(mode);
+    const diagrams = getConfiguredPrintDiagrams(mode, abpPrintLayout !== 'compact');
     return abpPrintLayout === 'single' || abpPrintLayout === 'selected' ? diagrams.map((diagram) => [diagram]) : chunkDiagrams(diagrams);
   };
 
@@ -1910,14 +1934,14 @@ export default function MatchPrintTab({
   };
 
   const renderAbpPrintControls = (mode) => {
-    const diagrams = getPrintDiagrams(mode);
-    const selected = selectedAbpPrintIds[mode] || [];
+    const diagrams = getDiagramsByTypes(getDiagramDefinitions(mode).map((type) => type.id));
+    const selected = selectedAbpPrintIds[mode];
     return <section className="mt-3 rounded-2xl border border-white/10 bg-black/20 p-3" aria-label="Opciones de impresión ABP">
       <div className="flex flex-wrap items-center gap-2"><span className="text-[10px] font-black uppercase tracking-[.14em] text-slate-400">Impresión</span>
         {[['compact','Dossier compacto'],['single','Una jugada por hoja'],['selected','Seleccionadas']].map(([id,label]) => <button key={id} type="button" onClick={() => setAbpPrintLayout(id)} aria-pressed={abpPrintLayout === id} className={`rounded-full px-3 py-2 text-[10px] font-black ${abpPrintLayout === id ? 'bg-caudal-electric text-slate-950' : 'bg-white/10 text-white'}`}>{label}</button>)}
-        <button type="button" onClick={() => printConfiguredSetPieces(mode)} disabled={!getConfiguredPrintDiagrams(mode).length} className="rounded-full bg-caudal-electric px-3 py-2 text-[10px] font-black text-slate-950 disabled:cursor-not-allowed disabled:opacity-40">Imprimir ABP</button>
+        <button type="button" onClick={() => printConfiguredSetPieces(mode)} disabled={!getConfiguredPrintDiagrams(mode, abpPrintLayout !== 'compact').length} className="rounded-full bg-caudal-electric px-3 py-2 text-[10px] font-black text-slate-950 disabled:cursor-not-allowed disabled:opacity-40">Imprimir ABP</button>
       </div>
-      {abpPrintLayout === 'selected' ? <div className="mt-3 flex flex-wrap gap-2">{diagrams.map((diagram) => { const id = getSetPieceDiagramIdentity(diagram); return <label key={id} className="flex items-center gap-2 rounded-xl bg-white/[.04] px-3 py-2 text-xs text-white"><input type="checkbox" checked={selected.includes(id)} onChange={(event) => setSelectedAbpPrintIds((current) => ({ ...current, [mode]: event.target.checked ? [...new Set([...selected, id])] : selected.filter((item) => item !== id) }))} />Jugada {diagram.orden || ''} · {diagram.titulo || 'Sin título'}</label>; })}</div> : null}
+      {abpPrintLayout === 'selected' ? <div className="mt-3 flex flex-wrap gap-2">{diagrams.map((diagram) => { const id = getSetPieceDiagramIdentity(diagram); return <label key={id} className="flex items-center gap-2 rounded-xl bg-white/[.04] px-3 py-2 text-xs text-white"><input type="checkbox" checked={selected === null || selected.includes(id)} onChange={(event) => setSelectedAbpPrintIds((current) => { const currentIds = current[mode] === null ? diagrams.map(getSetPieceDiagramIdentity) : current[mode]; return { ...current, [mode]: event.target.checked ? [...new Set([...currentIds, id])] : currentIds.filter((item) => item !== id) }; })} />{getSetPieceLabType(diagram.tipo).label} · Jugada {diagram.orden || ''} · {diagram.titulo || 'Sin título'}</label>; })}</div> : null}
     </section>;
   };
 
@@ -2419,7 +2443,7 @@ export default function MatchPrintTab({
               title={offensiveSetPieceTypes.find((type) => type.id === offensiveType)?.label || 'ABP ofensiva'}
               diagrams={diagrams}
               players={players}
-              totalPlayCount={getConfiguredPrintDiagrams('offensive').length}
+              totalPlayCount={getConfiguredPrintDiagrams('offensive', abpPrintLayout !== 'compact').length}
               startOrder={abpPrintLayout === 'compact' ? index * 2 + 1 : index + 1}
               dorsalMode={dorsalMode}
               singlePage={abpPrintLayout !== 'compact'}
@@ -2434,9 +2458,9 @@ export default function MatchPrintTab({
               diagrams={diagrams}
               players={players}
               rivalPlayers={rivalPlayers}
-              totalPlayCount={getConfiguredPrintDiagrams('defensive').length}
+              totalPlayCount={getConfiguredPrintDiagrams('defensive', abpPrintLayout !== 'compact').length}
               startOrder={abpPrintLayout === 'compact' ? index * 2 + 1 : index + 1}
-              includeRivalCornerReferences={isDefensiveCornerSetPieceType(defensiveType)}
+              includeRivalCornerReferences={diagrams.some((diagram) => isDefensiveCornerSetPieceType(diagram.tipo))}
               dorsalMode={dorsalMode}
               singlePage={abpPrintLayout !== 'compact'}
             />
