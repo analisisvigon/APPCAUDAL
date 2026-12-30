@@ -429,7 +429,10 @@ export default function SetPieceDiagramCanvas({ elements = [], selectedId, onSel
         const isOpponent = element.type === 'opponent';
         const manualOwn = manualOwnDorsals && element.type === 'player';
         const manualRival = manualOwnDorsals && isOpponent;
-        const manualRadius = 3.25;
+        // Manual mode changes only the paint (white fill + black outline). Keep
+        // the exterior diameter identical to the normal token, compensating for
+        // the thicker manual outline instead of changing its coordinates.
+        const manualRadius = Math.max(0.5, tokens.playerRadius - ((0.85 - 0.55) / 2));
         const sourceName = element.printName || getPlayerName(element, playersById);
         const name = printOptimized ? String(sourceName || '').trim() : compactDiagramLabel(sourceName, 18);
         const labelX = Number.isFinite(Number(element.printLabelX)) ? Number(element.printLabelX) : Number(element.x || 0) + Number(element.printLabelOffsetX || 0);

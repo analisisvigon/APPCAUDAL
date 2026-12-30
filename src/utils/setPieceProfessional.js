@@ -62,6 +62,11 @@ export const SET_PIECE_ROLES = [
   'Salida transición',
   'Jugador arriba',
   'Primera descarga',
+  'Barrera',
+  'Primer jugador de barrera',
+  'Segundo jugador de barrera',
+  'Tercer jugador de barrera',
+  'Salida al lanzamiento en corto',
   'Protección segundo palo',
 ];
 
@@ -78,6 +83,7 @@ export const SET_PIECE_FUNCTION_GROUPS = Object.freeze({
   defensive: Object.freeze([
     { id: 'zone', label: 'Zona', roles: ['Zona 1', 'Zona 2', 'Zona 3'] },
     { id: 'marks', label: 'Marcas', roles: ['Marca individual'] },
+    { id: 'barrier', label: 'Barrera', roles: ['Barrera', 'Primer jugador de barrera', 'Segundo jugador de barrera', 'Tercer jugador de barrera', 'Salida al lanzamiento en corto'] },
     { id: 'rebound', label: 'Rechace', roles: ['Rechace', 'Primer rechace', 'Segundo rechace'] },
     { id: 'watch', label: 'Vigilancia', roles: ['Vigilancia', 'Cobertura', 'Protección segundo palo'] },
     { id: 'transition', label: 'Salida / Transición', roles: ['Salida transición', 'Jugador arriba', 'Primera descarga'] },
@@ -95,7 +101,7 @@ export const getSetPieceRoleOptions = (type) => {
   if (!isDefensiveSetPieceType(type)) {
     return ['Lanzador', 'Rematador', 'Bloqueador', 'Arrastre', 'Pantalla', 'Rechace', 'Primer rechace', 'Segundo rechace', 'Primer palo', 'Segundo palo', 'Cobertura', 'Vigilancia', 'Salida transición', 'Jugador arriba', 'Primera descarga'];
   }
-  return ['Zona 1', 'Zona 2', 'Zona 3', 'Marca individual', 'Rechace', 'Primer rechace', 'Segundo rechace', 'Vigilancia', 'Cobertura', 'Protección segundo palo', 'Salida transición', 'Jugador arriba', 'Primera descarga'];
+  return ['Zona 1', 'Zona 2', 'Zona 3', 'Marca individual', 'Barrera', 'Primer jugador de barrera', 'Segundo jugador de barrera', 'Tercer jugador de barrera', 'Salida al lanzamiento en corto', 'Rechace', 'Primer rechace', 'Segundo rechace', 'Vigilancia', 'Cobertura', 'Protección segundo palo', 'Salida transición', 'Jugador arriba', 'Primera descarga'];
 };
 
 export const getSetPieceDefenseTypeLabel = (value) => ({
