@@ -158,6 +158,18 @@ export const getSetPieceClassificationLabel = (playOrType) => {
 
 export const getSetPieceTypesForPhase = (phase) => SET_PIECE_LAB_TYPES.filter((entry) => entry.phase === phase);
 
+// Legacy matches may store wide free-kicks under the base type or with a side
+// suffix. Keep that identity for persistence while exposing the canonical
+// offensive/defensive lateral type to the print renderer.
+export const canonicalizeLateralSetPieceType = (diagram) => {
+  const raw = String(diagram?.tipo || '').trim().toLocaleLowerCase('es');
+  if (!raw.includes('wide_free_kick') && !raw.includes('falta lateral') && !raw.includes('falta_lateral')) return diagram?.tipo || '';
+  if (raw.includes('defensiv')) return 'falta_lateral_defensiva';
+  if (raw.includes('ofensiv')) return 'falta_lateral_ofensiva';
+  const phase = getSetPiecePhase(diagram);
+  return phase === SET_PIECE_PHASES.DEFENSIVE ? 'falta_lateral_defensiva' : 'falta_lateral_ofensiva';
+};
+
 export const hasStoredSetPieceTacticalMeta = (elements) => (
   Array.isArray(elements) && elements.some((element) => element?.type === 'tactical_meta')
 );

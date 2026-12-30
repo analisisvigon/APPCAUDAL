@@ -37,6 +37,7 @@ import {
   getSetPieceLabType,
   getSetPiecePhase,
   getSetPieceTypesForPhase,
+  canonicalizeLateralSetPieceType,
   isSetPieceLibraryItem,
 } from '../../utils/setPieceLaboratory';
 import {
@@ -622,7 +623,15 @@ export default function MatchPrintTab({
       setDiagramLoading(true);
       setDiagramError('');
       try {
-        const allTypes = [...offensiveSetPieceTypes, ...defensiveSetPieceTypes].map((item) => item.id);
+        const allTypes = [...new Set([
+          ...offensiveSetPieceTypes,
+          ...defensiveSetPieceTypes,
+          'wide_free_kick',
+          'falta_lateral_ofensiva_izquierda',
+          'falta_lateral_ofensiva_derecha',
+          'falta_lateral_defensiva_izquierda',
+          'falta_lateral_defensiva_derecha',
+        ].map((item) => typeof item === 'string' ? item : item.id))];
         const { data, error } = await supabase
           .from('match_set_piece_diagrams')
           .select('*')
@@ -635,6 +644,8 @@ export default function MatchPrintTab({
           ...diagram,
           partido_id: match.id,
           _persistedOrder: Number(diagram.orden) || null,
+          _storedTipo: diagram.tipo,
+          tipo: canonicalizeLateralSetPieceType(diagram),
           elements: Array.isArray(diagram.elements) ? diagram.elements.filter((element) => element.type !== 'player_note') : [],
         }))));
         setOffensiveDiagramId('');
@@ -1422,7 +1433,7 @@ export default function MatchPrintTab({
       const diagram = ordered.find((item) => getSetPieceDiagramIdentity(item) === sourceId) || source;
       const payload = {
         partido_id: match.id,
-        tipo: diagram.tipo,
+        tipo: diagram._storedTipo || diagram.tipo,
         orden: Number(diagram.orden) || 1,
         titulo: diagram.titulo || '',
         consigna: diagram.consigna || '',
