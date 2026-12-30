@@ -192,7 +192,8 @@ export const buildSetPiecePrintPages = (diagrams = [], players = [], options = {
     totalPlayCount,
     dorsalMode: options.dorsalMode,
   }));
-  return paginateSetPiecePrintPlays(printPlays).map((pagePlays, pageIndex) => ({
+  const pageGroups = options.singlePage ? printPlays.map((play) => [play]) : paginateSetPiecePrintPlays(printPlays);
+  return pageGroups.map((pagePlays, pageIndex) => ({
     pageNumber: pageIndex + 1,
     plays: pagePlays,
   }));

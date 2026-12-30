@@ -155,6 +155,7 @@ export default function SetPieceDiagramEditor({
   renderMode = 'default',
   dorsalMode,
   onDorsalModeChange,
+  onPrintSelected,
   onChange,
 }) {
   const drawableElements = useMemo(() => getDrawableSetPieceElements(diagram.elements), [diagram.elements]);
@@ -418,6 +419,7 @@ export default function SetPieceDiagramEditor({
         </div>
         <div className="flex flex-wrap gap-2">
           <button type="button" onClick={() => setOverlay('preview')} className="min-h-10 rounded-2xl border border-white/10 bg-white/[0.06] px-4 text-xs font-black text-white">Vista previa</button>
+          {onPrintSelected ? <button type="button" onClick={onPrintSelected} className="min-h-10 rounded-2xl border border-caudal-electric/40 bg-caudal-electric/10 px-4 text-xs font-black text-caudal-electric">Imprimir jugada</button> : null}
           <button type="button" onClick={() => setOverlay('presentation')} className="min-h-10 rounded-2xl bg-white px-4 text-xs font-black text-slate-950">Presentar</button>
         </div>
       </div> : null}

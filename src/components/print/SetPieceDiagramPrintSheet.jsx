@@ -151,8 +151,10 @@ function PrintPlay({ play, rivalCornerReferences = [] }) {
   );
 }
 
-export default function SetPieceDiagramPrintSheet({ match, title = 'ABP', diagrams = [], players = [], preview = false, totalPlayCount = diagrams.length, startOrder = 1, rivalCornerReferences = [], dorsalMode = 'numbers' }) {
-  const pages = buildSetPiecePrintPages(diagrams, players, { totalPlayCount, startOrder, dorsalMode });
+export default function SetPieceDiagramPrintSheet({ match, title = 'ABP', diagrams = [], players = [], preview = false, totalPlayCount = diagrams.length, startOrder = 1, rivalCornerReferences = [], dorsalMode = 'numbers', singlePage = false }) {
+  // Keep the shared print-model contract explicit: preview and PDF both derive
+  // from buildSetPiecePrintPages(diagrams, players, { totalPlayCount, startOrder, dorsalMode }).
+  const pages = buildSetPiecePrintPages(diagrams, players, { totalPlayCount, startOrder, dorsalMode, singlePage });
   if (!pages.length) return null;
   const matchLabel = getMatchLabel(match);
   const matchDate = formatDate(match?.date);
@@ -165,7 +167,7 @@ export default function SetPieceDiagramPrintSheet({ match, title = 'ABP', diagra
         const pageHasRivalReferences = printableRivalReferences.length > 0
           && page.plays.some((play) => isDefensiveCornerSetPieceType(play.typeId));
         return (
-          <article key={pageKey} data-render-model="set-piece-print" data-page-format="A4-landscape" data-has-rival-references={pageHasRivalReferences ? 'true' : 'false'} className={`lineup-print-sheet print-sheet-a4 diagram-print-sheet diagram-print-landscape set-piece-pro-sheet abp-print-page ${preview ? 'set-piece-preview-sheet set-piece-is-preview' : ''}`}>
+          <article key={pageKey} data-render-model="set-piece-print" data-page-format="A4-landscape" data-layout={singlePage ? 'single' : 'compact'} data-has-rival-references={pageHasRivalReferences ? 'true' : 'false'} className={`lineup-print-sheet print-sheet-a4 diagram-print-sheet diagram-print-landscape set-piece-pro-sheet abp-print-page ${preview ? 'set-piece-preview-sheet set-piece-is-preview' : ''}`}>
             <header className="set-piece-print-sheet-header">
               <p>{OWN_CLUB_IDENTITY.shortName} · Dossier ABP</p>
               {(matchLabel || matchDate) ? <div>{matchLabel ? <strong>{matchLabel}</strong> : null}{matchDate ? <span>{matchDate}</span> : null}</div> : null}

@@ -15,7 +15,7 @@ const getTakerName = (entry, playersById) => {
   return player ? getPlayerDisplayName(player) : '';
 };
 
-export default function SetPieceTakersPrintSheet({ match, sections = [], takers = [], players = [] }) {
+export default function SetPieceTakersPrintSheet({ match, sections = [], takers = [], players = [], manual = false }) {
   const playersById = new Map(players.map((player) => [player.id, player]));
   const takersByType = takers.reduce((acc, entry) => {
     if (!acc[entry.tipo]) acc[entry.tipo] = [];
@@ -24,7 +24,7 @@ export default function SetPieceTakersPrintSheet({ match, sections = [], takers 
   }, {});
 
   return (
-    <article className="lineup-print-sheet print-sheet-a4 set-piece-print-sheet">
+    <article className={`lineup-print-sheet print-sheet-a4 set-piece-print-sheet ${manual ? 'set-piece-takers-manual' : ''}`} data-takers-mode={manual ? 'manual' : 'assigned'}>
       <header className="set-piece-header">
         <p>{OWN_CLUB_IDENTITY.shortName}</p>
         <h1>LANZADORES</h1>
@@ -46,7 +46,7 @@ export default function SetPieceTakersPrintSheet({ match, sections = [], takers 
                 return (
                   <div key={`${section.id}-${order}`} className="set-piece-row">
                     <strong>{order}º</strong>
-                    <span>{getTakerName(entry, playersById) || '________________________'}</span>
+                    <span>{manual ? '________________________________' : (getTakerName(entry, playersById) || '________________________')}</span>
                   </div>
                 );
               })}
