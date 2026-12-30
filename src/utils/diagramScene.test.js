@@ -24,6 +24,9 @@ assert.deepEqual(getDrawableSetPieceElements(legacyElements), legacyElements, 'u
 const canvasSource = await readFile(new URL('../components/print/SetPieceDiagramCanvas.jsx', import.meta.url), 'utf8');
 const coreSource = await readFile(new URL('../components/diagram/DiagramCanvasSurface.jsx', import.meta.url), 'utf8');
 assert.match(canvasSource, /DiagramCanvasSurface/, 'ABP consume el nucleo SVG reutilizable');
+assert.match(canvasSource, /getScreenCTM[\s\S]*?matrix\.inverse/, 'el arrastre convierte el puntero con la matriz real del SVG');
+assert.match(canvasSource, /onKeyDown=\{moveElementWithKeyboard\}/, 'las fichas se pueden mover con el teclado');
+assert.doesNotMatch(canvasSource, /onPointerLeave=\{stopDrag\}/, 'la captura del puntero no se cancela al salir del SVG');
 assert.match(canvasSource, /thumbnail: Object\.freeze\(\{[\s\S]*playerRadius: 1\.45/, 'los tokens thumbnail existentes no cambian');
 assert.doesNotMatch(coreSource, /training_library|training_tasks|Supabase|cronolog|dossier/i, 'el nucleo no conoce persistencia ni conceptos ABP/Tareas');
 

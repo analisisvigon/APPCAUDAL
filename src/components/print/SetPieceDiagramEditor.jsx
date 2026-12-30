@@ -165,7 +165,9 @@ export default function SetPieceDiagramEditor({
   const [selectedId, setSelectedId] = useState('');
   const [history, setHistory] = useState([clone(drawableElements)]);
   const [historyIndex, setHistoryIndex] = useState(0);
-  const [snapEnabled, setSnapEnabled] = useState(true);
+  // La colocación libre es el comportamiento base. El imán queda disponible
+  // como ayuda opcional, sin alterar las coordenadas de las jugadas existentes.
+  const [snapEnabled, setSnapEnabled] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [panel, setPanel] = useState('tactic');
   const [overlay, setOverlay] = useState('');

@@ -87,6 +87,14 @@ export const SET_PIECE_CANVAS_TOKENS = Object.freeze({
 });
 
 const getPoint = (event, svg) => {
+  const matrix = svg?.getScreenCTM?.();
+  if (svg?.createSVGPoint && matrix) {
+    const point = svg.createSVGPoint();
+    point.x = event.clientX;
+    point.y = event.clientY;
+    const local = point.matrixTransform(matrix.inverse());
+    return { x: clamp(local.x), y: clamp(local.y, 0, 72) };
+  }
   const rect = svg.getBoundingClientRect();
   return {
     x: clamp(((event.clientX - rect.left) / rect.width) * 100),
@@ -235,7 +243,8 @@ export default function SetPieceDiagramCanvas({ elements = [], selectedId, onSel
     if (!interaction.draggable) return;
     event.preventDefault();
     const point = getPoint(event, svgRef.current);
-    event.currentTarget.setPointerCapture?.(event.pointerId);
+    svgRef.current?.focus?.({ preventScroll: true });
+    svgRef.current?.setPointerCapture?.(event.pointerId);
     setDrag({
       element,
       mode,
@@ -245,9 +254,8 @@ export default function SetPieceDiagramCanvas({ elements = [], selectedId, onSel
   };
 
   const stopDrag = (event) => {
-    const pointerTarget = event?.target;
-    if (pointerTarget?.hasPointerCapture?.(event.pointerId)) {
-      pointerTarget.releasePointerCapture?.(event.pointerId);
+    if (svgRef.current?.hasPointerCapture?.(event?.pointerId)) {
+      svgRef.current.releasePointerCapture?.(event.pointerId);
     }
     setDrag(null);
   };
@@ -274,6 +282,36 @@ export default function SetPieceDiagramCanvas({ elements = [], selectedId, onSel
     });
   };
 
+  const moveElementWithKeyboard = (event) => {
+    if (readOnly || !selectedId || event.target !== svgRef.current) return;
+    const offsets = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    const offset = offsets[event.key];
+    if (!offset) return;
+    const element = elements.find((item) => item.id === selectedId);
+    if (!element || element.locked || element.type === 'tactical_meta') return;
+    event.preventDefault();
+    event.stopPropagation();
+    const step = event.shiftKey ? 4 : 1;
+    const moveX = (value) => snapValue(clamp(Number(value || 0) + offset[0] * step), snap);
+    const moveY = (value) => snapValue(clamp(Number(value || 0) + offset[1] * step, 0, 72), snap);
+    if (isArrow(element)) {
+      const fields = { x1: moveX(element.x1), y1: moveY(element.y1), x2: moveX(element.x2), y2: moveY(element.y2) };
+      if (element.type === 'curved_arrow') {
+        const curve = ensureSetPieceCurveGeometry(element);
+        fields.controlX = moveX(curve.controlX);
+        fields.controlY = moveY(curve.controlY);
+      }
+      updateElement(element.id, fields);
+      return;
+    }
+    updateElement(element.id, { x: moveX(element.x), y: moveY(element.y) });
+  };
+
+  const elementsForRender = drag
+    ? [...renderedElements.filter((element) => element.id !== drag.element.id),
+      renderedElements.find((element) => element.id === drag.element.id)].filter(Boolean)
+    : renderedElements;
+
   return (
     <DiagramCanvasSurface
       ref={svgRef}
@@ -283,11 +321,12 @@ export default function SetPieceDiagramCanvas({ elements = [], selectedId, onSel
       overflow={printOptimized ? 'visible' : undefined}
       aria-label={ariaLabel || (readOnly ? 'Diagrama táctico ABP' : 'Editor táctico ABP')}
       data-interaction-mode={readOnly ? 'readonly' : 'navigate'}
+      tabIndex={readOnly ? undefined : 0}
+      onKeyDown={moveElementWithKeyboard}
       onPointerMove={handlePointerMove}
       onPointerUp={stopDrag}
       onPointerCancel={stopDrag}
       onLostPointerCapture={stopDrag}
-      onPointerLeave={stopDrag}
       onPointerDown={() => !readOnly && onSelect('')}
     >
       <defs>
@@ -298,7 +337,7 @@ export default function SetPieceDiagramCanvas({ elements = [], selectedId, onSel
           <path d="M 10 0 L 0 5 L 10 10 z" fill="currentColor" />
         </marker>
       </defs>
-      {renderedElements.map((element) => {
+      {elementsForRender.map((element) => {
         const selected = selectedId === element.id;
         const renderedElement = normalizeSetPieceElementDimensions(element);
         if (isArrow(element)) {
