@@ -482,6 +482,7 @@ export default function MatchPrintTab({
   const [barrierSaving, setBarrierSaving] = useState(false);
   const [barrierStatus, setBarrierStatus] = useState('');
   const [barrierError, setBarrierError] = useState('');
+  const [barrierScenario, setBarrierScenario] = useState('general');
   const [dossierPages, setDossierPages] = useState(() => buildDossierPagesFromPreset('matchday'));
   const [draggedDossierPageId, setDraggedDossierPageId] = useState('');
   const [matchPlanSituations, setMatchPlanSituations] = useState([]);
@@ -509,6 +510,7 @@ export default function MatchPrintTab({
 
   useEffect(() => {
     setBarrierConfiguration(normalizeBarrierConfiguration(match?.barrier_configuration || match?.barrierConfiguration));
+    setBarrierScenario('general');
     setBarrierStatus(''); setBarrierError('');
   }, [match?.id, match?.barrier_configuration, match?.barrierConfiguration]);
 
@@ -1026,7 +1028,8 @@ export default function MatchPrintTab({
   const getDossierContent = () => {
     const hasLineup = printData.starters.some((player) => player?.name && !String(player.name).startsWith('Puesto '));
     const hasTakers = takersPrintMode === 'manual' || setPieceTakers.some((entry) => entry.jugador_id || String(entry.nombre_manual || '').trim());
-    const hasBarrier = barrierConfiguration.general.priorities.length > 0;
+    const hasBarrier = barrierConfiguration.general.priorities.length > 0
+      || barrierConfiguration.general.diagram?.elements?.some((element) => ['player', 'opponent', 'ball', 'arrow', 'curved_arrow', 'text_box'].includes(element.type));
     const offensiveDiagrams = getConfiguredPrintDiagrams('offensive');
     const defensiveDiagrams = getConfiguredPrintDiagrams('defensive');
     const kickoffDiagrams = getKickoffDiagrams();
@@ -1964,7 +1967,7 @@ export default function MatchPrintTab({
     }
     if (page.id === 'barrier') {
       return dossierContent.hasBarrier ? [(
-        <BarrierPrintSheet key="barrier-dossier" match={match} players={barrierPlayers} configuration={dossierContent.barrierConfiguration} />
+        <BarrierPrintSheet key="barrier-dossier" match={match} players={barrierPlayers} configuration={dossierContent.barrierConfiguration} dorsalMode={dorsalMode} />
       )] : [];
     }
     if (page.id === 'offensive') {
@@ -2179,7 +2182,7 @@ export default function MatchPrintTab({
 
       {printView === 'barrier' ? (
         <div data-print-workspace="true" className="print-hidden rounded-3xl border border-white/5 bg-[#091428]/80 p-4 shadow-glow sm:p-6">
-          <BarrierEditor players={barrierPlayers} value={barrierConfiguration} onChange={(next) => setBarrierConfiguration(next)} onSave={saveBarrierConfiguration} saving={barrierSaving} status={barrierStatus} error={barrierError} onLoadPrevious={loadPreviousBarrier} />
+          <BarrierEditor players={barrierPlayers} match={match} value={barrierConfiguration} onChange={(next) => setBarrierConfiguration(next)} onSave={saveBarrierConfiguration} saving={barrierSaving} status={barrierStatus} error={barrierError} onLoadPrevious={loadPreviousBarrier} onScenarioChange={setBarrierScenario} onPrintScenario={(scenario) => { setBarrierScenario(scenario); setPrintMode('current'); window.setTimeout(() => window.print(), 80); }} />
         </div>
       ) : null}
 
@@ -2395,7 +2398,7 @@ export default function MatchPrintTab({
             manual={takersPrintMode === 'manual'}
           />
         ) : printView === 'barrier' ? (
-          <BarrierPrintSheet match={match} players={barrierPlayers} configuration={barrierConfiguration} />
+          <BarrierPrintSheet match={match} players={barrierPlayers} configuration={barrierConfiguration} scenario={barrierScenario} dorsalMode={dorsalMode} />
         ) : printView === 'abp_ofensiva' ? (
           getCurrentPrintChunks('offensive').map((diagrams, index) => (
             <SetPieceDiagramPrintSheet

@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
 import { buildAutomaticBarrierCompositions, normalizeBarrierConfiguration } from '../../utils/barrierPrintModel';
 import { getPlayerDisplayName } from '../../utils/playerDisplayName';
+import SetPieceDiagramEditor from './SetPieceDiagramEditor';
 
 const playerLabel = (player) => `${player?.shirt_number ?? player?.dorsal ?? player?.number ?? '—'} · ${getPlayerDisplayName(player) || 'Jugador'}`;
 
-export default function BarrierEditor({ players = [], value, onChange, onSave, saving = false, status = '', error = '', onLoadPrevious }) {
+export default function BarrierEditor({ players = [], match, value, onChange, onSave, saving = false, status = '', error = '', onLoadPrevious, onScenarioChange, onPrintScenario }) {
   const [scenario, setScenario] = useState('general');
   const configuration = normalizeBarrierConfiguration(value);
   const data = scenario === 'general' ? configuration.general : configuration.custom[scenario];
@@ -38,7 +39,19 @@ export default function BarrierEditor({ players = [], value, onChange, onSave, s
   const addAlternative = (event) => { const id = event.target.value; if (id) updateScenario({ alternatives: [...new Set([...data.alternatives, id])] }); event.target.value = ''; };
   return <section className="space-y-4 rounded-3xl border border-white/10 bg-[#091428]/90 p-4" aria-label="Editor de barrera defensiva">
     <div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-[10px] font-black uppercase tracking-[.2em] text-caudal-electric">Barrera defensiva</p><p className="mt-1 text-xs text-slate-400">La prioridad indica quién acude; el orden físico se puede ajustar después en cada composición.</p></div><div className="flex gap-2"><button type="button" onClick={onLoadPrevious} className="min-h-10 rounded-xl bg-white/10 px-3 text-xs font-black text-white">Cargar barrera del partido anterior</button><button type="button" onClick={onSave} disabled={saving} className="min-h-10 rounded-xl bg-caudal-electric px-3 text-xs font-black text-slate-950">{saving ? 'Guardando…' : 'Guardar barrera'}</button></div></div>
-    <div className="flex flex-wrap gap-2" role="tablist" aria-label="Escenario de falta"><button type="button" onClick={() => setScenario('general')} aria-pressed={scenario === 'general'} className="rounded-full bg-white/10 px-3 py-2 text-xs font-bold text-white">General</button>{[['left','Falta desde la izquierda'],['center','Falta central'],['right','Falta desde la derecha']].map(([id,label]) => <button key={id} type="button" onClick={() => setScenario(id)} aria-pressed={scenario === id} className="rounded-full bg-white/10 px-3 py-2 text-xs font-bold text-white">{label}</button>)}</div>
+    <div className="flex flex-wrap gap-2" role="tablist" aria-label="Escenario de falta"><button type="button" onClick={() => { setScenario('general'); onScenarioChange?.('general'); }} aria-pressed={scenario === 'general'} className="rounded-full bg-white/10 px-3 py-2 text-xs font-bold text-white">General</button>{[['left','Falta desde la izquierda'],['center','Falta central'],['right','Falta desde la derecha']].map(([id,label]) => <button key={id} type="button" onClick={() => { setScenario(id); onScenarioChange?.(id); }} aria-pressed={scenario === id} className="rounded-full bg-white/10 px-3 py-2 text-xs font-bold text-white">{label}</button>)}{onPrintScenario ? <button type="button" onClick={() => onPrintScenario(scenario)} className="ml-auto rounded-full bg-caudal-electric px-3 py-2 text-xs font-black text-slate-950">Imprimir escenario</button> : null}</div>
+    <div className="rounded-2xl border border-white/10 bg-black/20 p-2" data-barrier-graphic-editor="true">
+      <SetPieceDiagramEditor
+        diagram={data.diagram}
+        players={players}
+        match={match}
+        editorContext="barrier"
+        suggestions={[]}
+        printDiagrams={[data.diagram]}
+        totalPrintPlayCount={1}
+        onChange={(diagram) => updateScenario({ diagram })}
+      />
+    </div>
     <div><p className="mb-2 text-[10px] font-black uppercase text-slate-400">Jugadores convocados · selecciona hasta 5</p><div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{players.map((player) => { const id = String(player.id); const active = data.priorities.includes(id); return <button key={id} type="button" onClick={() => togglePlayer(id)} aria-pressed={active} className={`rounded-xl border px-3 py-2 text-left text-xs font-bold ${active ? 'border-caudal-electric bg-caudal-electric/15 text-white' : 'border-white/10 bg-white/[.03] text-slate-400'}`}>{active ? `${data.priorities.indexOf(id) + 1}. ` : ''}{playerLabel(player)} <small className="ml-1 text-slate-500">{player.isStarter ? 'Titular' : 'Suplente'}</small></button>; })}</div></div>
     <div><p className="mb-2 text-[10px] font-black uppercase text-slate-400">Orden de prioridad</p><div className="flex flex-wrap gap-2">{data.priorities.map((id, index) => <div key={id} className="flex items-center gap-1 rounded-xl bg-white/10 px-2 py-1 text-xs text-white"><span>{index + 1}. {playerMap.get(id) ? getPlayerDisplayName(playerMap.get(id)) : 'No disponible'}</span><button type="button" aria-label="Subir prioridad" onClick={() => movePriority(index, -1)}>↑</button><button type="button" aria-label="Bajar prioridad" onClick={() => movePriority(index, 1)}>↓</button></div>)}</div></div>
     {unavailable.length ? <p className="rounded-xl border border-amber-300/20 bg-amber-300/10 px-3 py-2 text-xs font-bold text-amber-100">Hay {unavailable.length} jugador(es) de la barrera anterior que ya no están convocados. Sustitúyelos antes de guardar.</p> : null}

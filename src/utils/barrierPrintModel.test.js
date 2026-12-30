@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import {
   buildAutomaticBarrierCompositions, buildBarrierPlayerRows, createEmptyBarrierConfiguration,
-  normalizeBarrierConfiguration,
+  normalizeBarrierConfiguration, createDefaultBarrierDiagram,
 } from './barrierPrintModel.js';
 import { readFileSync } from 'node:fs';
 
 const config = createEmptyBarrierConfiguration();
+assert.equal(createDefaultBarrierDiagram('center').elements.filter((element) => element.type === 'player').length, 11, 'la pizarra inicial representa toda la organización propia');
+assert.equal(normalizeBarrierConfiguration({}).custom.left.diagram.elements.length > 0, true, 'cada escenario conserva una pizarra editable');
 config.general.priorities = ['a', 'b', 'c', 'd', 'e'];
 config.general.compositions = buildAutomaticBarrierCompositions(config.general.priorities);
 const normalized = normalizeBarrierConfiguration(config);
