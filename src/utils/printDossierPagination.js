@@ -4,6 +4,7 @@ export const getDossierPageContribution = (pageId, content = {}) => {
   if (pageId === 'lineup') return content.hasLineup ? 1 : 0;
   if (pageId === 'keys') return 1;
   if (pageId === 'takers') return content.hasTakers ? 1 : 0;
+  if (pageId === 'barrier') return content.hasBarrier ? 1 : 0;
   if (pageId === 'offensive') return countPagesForPairs(content.offensiveDiagrams);
   if (pageId === 'defensive') return countPagesForPairs(content.defensiveDiagrams);
   if (pageId === 'kickoff') return countPagesForPairs(content.kickoffDiagrams);

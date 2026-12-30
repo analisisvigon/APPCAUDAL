@@ -1224,6 +1224,23 @@ table {
   filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.22));
 }
 
+.barrier-print-sheet { background:#fff; color:#111827; padding:14mm; min-height:267mm; font-family:Arial,sans-serif; }
+.barrier-print-sheet__header { display:flex; justify-content:space-between; gap:12mm; border-bottom:4px solid #111827; padding-bottom:6mm; margin-bottom:7mm; }
+.barrier-print-sheet__eyebrow { margin:0 0 2mm; color:#2563eb; font-size:8pt; font-weight:900; letter-spacing:.16em; }
+.barrier-print-sheet h1 { margin:0; font-size:25pt; letter-spacing:.04em; }
+.barrier-print-sheet h2 { margin:5mm 0 3mm; border-left:4px solid #2563eb; padding-left:3mm; font-size:12pt; text-transform:uppercase; }
+.barrier-print-sheet__header p { margin:2mm 0 0; font-size:10pt; font-weight:700; }
+.barrier-print-sheet__meta { display:grid; align-content:center; gap:2mm; min-width:38mm; text-align:right; font-size:9pt; }
+.barrier-print-sheet__meta strong { font-size:14pt; }
+.barrier-print-sheet__priorities,.barrier-print-sheet__alternatives { display:flex; flex-wrap:wrap; gap:3mm; }
+.barrier-player-card { position:relative; display:flex; align-items:center; gap:2mm; min-width:34mm; border:1px solid #d1d5db; border-radius:3mm; background:#f8fafc; padding:2mm; }
+.barrier-player-card img,.barrier-player-card__placeholder { width:17mm; height:21mm; object-fit:cover; border-radius:2mm; background:#dbeafe; display:grid; place-items:center; font-size:13pt; font-weight:900; }
+.barrier-player-card div { display:grid; min-width:0; gap:1mm; }.barrier-player-card strong { font-size:12pt; }.barrier-player-card span { max-width:32mm; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:7.5pt; font-weight:800; }
+.barrier-player-card__priority { position:absolute; top:-2mm; left:-2mm; display:grid; place-items:center; width:7mm; height:7mm; border-radius:50%; background:#111827; color:#fff; font-size:10pt; }
+.barrier-player-card--compact { min-width:25mm; padding:1.5mm; }.barrier-player-card--compact img,.barrier-player-card--compact .barrier-player-card__placeholder { width:11mm; height:13mm; }.barrier-player-card--compact strong { font-size:9pt; }.barrier-player-card--compact span { max-width:23mm; font-size:6.5pt; }
+.barrier-print-sheet__compositions { display:grid; gap:2.5mm; }.barrier-composition { display:grid; grid-template-columns:24mm 1fr; align-items:center; gap:3mm; border:1px solid #dbe3ee; border-radius:2mm; padding:2mm; }.barrier-composition>b { font-size:9pt; text-transform:uppercase; }.barrier-composition>div { display:flex; gap:2mm; }
+.barrier-print-sheet__responsibilities { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:2mm; }.barrier-print-sheet__responsibilities>div { display:grid; gap:1mm; border-bottom:1px solid #e5e7eb; padding:2mm; }.barrier-print-sheet__responsibilities span { font-size:9pt; font-weight:800; }.barrier-print-sheet__responsibilities small { font-size:7pt; }.barrier-print-sheet__instructions { border:2px solid #111827; border-radius:2mm; padding:2mm 4mm; }.barrier-print-sheet__instructions h2 { margin-top:0; }.barrier-print-sheet__instructions p { margin:0; white-space:pre-wrap; font-size:9pt; line-height:1.4; }.barrier-print-sheet__empty { color:#6b7280; font-size:9pt; }
+
 .match-print-tab [data-print-workspace='true'] {
   overflow: hidden;
 }

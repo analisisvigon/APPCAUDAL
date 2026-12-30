@@ -9,6 +9,8 @@ import SetPieceDiagramCanvas from './SetPieceDiagramCanvas';
 import SetPieceDiagramEditor from './SetPieceDiagramEditor';
 import SetPieceDiagramPrintSheet from './SetPieceDiagramPrintSheet';
 import SetPieceTakersPrintSheet from './SetPieceTakersPrintSheet';
+import BarrierEditor from './BarrierEditor';
+import BarrierPrintSheet from './BarrierPrintSheet';
 import { getPlayerDisplayName } from '../../utils/playerDisplayName';
 import { resolveMatchCaptain } from '../../utils/matchCaptain';
 import { getOwnPrintKitForMatch } from '../../utils/printPlayerShirt';
@@ -61,6 +63,7 @@ import {
   sortSetPieceDiagramsByOrder,
 } from '../../utils/setPieceDiagramOrder';
 import { buildRivalCornerReferencesPrintModel } from '../../utils/setPieceRivalCornerReferences';
+import { normalizeBarrierConfiguration } from '../../utils/barrierPrintModel';
 
 const setPieceSections = [
   { id: 'penaltis', label: 'Penaltis' },
@@ -111,6 +114,7 @@ const dossierPageDefinitions = [
   { id: 'lineup', label: 'Alineacion', icon: 'XI', use: 'once y banquillo' },
   { id: 'keys', label: 'Claves del partido', icon: 'CL', use: '4-6 ideas de vestuario' },
   { id: 'takers', label: 'Lanzadores', icon: 'LZ', use: 'balon parado rapido' },
+  { id: 'barrier', label: 'Barrera', icon: 'BA', use: 'faltas directas defensivas' },
   { id: 'offensive', label: 'ABP ofensiva', icon: 'AB+', use: 'jugadas a favor' },
   { id: 'defensive', label: 'ABP defensiva', icon: 'AB-', use: 'marcas y zonas' },
   { id: 'kickoff', label: 'Saque inicial', icon: 'SI', use: 'primer minuto' },
@@ -120,7 +124,7 @@ const dossierPageDefinitions = [
 const dossierPresets = {
   matchday: {
     label: 'Dossier partido',
-    pages: ['lineup', 'keys', 'takers', 'offensive', 'defensive', 'kickoff', 'match_plan'],
+    pages: ['lineup', 'keys', 'takers', 'barrier', 'offensive', 'defensive', 'kickoff', 'match_plan'],
   },
 };
 
@@ -469,6 +473,10 @@ export default function MatchPrintTab({
   const [responsibilitiesSaving, setResponsibilitiesSaving] = useState(false);
   const [responsibilitiesStatus, setResponsibilitiesStatus] = useState('');
   const [responsibilitiesError, setResponsibilitiesError] = useState('');
+  const [barrierConfiguration, setBarrierConfiguration] = useState(() => normalizeBarrierConfiguration(match?.barrier_configuration || match?.barrierConfiguration));
+  const [barrierSaving, setBarrierSaving] = useState(false);
+  const [barrierStatus, setBarrierStatus] = useState('');
+  const [barrierError, setBarrierError] = useState('');
   const [dossierPages, setDossierPages] = useState(() => buildDossierPagesFromPreset('matchday'));
   const [draggedDossierPageId, setDraggedDossierPageId] = useState('');
   const [matchPlanSituations, setMatchPlanSituations] = useState([]);
@@ -493,6 +501,11 @@ export default function MatchPrintTab({
     setResponsibilitiesStatus('');
     setResponsibilitiesError('');
   }, [match?.id, match?.goalkeeperProtocolPrimaryPlayerId, match?.goalkeeperProtocolSecondaryPlayerId]);
+
+  useEffect(() => {
+    setBarrierConfiguration(normalizeBarrierConfiguration(match?.barrier_configuration || match?.barrierConfiguration));
+    setBarrierStatus(''); setBarrierError('');
+  }, [match?.id, match?.barrier_configuration, match?.barrierConfiguration]);
 
   useEffect(() => {
     onMatchPlanDirtyChange?.(matchPlanDirty);
@@ -751,6 +764,10 @@ export default function MatchPrintTab({
     () => buildMatchResponsibilityPlayers(printData.starters, printData.bench),
     [printData.starters, printData.bench]
   );
+  const barrierPlayers = useMemo(() => [
+    ...printData.starters.map((player) => ({ ...player, isStarter: true })),
+    ...printData.bench.map((player) => ({ ...player, isStarter: false })),
+  ].filter((player, index, list) => player?.id && list.findIndex((row) => String(row.id) === String(player.id)) === index), [printData.starters, printData.bench]);
   const goalkeeperProtocol = useMemo(() => buildGoalkeeperProtocolModel({
     settings: matchResponsibilities,
     availablePlayers: responsibilityPlayers,
@@ -830,6 +847,36 @@ export default function MatchPrintTab({
     } finally {
       setResponsibilitiesSaving(false);
     }
+  };
+
+  const saveBarrierConfiguration = async () => {
+    if (!match?.id) return;
+    setBarrierSaving(true); setBarrierStatus(''); setBarrierError('');
+    const normalized = normalizeBarrierConfiguration(barrierConfiguration);
+    try {
+      const { data, error } = await supabase.from('partidos').update({ barrier_configuration: normalized })
+        .eq('id', match.id).select('barrier_configuration').single();
+      if (error) throw error;
+      const saved = normalizeBarrierConfiguration(data?.barrier_configuration || normalized);
+      setBarrierConfiguration(saved); onMatchPrintSettingsChange?.({ barrierConfiguration: saved, barrier_configuration: saved });
+      setBarrierStatus('Barrera guardada.');
+    } catch (saveError) {
+      setBarrierError(saveError.message || 'No se pudo guardar la barrera. Instala la migración match_barrier_configuration.sql antes de guardar.');
+    } finally { setBarrierSaving(false); }
+  };
+
+  const loadPreviousBarrier = () => {
+    const sameContext = (item) => {
+      const currentContext = match?.club_team_season_id || match?.clubTeamSeasonId || match?.cts_id;
+      const itemContext = item?.club_team_season_id || item?.clubTeamSeasonId || item?.cts_id;
+      return currentContext && itemContext ? String(currentContext) === String(itemContext)
+        : item.team_id === match?.team_id && item.season_id === match?.season_id;
+    };
+    const previous = matches.filter((item) => item.id !== match?.id && sameContext(item) && (item.barrier_configuration || item.barrierConfiguration))
+      .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))[0];
+    if (!previous) { setBarrierError('No hay una barrera anterior disponible para este equipo y temporada.'); return; }
+    setBarrierConfiguration(normalizeBarrierConfiguration(previous.barrier_configuration || previous.barrierConfiguration));
+    setBarrierStatus('Barrera anterior cargada en el editor. Revisa los jugadores y guarda para confirmar.');
   };
 
   const handlePrint = () => {
@@ -974,6 +1021,7 @@ export default function MatchPrintTab({
   const getDossierContent = () => {
     const hasLineup = printData.starters.some((player) => player?.name && !String(player.name).startsWith('Puesto '));
     const hasTakers = setPieceTakers.some((entry) => entry.jugador_id || String(entry.nombre_manual || '').trim());
+    const hasBarrier = barrierConfiguration.general.priorities.length > 0;
     const offensiveDiagrams = getDiagramsByTypes(offensiveSetPieceTypes.map((type) => type.id));
     const defensiveDiagrams = getDiagramsByTypes(defensiveSetPieceTypes.map((type) => type.id));
     const kickoffDiagrams = getKickoffDiagrams();
@@ -981,6 +1029,7 @@ export default function MatchPrintTab({
     if (isDossierPageActive('lineup') && !hasLineup) warnings.push('Alineacion esta vacia.');
     if (isDossierPageActive('keys') && !getMatchDayKeys().length) warnings.push('Claves del partido esta vacio.');
     if (isDossierPageActive('takers') && !hasTakers) warnings.push('Lanzadores esta vacio.');
+    if (isDossierPageActive('barrier') && !hasBarrier) warnings.push('Barrera esta vacia.');
     if (isDossierPageActive('offensive') && !offensiveDiagrams.length) warnings.push('ABP Ofensiva no tiene jugadas.');
     if (isDossierPageActive('defensive') && !defensiveDiagrams.length) warnings.push('ABP Defensiva no tiene jugadas.');
     if (isDossierPageActive('kickoff') && !kickoffDiagrams.length) warnings.push('Saque de inicio esta marcado pero no existe diagrama.');
@@ -988,6 +1037,8 @@ export default function MatchPrintTab({
     return {
       hasLineup,
       hasTakers,
+      hasBarrier,
+      barrierConfiguration,
       offensiveDiagrams,
       defensiveDiagrams,
       kickoffDiagrams,
@@ -1735,7 +1786,7 @@ export default function MatchPrintTab({
 
   const currentOffensiveNote = getOffensiveNote();
   const currentDefensiveNote = getDefensiveNote();
-  const printTitle = printView === 'alineacion' ? 'Alineación' : printView === 'lanzadores' ? 'Lanzadores' : printView === 'abp_ofensiva' ? 'ABP ofensiva' : printView === 'plan_partido' ? 'Plan de partido' : 'ABP defensiva';
+  const printTitle = printView === 'alineacion' ? 'Alineación' : printView === 'lanzadores' ? 'Lanzadores' : printView === 'barrier' ? 'Barrera' : printView === 'abp_ofensiva' ? 'ABP ofensiva' : printView === 'plan_partido' ? 'Plan de partido' : 'ABP defensiva';
 
   const dossierContent = getDossierContent();
   const activeSheetCount = getDossierTotalPages(activeDossierPages, dossierContent);
@@ -1771,6 +1822,7 @@ export default function MatchPrintTab({
     const lineCount = (value, limit = 20) => getShortLines(value, limit).length;
     const realStarters = printData.starters.filter((player) => player?.name && !String(player.name).startsWith('Puesto ')).length;
     const takers = setPieceTakers.filter((entry) => entry.jugador_id || String(entry.nombre_manual || '').trim()).length;
+    const barrierPlayersCount = barrierConfiguration.general.priorities.length;
     const pressureLines = lineCount(match?.prePlanTrigger) + lineCount(match?.planSinBalon) + lineCount(match?.preRivalPressure);
     const vigilanceLines = lineCount(match?.preKeyMatchupsTable) + lineCount(match?.prePlanAvoid) + lineCount(match?.preRivalStrengths);
     const transitionLines = lineCount(match?.planTransiciones) + lineCount(match?.planConBalon);
@@ -1786,6 +1838,7 @@ export default function MatchPrintTab({
       keys: { count: getMatchDayKeys().length, target: 4, noun: `${getMatchDayKeys().length} claves`, last: match?.updated_at || match?.updatedAt || match?.date },
       talk: { count: talkLines, target: 5, noun: `${Math.min(talkLines, 5)} claves/notas`, last: match?.updated_at || match?.updatedAt || match?.date },
       takers: { count: takers, target: 4, noun: `${takers} lanzadores`, last: latestTimestamp(setPieceTakers) },
+      barrier: { count: barrierPlayersCount, target: 5, noun: `${barrierPlayersCount}/5 prioridades`, last: match?.updated_at || match?.updatedAt || match?.date },
       offensive: { count: offensiveCount, target: 1, noun: `${offensiveCount} jugadas`, last: latestTimestamp(dossierContent.offensiveDiagrams) },
       defensive: { count: defensiveCount, target: 1, noun: `${defensiveCount} jugadas`, last: latestTimestamp(dossierContent.defensiveDiagrams) },
       kickoff: { count: kickoffCount, target: 1, noun: `${kickoffCount} jugadas`, last: latestTimestamp(dossierContent.kickoffDiagrams) },
@@ -1812,6 +1865,7 @@ export default function MatchPrintTab({
 
   const getPageTargetView = (pageId) => {
     if (pageId === 'takers') return 'lanzadores';
+    if (pageId === 'barrier') return 'barrier';
     if (pageId === 'offensive' || pageId === 'kickoff') return 'abp_ofensiva';
     if (pageId === 'defensive') return 'abp_defensiva';
     if (pageId === 'match_plan') return 'plan_partido';
@@ -1831,7 +1885,7 @@ export default function MatchPrintTab({
       return;
     }
     if (page.id === 'kickoff') setOffensiveType('saque_inicio_ofensivo');
-    if (['lineup', 'takers', 'offensive', 'defensive', 'kickoff', 'match_plan'].includes(page.id)) {
+    if (['lineup', 'takers', 'barrier', 'offensive', 'defensive', 'kickoff', 'match_plan'].includes(page.id)) {
       setPrintView(getPageTargetView(page.id));
       scrollToPrintWorkspace();
       return;
@@ -1863,6 +1917,11 @@ export default function MatchPrintTab({
     if (page.id === 'takers') {
       return dossierContent.hasTakers ? [(
         <SetPieceTakersPrintSheet key="takers-dossier" match={match} sections={setPieceSections} takers={setPieceTakers} players={players} />
+      )] : [];
+    }
+    if (page.id === 'barrier') {
+      return dossierContent.hasBarrier ? [(
+        <BarrierPrintSheet key="barrier-dossier" match={match} players={barrierPlayers} configuration={dossierContent.barrierConfiguration} />
       )] : [];
     }
     if (page.id === 'offensive') {
@@ -2073,6 +2132,12 @@ export default function MatchPrintTab({
         </div>
       ) : null}
 
+      {printView === 'barrier' ? (
+        <div data-print-workspace="true" className="print-hidden rounded-3xl border border-white/5 bg-[#091428]/80 p-4 shadow-glow sm:p-6">
+          <BarrierEditor players={barrierPlayers} value={barrierConfiguration} onChange={(next) => setBarrierConfiguration(next)} onSave={saveBarrierConfiguration} saving={barrierSaving} status={barrierStatus} error={barrierError} onLoadPrevious={loadPreviousBarrier} />
+        </div>
+      ) : null}
+
       {printView === 'abp_ofensiva' ? (
         <div data-print-workspace="true" className="print-hidden rounded-3xl border border-white/5 bg-[#091428]/80 p-3 shadow-glow sm:p-6">
           <SetPieceEditorHeader
@@ -2279,6 +2344,8 @@ export default function MatchPrintTab({
             takers={setPieceTakers}
             players={players}
           />
+        ) : printView === 'barrier' ? (
+          <BarrierPrintSheet match={match} players={barrierPlayers} configuration={barrierConfiguration} />
         ) : printView === 'abp_ofensiva' ? (
           chunkDiagrams(getPrintDiagrams('offensive')).map((diagrams, index) => (
             <SetPieceDiagramPrintSheet
