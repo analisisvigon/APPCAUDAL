@@ -13,6 +13,7 @@ import {
 } from '../../utils/setPieceEditorInteractions';
 import {
   getDrawableSetPieceElements,
+  getSetPieceRoleAbbreviation,
   isSetPiecePrimaryFinisher,
   optimizeSetPieceElementsForPrint,
 } from '../../utils/setPieceProfessional';
@@ -461,7 +462,7 @@ export default function SetPieceDiagramCanvas({ elements = [], selectedId, onSel
         const labelY = Number.isFinite(Number(element.printLabelY)) ? Number(element.printLabelY) : Number(element.y || 0) + 5.2 + Number(element.printLabelOffsetY || 0);
         const role = Array.isArray(element.roles) ? element.roles[0] : '';
         const primaryFinisher = isSetPiecePrimaryFinisher(element);
-        const roleCode = String(role || '').split(/\s+/).map((part) => part[0]).join('').slice(0, 2).toUpperCase();
+        const roleCode = getSetPieceRoleAbbreviation(role) || String(role || '').split(/\s+/).map((part) => part[0]).join('').slice(0, 2).toUpperCase();
         const showDorsal = normalizedVisibleLayers.dorsals;
         const showAbbreviation = normalizedVisibleLayers.abbreviations;
         const showRoleCode = !manualOwn && normalizedVisibleLayers.roles && roleCode;

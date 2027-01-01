@@ -14,6 +14,7 @@ import {
   getSetPieceGeometrySnapshot,
   getSetPieceIndividualInstructions,
   getSetPieceRoleOptions,
+  getSetPieceRoleAbbreviation,
   getSetPieceResponsibilities,
   getSetPieceTacticalMeta,
   groupSetPieceIndividualInstructions,
@@ -21,6 +22,10 @@ import {
   optimizeSetPieceElementsForPrint,
   setSetPieceTacticalMeta,
 } from './setPieceProfessional.js';
+
+const defensiveRoles = getSetPieceRoleOptions('falta_directa_defensiva');
+assert.ok(['Cuarto jugador de barrera', 'Quinto jugador de barrera', 'Jugador tumbado detrás de la barrera'].every((role) => defensiveRoles.includes(role)), 'el catálogo defensivo incluye B4, B5 y tumbado');
+assert.deepEqual(['Primer jugador de barrera', 'Segundo jugador de barrera', 'Tercer jugador de barrera', 'Cuarto jugador de barrera', 'Quinto jugador de barrera', 'PJ', 'SJ', 'TJ'].map(getSetPieceRoleAbbreviation), ['B1', 'B2', 'B3', 'B4', 'B5', 'B1', 'B2', 'B3']);
 
 const players = [
   { id: 'p1', name: 'Julio Martínez', shirtName: 'J. Martínez' },
@@ -33,6 +38,16 @@ const drawable = [
   { id: 'block-1', type: 'block', x: 42, y: 28, width: 18, parentId: 'p1-el' },
   { id: 'zone-1', type: 'zone', x: 34, y: 18, width: 22, height: 12 },
 ];
+const barrierSummary = getSetPieceDefensiveStructure([
+  { id: 'barrier-one', type: 'player', roles: ['Barrera', 'Primer jugador de barrera'] },
+  { id: 'barrier-two', type: 'player', roles: ['Segundo jugador de barrera'] },
+  { id: 'barrier-three', type: 'player', roles: ['Tercer jugador de barrera'] },
+  { id: 'barrier-four', type: 'player', roles: ['Cuarto jugador de barrera'] },
+  { id: 'barrier-five', type: 'player', roles: ['Quinto jugador de barrera'] },
+  { id: 'prone', type: 'player', roles: ['Jugador tumbado detrás de la barrera'] },
+]);
+assert.match(barrierSummary, /5 BARRERA/);
+assert.match(barrierSummary, /1 TUMBADO/);
 
 const meta = {
   ...createDefaultSetPieceTacticalMeta(),
@@ -66,7 +81,7 @@ assert.equal(SET_PIECE_FUNCTION_GROUPS.offensive.find((group) => group.id === 'b
   assert.ok(SET_PIECE_ROLES.includes(role), `el rol defensivo ${role} está disponible`);
 });
 assert.deepEqual(SET_PIECE_FUNCTION_GROUPS.offensive.map((group) => group.label), ['Lanzamiento', 'Movimientos', 'Bloqueos', 'Remate', 'Rechace', 'Vigilancia', 'Salida / Transición']);
-assert.deepEqual(SET_PIECE_FUNCTION_GROUPS.defensive.map((group) => group.label), ['Zona', 'Marcas', 'Rechace', 'Vigilancia', 'Salida / Transición']);
+assert.deepEqual(SET_PIECE_FUNCTION_GROUPS.defensive.map((group) => group.label), ['Zona', 'Marcas', 'Barrera', 'Rechace', 'Vigilancia', 'Salida / Transición']);
 assert.equal(getSetPieceRoleOptions('corner_ofensivo').includes('Lanzador'), true);
 assert.equal(getSetPieceRoleOptions('corner_ofensivo').includes('Zona 1'), false);
 assert.equal(getSetPieceRoleOptions('corner_defensivo').includes('Zona 1'), true);

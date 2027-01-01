@@ -66,6 +66,9 @@ export const SET_PIECE_ROLES = [
   'Primer jugador de barrera',
   'Segundo jugador de barrera',
   'Tercer jugador de barrera',
+  'Cuarto jugador de barrera',
+  'Quinto jugador de barrera',
+  'Jugador tumbado detrás de la barrera',
   'Salida al lanzamiento en corto',
   'Protección segundo palo',
 ];
@@ -83,7 +86,7 @@ export const SET_PIECE_FUNCTION_GROUPS = Object.freeze({
   defensive: Object.freeze([
     { id: 'zone', label: 'Zona', roles: ['Zona 1', 'Zona 2', 'Zona 3'] },
     { id: 'marks', label: 'Marcas', roles: ['Marca individual'] },
-    { id: 'barrier', label: 'Barrera', roles: ['Barrera', 'Primer jugador de barrera', 'Segundo jugador de barrera', 'Tercer jugador de barrera', 'Salida al lanzamiento en corto'] },
+    { id: 'barrier', label: 'Barrera', roles: ['Barrera', 'Primer jugador de barrera', 'Segundo jugador de barrera', 'Tercer jugador de barrera', 'Cuarto jugador de barrera', 'Quinto jugador de barrera', 'Jugador tumbado detrás de la barrera', 'Salida al lanzamiento en corto'] },
     { id: 'rebound', label: 'Rechace', roles: ['Rechace', 'Primer rechace', 'Segundo rechace'] },
     { id: 'watch', label: 'Vigilancia', roles: ['Vigilancia', 'Cobertura', 'Protección segundo palo'] },
     { id: 'transition', label: 'Salida / Transición', roles: ['Salida transición', 'Jugador arriba', 'Primera descarga'] },
@@ -100,11 +103,17 @@ export const isDefensiveSetPieceType = (type) => {
   return normalized.includes('defensiv') || normalized.includes('falta_directa');
 };
 
-export const getSetPieceRoleOptions = (type) => {
+const getLegacySetPieceRoleOptions = (type) => {
   if (!isDefensiveSetPieceType(type)) {
     return ['Lanzador', 'Rematador', 'Bloqueador', 'Arrastre', 'Pantalla', 'Rechace', 'Primer rechace', 'Segundo rechace', 'Primer palo', 'Segundo palo', 'Cobertura', 'Vigilancia', 'Salida transición', 'Jugador arriba', 'Primera descarga'];
   }
   return ['Zona 1', 'Zona 2', 'Zona 3', 'Marca individual', 'Barrera', 'Primer jugador de barrera', 'Segundo jugador de barrera', 'Tercer jugador de barrera', 'Salida al lanzamiento en corto', 'Rechace', 'Primer rechace', 'Segundo rechace', 'Vigilancia', 'Cobertura', 'Protección segundo palo', 'Salida transición', 'Jugador arriba', 'Primera descarga'];
+};
+
+export const getSetPieceRoleOptions = (type) => {
+  const options = getLegacySetPieceRoleOptions(type);
+  if (!isDefensiveSetPieceType(type)) return options;
+  return [...new Set([...options, 'Cuarto jugador de barrera', 'Quinto jugador de barrera', 'Jugador tumbado detrás de la barrera'])];
 };
 
 export const getSetPieceDefenseTypeLabel = (value) => ({
@@ -113,6 +122,15 @@ export const getSetPieceDefenseTypeLabel = (value) => ({
   Mixto: 'Mixta',
   Mixta: 'Mixta',
 }[String(value || '').trim()] || '');
+
+export const getSetPieceRoleAbbreviation = (role) => ({
+  'Primer jugador de barrera': 'B1',
+  'Segundo jugador de barrera': 'B2',
+  'Tercer jugador de barrera': 'B3',
+  'Cuarto jugador de barrera': 'B4',
+  'Quinto jugador de barrera': 'B5',
+  PJ: 'B1', SJ: 'B2', TJ: 'B3',
+}[String(role || '').trim()] || '');
 
 export const createDefaultSetPieceTacticalMeta = () => ({
   version: 3,
@@ -469,15 +487,19 @@ export const getSetPieceDefensiveStructure = (elements = []) => {
   const defensiveParticipants = getDrawableSetPieceElements(elements)
     .filter((element) => element.type === 'player');
   const countFamily = (roles) => defensiveParticipants.filter((element) => (
-    (Array.isArray(element.roles) ? element.roles : []).some((role) => roles.some((candidate) => String(role).toLocaleLowerCase('es') === String(candidate).toLocaleLowerCase('es') || String(role).toLocaleLowerCase('es').includes(String(candidate).toLocaleLowerCase('es'))))
+    (Array.isArray(element.roles) ? element.roles : []).some((role) => roles.some((candidate) => {
+      const current = String(role).toLocaleLowerCase('es').trim();
+      const target = String(candidate).toLocaleLowerCase('es').trim();
+      return current === target || (target !== 'barrera' && current.includes(target));
+    }))
   )).length;
   const zones = countFamily(['Zona 1', 'Zona 2', 'Zona 3']);
   const rebounds = countFamily(['Rechace', 'Primer rechace', 'Segundo rechace']);
   const marks = countFamily(['Marca individual']);
-  const barrier = countFamily(['Barrera', 'Primer jugador de barrera', 'Segundo jugador de barrera', 'Tercer jugador de barrera']);
+  const barrier = countFamily(['Barrera', 'Primer jugador de barrera', 'Segundo jugador de barrera', 'Tercer jugador de barrera', 'Cuarto jugador de barrera', 'Quinto jugador de barrera']);
   const coverage = countFamily(['Cobertura', 'Vigilancia']);
   const shortExit = countFamily(['Salida al lanzamiento en corto', 'Salida transición']);
-  const prone = countFamily(['Jugador tumbado']);
+  const prone = countFamily(['Jugador tumbado', 'Jugador tumbado detrás de la barrera']);
   return [
     zones ? `${zones} ZONA` : '',
     barrier ? `${barrier} BARRERA` : '',
