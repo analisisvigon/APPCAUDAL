@@ -171,6 +171,44 @@ export const getPlayerPositionPresentation = (player = {}) => {
 
 export const getPositionLineKey = (player = {}) => getPlayerPositionPresentation(player).naturalKey || '';
 
+// Canonical roster groups. The primary specific position is authoritative;
+// secondary positions never duplicate a player in another group.
+export const POSITION_GROUPS = [
+  { key: 'goalkeeper', label: 'Porteros' },
+  { key: 'central', label: 'Centrales' },
+  { key: 'lateral', label: 'Laterales' },
+  { key: 'midfielder', label: 'Centrocampistas' },
+  { key: 'winger', label: 'Extremos' },
+  { key: 'forward', label: 'Delanteros' },
+  { key: 'unknown', label: 'Sin posición' },
+];
+
+const POSITION_GROUP_BY_SPECIFIC = {
+  goalkeeper: 'goalkeeper', sweeper_keeper: 'goalkeeper',
+  centre_back: 'central', right_centre_back: 'central', left_centre_back: 'central', libero: 'central',
+  right_back: 'lateral', left_back: 'lateral', right_wing_back: 'lateral', left_wing_back: 'lateral',
+  holding_midfield: 'midfielder', defensive_midfield: 'midfielder', central_midfield: 'midfielder',
+  right_central_midfield: 'midfielder', left_central_midfield: 'midfielder', attacking_midfield: 'midfielder',
+  right_midfield: 'midfielder', left_midfield: 'midfielder',
+  right_winger: 'winger', left_winger: 'winger',
+  second_striker: 'forward', centre_forward: 'forward', mobile_forward: 'forward', target_forward: 'forward',
+};
+
+export const getPlayerPositionalGroupKey = (player = {}) => {
+  const model = getPlayerPositionModel(player);
+  if (model.primarySpecificPosition) return POSITION_GROUP_BY_SPECIFIC[model.primarySpecificPosition] || 'unknown';
+  if (model.primaryNaturalPosition === 'goalkeeper') return 'goalkeeper';
+  if (model.primaryNaturalPosition === 'midfielder') return 'midfielder';
+  if (model.primaryNaturalPosition === 'forward') return 'forward';
+  return 'unknown';
+};
+
+export const groupPlayersByPositionalGroup = (players = []) => {
+  const groups = new Map(POSITION_GROUPS.map((group) => [group.key, { ...group, players: [] }]));
+  for (const player of players) groups.get(getPlayerPositionalGroupKey(player)).players.push(player);
+  return POSITION_GROUPS.map((group) => groups.get(group.key)).filter((group) => group.players.length);
+};
+
 export const mapExternalPositionToPlayerPositions = (rawPosition) => {
   const values = Array.isArray(rawPosition)
     ? rawPosition

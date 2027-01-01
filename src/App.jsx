@@ -336,8 +336,8 @@ import {
 } from './utils/statsWorkingMinutes';
 import {
   calculateStatsCallupCounts,
-  getStatsCallupPositionGroup,
-  groupStatsCallupRowsByPosition,
+  getStatsCallupCanonicalPositionGroup,
+  groupStatsCallupRowsByCanonicalPosition,
   toggleStatsCallupGroupState,
 } from './utils/statsCallup';
 import {
@@ -400,6 +400,8 @@ import {
   getPositionLineKey,
   getSpecificPositionLabel,
   mapExternalPositionToPlayerPositions,
+  POSITION_GROUPS,
+  getPlayerPositionalGroupKey,
 } from './constants/playerPositions';
 import {
   departRosterPlayer,
@@ -971,22 +973,7 @@ const normalizeHexColor = (value, fallback = '') => {
 const getSafeRivalAccentColor = (value) => normalizeHexColor(value, neutralRivalAccentColor);
 
 const squadGroups = [
-  {
-    title: 'Porteros',
-    positions: ['Portero'],
-  },
-  {
-    title: 'Defensas',
-    positions: ['Defensa', 'Lateral derecho', 'Lateral izquierdo', 'Defensa central', 'Central derecho', 'Central izquierdo'],
-  },
-  {
-    title: 'Mediocentros',
-    positions: ['Centrocampista', 'Pivote', 'Mediocentro', 'Mediocentro ofensivo', 'Mediapunta'],
-  },
-  {
-    title: 'Delanteros',
-    positions: ['Atacante', 'Extremo derecho', 'Extremo izquierdo', 'Delantero centro', 'Delantero'],
-  },
+  ...POSITION_GROUPS.filter((group) => group.key !== 'unknown').map((group) => ({ key: group.key, title: group.label })),
 ];
 
 const rosterHeaderActionClass = 'inline-flex h-10 w-full items-center justify-center rounded-xl px-4 text-xs font-black transition';
@@ -8670,19 +8657,16 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
       setPreError(slotError.message || 'No se pudo limpiar la alineación PRE.');
     }
   };
-  const getPrePlayerPositionGroup = (position) => {
-    const value = normalizePlayerIdentityName(position || '');
-    if (/portero|^por$|^pt$|^gk$/.test(value)) return 'Porteros';
-    if (/defensa|central|lateral|carrilero|^df|^li$|^ld$|^dcf$|^dfc$|^cad$|^cai$/.test(value)) return 'Defensas';
-    if (/medio|mediocentro|interior|pivote|volante|mediapunta|^mc|^mcd|^mp/.test(value)) return 'Centrocampistas';
-    return 'Delanteros';
+  const getPrePlayerPositionGroup = (player) => {
+    const group = POSITION_GROUPS.find((entry) => entry.key === getPlayerPositionalGroupKey(player))?.label;
+    return group || 'Sin posición';
   };
-  const prePositionGroupOrder = ['Porteros', 'Defensas', 'Centrocampistas', 'Delanteros'];
+  const prePositionGroupOrder = POSITION_GROUPS.map((group) => group.label);
   const getGroupedPrePlayers = (status) => {
     const grouped = players
       .filter((player) => getPrePlayerStatus(player) === status)
       .reduce((groups, player) => {
-        const group = getPrePlayerPositionGroup(player.position);
+        const group = getPrePlayerPositionGroup(player);
         groups[group] = [...(groups[group] || []), player];
         return groups;
       }, {});
@@ -16007,13 +15991,13 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
   const getFilteredAvailableStatsCallupPlayers = () => {
     const available = getAvailableStatsCallupPlayers();
     if (statsCallupFilter === 'TODOS') return available;
-    return available.filter((player) => getStatsCallupPositionGroup(player) === statsCallupFilter);
+    return available.filter((player) => getStatsCallupCanonicalPositionGroup(player) === statsCallupFilter);
   };
 
   const getFilteredStatsSquadRowsForCallup = () => {
     const rows = getStatsSquadRows();
     if (statsCallupFilter === 'TODOS') return rows;
-    return rows.filter((row) => getStatsCallupPositionGroup(row.player) === statsCallupFilter);
+    return rows.filter((row) => getStatsCallupCanonicalPositionGroup(row.player) === statsCallupFilter);
   };
 
   const getStatsCallupCounts = () => {
@@ -20107,7 +20091,7 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
     };
     const renderStatsSquadGroup = (title, status) => {
       const rows = getStatsSquadRowsByStatus(status);
-      const positionGroups = status === 'Titular' ? [] : groupStatsCallupRowsByPosition(rows);
+      const positionGroups = status === 'Titular' ? [] : groupStatsCallupRowsByCanonicalPosition(rows);
       const handleDrop = () => {
         if (!draggedPlayer || statsSquadSaving) return;
         saveStatsPlayerRole(draggedPlayer, status);
@@ -36709,14 +36693,14 @@ function LegacyApp({ controlledSession = undefined, onControlledSignOut = null, 
               </span>
             </div>
             <div className="flex flex-wrap gap-2 border-b border-white/10 px-6 py-3">
-              {['TODOS', 'POR', 'DEF', 'MC', 'ATA'].map((filter) => (
+              {[{ key: 'TODOS', label: 'Todos' }, ...POSITION_GROUPS.map(({ key, label }) => ({ key, label }))].map((filter) => (
                 <button
-                  key={filter}
+                  key={filter.key}
                   type="button"
-                  onClick={() => setStatsCallupFilter(filter)}
-                  className={`rounded-xl px-3 py-2 text-[10px] font-black uppercase tracking-[0.12em] ${statsCallupFilter === filter ? 'bg-caudal-electric text-slate-950' : 'bg-white/10 text-slate-300 hover:bg-white/15'}`}
+                  onClick={() => setStatsCallupFilter(filter.key)}
+                  className={`rounded-xl px-3 py-2 text-[10px] font-black uppercase tracking-[0.12em] ${statsCallupFilter === filter.key ? 'bg-caudal-electric text-slate-950' : 'bg-white/10 text-slate-300 hover:bg-white/15'}`}
                 >
-                  {filter}
+                  {filter.label}
                 </button>
               ))}
             </div>

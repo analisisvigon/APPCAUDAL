@@ -1,34 +1,38 @@
-import { getPlayerPositionPresentation } from '../constants/playerPositions.js';
+import { getPlayerPositionalGroupKey, POSITION_GROUPS } from '../constants/playerPositions.js';
 
 export const STATS_CALLUP_POSITION_GROUPS = [
-  { key: 'POR', label: 'Porteros' },
-  { key: 'DEF', label: 'Defensas' },
-  { key: 'MC', label: 'Centrocampistas' },
-  { key: 'ATA', label: 'Atacantes' },
-  { key: 'OTROS', label: 'Otros' },
+  ...POSITION_GROUPS.map(({ key, label }) => ({ key, label })),
+];
+const LEGACY_STATS_CALLUP_POSITION_GROUPS = [
+  { key: 'POR', label: 'Porteros' }, { key: 'DEF', label: 'Defensas' },
+  { key: 'MC', label: 'Centrocampistas' }, { key: 'ATA', label: 'Atacantes' }, { key: 'OTROS', label: 'Otros' },
 ];
 
-const POSITION_GROUP_BY_NATURAL_KEY = {
-  goalkeeper: 'POR',
-  defender: 'DEF',
-  midfielder: 'MC',
-  forward: 'ATA',
-};
-
 export const getStatsCallupPositionGroup = (player = {}) => {
-  const presentation = getPlayerPositionPresentation(player);
-  return POSITION_GROUP_BY_NATURAL_KEY[presentation.naturalKey] || 'OTROS';
+  const key = getPlayerPositionalGroupKey(player);
+  if (key === 'unknown' && ['defender', 'defensa'].includes(String(player.primaryNaturalPosition || player.primary_natural_position || player.position || '').toLowerCase())) return 'DEF';
+  return ({ goalkeeper: 'POR', central: 'DEF', lateral: 'DEF', midfielder: 'MC', winger: 'ATA', forward: 'ATA' }[key] || 'OTROS');
 };
 
-export const groupStatsCallupRowsByPosition = (rows = []) => {
+export const getStatsCallupCanonicalPositionGroup = (player = {}) => getPlayerPositionalGroupKey(player);
+
+export const groupStatsCallupRowsByCanonicalPosition = (rows = []) => {
   const groupedRows = new Map(STATS_CALLUP_POSITION_GROUPS.map(({ key }) => [key, []]));
   rows.forEach((row) => {
-    const group = getStatsCallupPositionGroup(row?.player);
+    const group = getStatsCallupCanonicalPositionGroup(row?.player);
     groupedRows.get(group).push(row);
   });
   return STATS_CALLUP_POSITION_GROUPS
     .map((group) => ({ ...group, rows: groupedRows.get(group.key) }))
     .filter((group) => group.rows.length > 0);
+};
+
+// Kept as a compatibility export for consumers that used the old API. The
+// Partidos UI uses the canonical function above.
+export const groupStatsCallupRowsByPosition = (rows = []) => {
+  const groupedRows = new Map(LEGACY_STATS_CALLUP_POSITION_GROUPS.map(({ key }) => [key, []]));
+  rows.forEach((row) => groupedRows.get(getStatsCallupPositionGroup(row?.player)).push(row));
+  return LEGACY_STATS_CALLUP_POSITION_GROUPS.map((group) => ({ ...group, rows: groupedRows.get(group.key) })).filter((group) => group.rows.length);
 };
 
 export const calculateStatsCallupCounts = (rows = []) => {

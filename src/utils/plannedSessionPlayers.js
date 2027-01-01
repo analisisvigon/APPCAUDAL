@@ -1,30 +1,9 @@
-import { getPlayerPositionPresentation } from '../constants/playerPositions.js';
+import { getPlayerPositionalGroupKey, POSITION_GROUPS } from '../constants/playerPositions.js';
 
 export const PLAYER_GROUPS = [
-  { key: 'goalkeeper', label: 'Porteros' },
-  { key: 'central', label: 'Centrales' },
-  { key: 'lateral', label: 'Laterales' },
-  { key: 'midfielder', label: 'Mediocentros' },
-  { key: 'winger', label: 'Extremos' },
-  { key: 'forward', label: 'Delanteros' },
+  ...POSITION_GROUPS.filter((group) => group.key !== 'unknown'),
   { key: null, label: 'Sin posición' },
 ];
-
-const rosterGroupByPositionPresentation = {
-  PORTEROS: 'goalkeeper',
-  'CENTRALES': 'central',
-  'LATERALES DERECHOS': 'lateral',
-  'LATERALES IZQUIERDOS': 'lateral',
-  CARRILEROS: 'lateral',
-  PIVOTES: 'midfielder',
-  MEDIOCENTROS: 'midfielder',
-  INTERIORES: 'midfielder',
-  MEDIAPUNTAS: 'midfielder',
-  'EXTREMOS DERECHOS': 'winger',
-  'EXTREMOS IZQUIERDOS': 'winger',
-  'SEGUNDOS PUNTAS': 'forward',
-  'DELANTEROS CENTRO': 'forward',
-};
 
 const sessionPlayerGroupKey = (row, frozen, positionById) => {
   if (row.is_guest) return row.position_group;
@@ -32,11 +11,12 @@ const sessionPlayerGroupKey = (row, frozen, positionById) => {
     ? row.specific_position_key_snapshot || positionById.get(row.player_id)
     : row.specific_position_key;
   if (specificPosition) {
-    const presentation = getPlayerPositionPresentation({ primarySpecificPosition: specificPosition });
-    return rosterGroupByPositionPresentation[presentation.group] || null;
+    const key = getPlayerPositionalGroupKey({ primarySpecificPosition: specificPosition });
+    return key === 'unknown' ? null : key;
   }
   const position = frozen ? row.position_key_snapshot : row.position_key;
   if (position === 'goalkeeper') return 'goalkeeper';
+  if (position === 'midfielder') return 'midfielder';
   if (position === 'forward') return 'forward';
   return null;
 };
