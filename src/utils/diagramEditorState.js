@@ -23,7 +23,9 @@ export const createDiagramElement = (type, createId = createDiagramElementId) =>
   if (type === 'zone') return { id, type, x: 34, y: 18, width: 22, height: 12, label: 'Zona' };
   if (type === 'text') return {
     id, type, x: 42, y: 40, label: 'Texto', fontSize: 2.8, color: '#111827',
-    textAlign: 'center', background: 'transparent', backgroundColor: '#ffffff', borderColor: '#111827',
+    textAlign: 'center', verticalAlign: 'middle', direction: 'ltr', padding: 2,
+    background: 'transparent', backgroundColor: '#ffffff', backgroundOpacity: 1,
+    borderStyle: 'none', borderColor: '#111827', borderWidth: 0.45, borderRadius: 1, zIndex: 80,
   };
   if (type === 'block') return { id, type, x: 42, y: 34, width: 5, label: 'BLOQUEO' };
   if (type === 'text_box') return { id, type, x: 58, y: 10, width: 32, height: 24, label: 'TEXTO' };

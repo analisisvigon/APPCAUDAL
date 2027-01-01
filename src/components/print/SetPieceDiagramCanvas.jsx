@@ -108,6 +108,19 @@ const getPlayerName = (element, playersById) => {
 };
 
 const splitLines = (value) => String(value || '').split('\n').slice(0, 12);
+const fitTextLines = (value, width, fontSize) => String(value || '').split('\n').flatMap((raw) => {
+  const words = raw.split(/\s+/).filter(Boolean);
+  if (!words.length) return [''];
+  const maxChars = Math.max(8, Math.floor(Number(width || 30) / Math.max(0.8, Number(fontSize || 2.8) * 0.58)));
+  const lines = [];
+  let current = '';
+  words.forEach((word) => {
+    const candidate = current ? `${current} ${word}` : word;
+    if (candidate.length > maxChars && current) { lines.push(current); current = word; } else current = candidate;
+  });
+  if (current) lines.push(current);
+  return lines.slice(0, 12);
+});
 const compactDiagramLabel = (value, max = 14) => {
   const text = String(value || '').replace(/\s+/g, ' ').trim();
   if (text.length <= max) return text;
@@ -390,14 +403,14 @@ export default function SetPieceDiagramCanvas({ elements = [], selectedId, onSel
           const height = renderedElement.height || (element.type === 'text_box' ? 18 : 10);
           const labelX = Number(element.x || 0) + 2;
           const labelY = Number(element.y || 0) + 4;
-          const lines = splitLines(element.label || (element.type === 'block' ? 'BLOQUEO' : ''))
+          const lines = fitTextLines(element.label || (element.type === 'block' ? 'BLOQUEO' : ''), width, element.fontSize || tokens.annotationSize)
             .map((line) => (readOnly ? compactDiagramLabel(line, element.type === 'text_box' ? 24 : 18) : line));
           return (
             <g key={element.id} onPointerDown={(event) => startDrag(event, element)} className={draggableClassName(element)}>
               {selected && !readOnly ? <rect x={Number(element.x) - 0.9} y={Number(element.y) - 0.9} width={width + 1.8} height={height + 1.8} rx="1" fill="none" stroke="#3DD9FF" strokeWidth="0.7" opacity="0.82" /> : null}
-              <rect x={element.x} y={element.y} width={width} height={height} fill={element.type === 'text_box' && element.background === 'transparent' ? 'transparent' : (element.backgroundColor || 'white')} stroke={element.type === 'text_box' ? (element.borderColor || 'currentColor') : 'currentColor'} strokeWidth={selected ? 1.2 : 0.85} strokeDasharray={element.type === 'zone' ? '3 2' : ''} />
+              <rect x={element.x} y={element.y} width={width} height={height} rx={element.type === 'text_box' ? Number(element.borderRadius || 0) : 0} fill={element.type === 'text_box' && element.background === 'transparent' ? 'transparent' : (element.backgroundColor || 'white')} fillOpacity={element.type === 'text_box' ? Number(element.backgroundOpacity ?? 1) : 1} stroke={element.type === 'text_box' && element.borderStyle === 'none' ? 'none' : (element.type === 'text_box' ? (element.borderColor || 'currentColor') : 'currentColor')} strokeWidth={element.type === 'text_box' ? Number(element.borderWidth ?? (selected ? 1.2 : 0.85)) : (selected ? 1.2 : 0.85)} strokeDasharray={element.type === 'zone' ? '3 2' : ''} />
               {lines.map((line, index) => (
-                <text key={`${element.id}-${index}`} x={element.textAlign === 'center' ? element.x + width / 2 : element.textAlign === 'right' ? element.x + width - 2 : labelX} y={labelY + index * (element.type === 'text_box' ? Number(element.fontSize || tokens.annotationSize) * 1.35 : 3.3)} textAnchor={element.textAlign === 'center' ? 'middle' : element.textAlign === 'right' ? 'end' : 'start'} direction={element.direction || 'ltr'} unicodeBidi="plaintext" fontSize={element.type === 'text_box' ? Number(element.fontSize || tokens.annotationSize) : tokens.zoneSize} fontWeight={element.type === 'text_box' && element.bold === false ? '400' : index === 0 ? '900' : '700'} fill={element.type === 'text_box' ? (element.color || 'currentColor') : 'currentColor'} paintOrder="stroke" stroke={element.type === 'text_box' && element.background === 'transparent' ? 'none' : 'white'} strokeWidth="0">
+                <text key={`${element.id}-${index}`} x={element.textAlign === 'center' ? element.x + width / 2 : element.textAlign === 'right' ? element.x + width - Number(element.padding ?? 2) : labelX + Number(element.padding ?? 2)} y={element.type === 'text_box' ? element.y + (element.verticalAlign === 'bottom' ? height - Number(element.padding ?? 2) - (lines.length - index - 1) * Number(element.fontSize || tokens.annotationSize) * 1.35 : element.verticalAlign === 'middle' ? height / 2 + (index - (lines.length - 1) / 2) * Number(element.fontSize || tokens.annotationSize) * 1.35 : Number(element.padding ?? 2) + Number(element.fontSize || tokens.annotationSize) + index * Number(element.fontSize || tokens.annotationSize) * 1.35) : labelY + index * 3.3} textAnchor={element.textAlign === 'center' ? 'middle' : element.textAlign === 'right' ? 'end' : 'start'} direction={element.direction || 'ltr'} unicodeBidi="plaintext" fontSize={element.type === 'text_box' ? Number(element.fontSize || tokens.annotationSize) : tokens.zoneSize} fontWeight={element.type === 'text_box' && element.bold === false ? '400' : index === 0 ? '900' : '700'} fill={element.type === 'text_box' ? (element.color || 'currentColor') : 'currentColor'} paintOrder="stroke" stroke={element.type === 'text_box' && element.background === 'transparent' ? 'none' : 'white'} strokeWidth="0">
                   {line}
                 </text>
               ))}
@@ -417,18 +430,19 @@ export default function SetPieceDiagramCanvas({ elements = [], selectedId, onSel
         if (element.type === 'text') {
           const labelX = Number(element.x || 0);
           const labelY = Number(element.y || 0);
-          const lines = splitLines(element.label || 'Texto');
           const fontSize = Number(element.fontSize) > 0 ? Number(element.fontSize) : tokens.annotationSize;
           const textAnchor = element.textAlign === 'left' ? 'start' : element.textAlign === 'right' ? 'end' : 'middle';
-          const lineWidth = Math.max(...lines.map((line) => String(line).length), 1) * fontSize * 0.58;
+          const initialLines = splitLines(element.label || 'Texto');
+          const lineWidth = Math.max(...initialLines.map((line) => String(line).length), 1) * fontSize * 0.58;
           const boxWidth = Number(renderedElement.width) > 0 ? Number(renderedElement.width) : lineWidth + 3;
           const boxHeight = Number(renderedElement.height) > 0 ? Number(renderedElement.height) : lines.length * fontSize * 1.35 + 2.5;
+          const lines = fitTextLines(element.label || 'Texto', boxWidth - Number(element.padding ?? 2) * 2, fontSize);
           const boxX = textAnchor === 'start' ? labelX - 1 : textAnchor === 'end' ? labelX - boxWidth + 1 : labelX - boxWidth / 2;
           const boxY = labelY - fontSize - 1;
           return (
             <g key={element.id} onPointerDown={(event) => startDrag(event, element)} onDoubleClick={() => onDoubleClickElement?.(element.id)} className={draggableClassName(element)}>
               {selected && !readOnly ? <circle cx={labelX} cy={labelY - 0.9} r="4.4" fill="#3DD9FF" opacity="0.16" stroke="#3DD9FF" strokeWidth="0.55" /> : null}
-              {element.background !== 'transparent' ? <rect x={boxX} y={boxY} width={boxWidth} height={boxHeight} rx="1" fill={element.backgroundColor || '#ffffff'} stroke={element.borderColor || '#111827'} strokeWidth="0.45" /> : null}
+              {element.background !== 'transparent' || element.borderStyle === 'solid' ? <rect x={boxX} y={boxY} width={boxWidth} height={boxHeight} rx={Number(element.borderRadius || 0)} fill={element.background !== 'transparent' ? (element.backgroundColor || '#ffffff') : 'transparent'} fillOpacity={Number(element.backgroundOpacity ?? 1)} stroke={element.borderStyle === 'solid' ? (element.borderColor || '#111827') : 'none'} strokeWidth={Number(element.borderWidth ?? 0.45)} /> : null}
               {lines.map((line, index) => <text key={`${element.id}-${index}`} x={labelX} y={labelY + index * fontSize * 1.35} textAnchor={textAnchor} direction={element.direction || 'ltr'} unicodeBidi="plaintext" fontSize={selected ? fontSize + 0.35 : fontSize} fontWeight={element.bold === false ? '400' : '900'} fill={element.color || 'currentColor'} paintOrder="stroke" stroke={element.background === 'transparent' ? 'white' : 'none'} strokeWidth={element.background === 'transparent' && printOptimized ? '0.7' : '0.45'}>{line}</text>)}
               {selected && !readOnly ? <rect x={boxX + boxWidth - 2} y={boxY + boxHeight - 2} width="4" height="4" fill="white" stroke="currentColor" strokeWidth="0.7" onPointerDown={(event) => startDrag(event, element, 'resize')} /> : null}
             </g>

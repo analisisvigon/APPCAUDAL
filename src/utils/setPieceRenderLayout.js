@@ -19,7 +19,7 @@ export const getSetPieceRenderLayer = (element) => RENDER_LAYER[element?.type] ?
 export const sortSetPieceElementsForRender = (elements = []) =>
   (Array.isArray(elements) ? elements : [])
     .map((element, sourceIndex) => ({ element, sourceIndex }))
-    .sort((left, right) => getSetPieceRenderLayer(left.element) - getSetPieceRenderLayer(right.element) || left.sourceIndex - right.sourceIndex)
+    .sort((left, right) => Number(left.element?.zIndex ?? getSetPieceRenderLayer(left.element)) - Number(right.element?.zIndex ?? getSetPieceRenderLayer(right.element)) || left.sourceIndex - right.sourceIndex)
     .map(({ element }) => element);
 
 export const findCrowdedSetPieceParticipants = (elements = [], minimumDistance = 4.2) => {
