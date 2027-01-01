@@ -172,6 +172,7 @@ export default function SetPieceDiagramEditor({
   const [zoom, setZoom] = useState(1);
   const [panel, setPanel] = useState('tactic');
   const [overlay, setOverlay] = useState('');
+  const textInputRef = useRef(null);
   const [openSections, setOpenSections] = useState({
     ficha: true,
     risk: false,
@@ -257,8 +258,16 @@ export default function SetPieceDiagramEditor({
   const selectElement = (id) => {
     setSelectedId(id);
     const element = drawableElements.find((item) => item.id === id);
-    setPanel(['player', 'opponent'].includes(element?.type) ? 'player' : 'tactic');
+    setPanel(['player', 'opponent'].includes(element?.type) ? 'player' : ['text', 'text_box'].includes(element?.type) ? 'text' : 'tactic');
   };
+
+  useEffect(() => {
+    if (!['text', 'text_box'].includes(selectedElement?.type)) return;
+    window.requestAnimationFrame(() => {
+      textInputRef.current?.focus();
+      textInputRef.current?.select?.();
+    });
+  }, [selectedId, selectedElement?.type]);
 
   useEffect(() => {
     if (historyChangeRef.current) {
@@ -318,6 +327,7 @@ export default function SetPieceDiagramEditor({
     updateElements([...drawableElements, element]);
     setSelectedId(element.id);
     if (['player', 'opponent'].includes(type)) setPanel('player');
+    if (['text', 'text_box'].includes(type)) setPanel('text');
   };
   const duplicateDiagram = () => {
     const nextElements = cloneSetPieceElementsWithFreshIds(drawableElements);
@@ -376,6 +386,7 @@ export default function SetPieceDiagramEditor({
   const panelTabs = [
     ['tactic', 'Ficha'],
     ['player', roleOnly ? 'Rol' : 'Jugador'],
+    ...(selectedElement && ['text', 'text_box'].includes(selectedElement.type) ? [['text', 'Texto']] : []),
   ];
   const selectedWidthRange = selectedElement ? getSetPieceDimensionRange(selectedElement, 'width') : null;
   const selectedHeightRange = selectedElement ? getSetPieceDimensionRange(selectedElement, 'height') : null;
@@ -474,7 +485,7 @@ export default function SetPieceDiagramEditor({
           <p className="flex items-center gap-2 px-1 text-[10px] font-bold text-slate-500 sm:hidden" aria-hidden="true"><span>↔</span> Desliza dentro del campo para recorrerlo</p>
           <div className={`set-piece-diagram-scroll-shell relative mx-auto w-full min-w-0 overflow-auto rounded-[28px] bg-[linear-gradient(180deg,#ffffff_0%,#f7fbff_100%)] p-2 text-black shadow-[0_24px_70px_rgba(0,0,0,0.24)] ${roleOnly ? 'max-w-[820px]' : 'max-w-[940px]'}`}>
             <div style={{ width: `${zoom * 100}%`, minWidth: '100%' }}>
-              <SetPieceDiagramCanvas elements={drawableElements} selectedId={selectedId} onSelect={selectElement} onChange={updateElements} players={players} snap={snapEnabled} fullField={fullFieldOverride ?? String(diagram.tipo || '').includes('saque_inicio')} visibleLayers={visibleLayers} identityConvention={editorContext === 'match-plan' ? 'match-plan' : 'default'} renderMode={renderMode} optimizeLabels={renderMode === 'abp'} manualOwnDorsals={laboratoryDorsalModes && ['manual', 'manual-names'].includes(dorsalMode)} manualNameMode={laboratoryDorsalModes && dorsalMode === 'manual-names'} />
+              <SetPieceDiagramCanvas elements={drawableElements} selectedId={selectedId} onSelect={selectElement} onDoubleClickElement={selectElement} onChange={updateElements} players={players} snap={snapEnabled} fullField={fullFieldOverride ?? String(diagram.tipo || '').includes('saque_inicio')} visibleLayers={visibleLayers} identityConvention={editorContext === 'match-plan' ? 'match-plan' : 'default'} renderMode={renderMode} optimizeLabels={renderMode === 'abp'} manualOwnDorsals={laboratoryDorsalModes && ['manual', 'manual-names'].includes(dorsalMode)} manualNameMode={laboratoryDorsalModes && dorsalMode === 'manual-names'} />
             </div>
             {!drawableElements.length ? <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-8"><div className="max-w-xs rounded-2xl bg-slate-950/80 px-5 py-4 text-center text-white shadow-xl backdrop-blur-sm"><p className="text-sm font-black">El campo está listo</p><p className="mt-1 text-xs leading-5 text-slate-300">Empieza añadiendo participantes, balón o trazados.</p></div></div> : null}
           </div>
@@ -495,6 +506,25 @@ export default function SetPieceDiagramEditor({
           </div>
 
           <div className="max-h-[calc(100vh-10rem)] overflow-y-auto px-3 pb-4" id={`set-piece-panel-${panel}`} role="tabpanel">
+            {panel === 'text' && selectedElement && ['text', 'text_box'].includes(selectedElement.type) ? (
+              <div className="space-y-3 py-4">
+                <div className="rounded-2xl bg-caudal-electric/[0.08] p-3 ring-1 ring-caudal-electric/25"><p className={labelClass}>Texto seleccionado</p><p className="mt-1 text-[10px] text-caudal-electric">Doble clic para volver a editarlo</p></div>
+                <label className="grid gap-1.5"><span className={labelClass}>Contenido</span><textarea ref={textInputRef} value={selectedElement.label || ''} onChange={(event) => updateSelected({ label: event.target.value })} rows={4} className={`${fieldClass} min-h-[92px] resize-y leading-5`} /></label>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="grid gap-1.5"><span className={labelClass}>Tamaño</span><input type="number" min="1" max="12" step="0.1" value={selectedElement.fontSize ?? 2.8} onChange={(event) => updateSelected({ fontSize: Math.max(1, Math.min(12, Number(event.target.value) || 2.8)) })} className={fieldClass} /></label>
+                  <label className="grid gap-1.5"><span className={labelClass}>Alineación</span><select value={selectedElement.textAlign || 'center'} onChange={(event) => updateSelected({ textAlign: event.target.value })} className={`${fieldClass} bg-white font-bold text-slate-950`}><option value="left">Izquierda</option><option value="center">Centro</option><option value="right">Derecha</option></select></label>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="grid gap-1.5"><span className={labelClass}>Color</span><input type="color" value={selectedElement.color || '#111827'} onChange={(event) => updateSelected({ color: event.target.value })} className="h-11 w-full rounded-xl border border-white/10 bg-white/5 p-1" /></label>
+                  <label className="flex min-h-11 items-center gap-2 rounded-xl bg-white/[0.04] px-3 text-xs font-bold text-white"><input type="checkbox" checked={selectedElement.bold !== false} onChange={(event) => updateSelected({ bold: event.target.checked })} className="h-4 w-4 accent-[#3dd9ff]" /> Negrita</label>
+                </div>
+                <label className="grid gap-1.5"><span className={labelClass}>Dirección del texto</span><select value={selectedElement.direction || 'ltr'} onChange={(event) => updateSelected({ direction: event.target.value })} className={`${fieldClass} bg-white font-bold text-slate-950`}><option value="ltr">Izquierda a derecha</option><option value="rtl">Derecha a izquierda (árabe)</option></select></label>
+                <label className="flex min-h-11 items-center gap-2 rounded-xl bg-white/[0.04] px-3 text-xs font-bold text-white"><input type="checkbox" checked={selectedElement.background !== 'transparent'} onChange={(event) => updateSelected({ background: event.target.checked ? 'box' : 'transparent' })} className="h-4 w-4 accent-[#3dd9ff]" /> Recuadro de fondo</label>
+                {selectedElement.background !== 'transparent' ? <div className="grid grid-cols-2 gap-2"><label className="grid gap-1.5"><span className={labelClass}>Fondo</span><input type="color" value={selectedElement.backgroundColor || '#ffffff'} onChange={(event) => updateSelected({ backgroundColor: event.target.value })} className="h-11 w-full rounded-xl border border-white/10 bg-white/5 p-1" /></label><label className="grid gap-1.5"><span className={labelClass}>Borde</span><input type="color" value={selectedElement.borderColor || '#111827'} onChange={(event) => updateSelected({ borderColor: event.target.value })} className="h-11 w-full rounded-xl border border-white/10 bg-white/5 p-1" /></label></div> : null}
+                {selectedWidthRange ? <div className="grid grid-cols-2 gap-2"><label className="grid gap-1"><span className={labelClass}>Ancho</span><input type="number" value={selectedElement.width ?? selectedWidthRange.defaultValue} onChange={(event) => updateSelected({ width: normalizeSetPieceDimensionValue(selectedElement, 'width', event.target.value, selectedElement.width) })} className={fieldClass} /></label>{selectedHeightRange ? <label className="grid gap-1"><span className={labelClass}>Alto</span><input type="number" value={selectedElement.height ?? selectedHeightRange.defaultValue} onChange={(event) => updateSelected({ height: normalizeSetPieceDimensionValue(selectedElement, 'height', event.target.value, selectedElement.height) })} className={fieldClass} /></label> : null}</div> : null}
+                <div className="grid grid-cols-2 gap-2"><button type="button" onClick={duplicateSelected} className="min-h-11 rounded-xl bg-white/10 px-3 text-xs font-bold text-white">Duplicar</button><button type="button" onClick={deleteSelected} className="min-h-11 rounded-xl bg-red-500/15 px-3 text-xs font-bold text-red-100">Eliminar</button></div>
+              </div>
+            ) : null}
             {panel === 'tactic' ? (
               <div>
                 {editorContext === 'match-plan' ? (

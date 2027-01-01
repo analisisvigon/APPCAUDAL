@@ -9,6 +9,10 @@ export const SET_PIECE_ELEMENT_DIMENSIONS = Object.freeze({
     width: Object.freeze({ min: 8, max: 60, defaultValue: 32 }),
     height: Object.freeze({ min: 6, max: 42, defaultValue: 24 }),
   }),
+  text: Object.freeze({
+    width: Object.freeze({ min: 8, max: 80, defaultValue: 30 }),
+    height: Object.freeze({ min: 4, max: 42, defaultValue: 10 }),
+  }),
   block: Object.freeze({
     width: Object.freeze({ min: 5, max: 18, defaultValue: 18 }),
   }),

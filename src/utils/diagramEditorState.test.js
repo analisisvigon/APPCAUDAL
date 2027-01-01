@@ -17,6 +17,14 @@ const curved = createDiagramElement('curved_arrow', createId);
 const dashed = createDiagramElement('dashed_arrow', createId);
 const zone = createDiagramElement('zone', createId);
 const text = createDiagramElement('text', createId);
+assert.equal(text.label, 'Texto');
+assert.equal(text.background, 'transparent');
+assert.equal(text.textAlign, 'center');
+const editedText = { ...text, label: 'Árabe: مرحبا\nSegunda línea', direction: 'rtl', color: '#123456', bold: false, background: 'box' };
+const duplicatedText = duplicateDiagramElement(editedText, createId, 0);
+assert.equal(duplicatedText.label, editedText.label, 'la duplicación conserva texto multilínea y caracteres RTL');
+assert.equal(duplicatedText.direction, 'rtl');
+assert.equal(duplicatedText.background, 'box');
 
 assert.deepEqual([player.type, opponent.type, ball.type, straight.type, curved.type, dashed.type, zone.type, text.type], [
   'player', 'opponent', 'ball', 'arrow', 'curved_arrow', 'dashed_arrow', 'zone', 'text',
